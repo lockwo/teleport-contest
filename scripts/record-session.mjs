@@ -14,7 +14,10 @@
 //   NETHACK_BINARY     path to recorder/install/games/lib/nethackdir/nethack
 //                      (defaults to nethack-c/recorder/install/...)
 //   NETHACK_INSTALL    install dir (HACKDIR / NETHACKDIR)
-//   RERECORD_TZ        timezone for the C process (default America/New_York)
+//   RERECORD_TZ        timezone for a segment with no tzOffset (default
+//                      America/New_York).  A segment with tzOffset (minutes
+//                      west of UTC, as Phase II recordings carry) is recorded
+//                      in that fixed offset, so it reproduces in any season.
 //
 // The recorder binary must be built from the patched submodule.
 // See nethack-c/build-recorder.sh.
@@ -28,18 +31,12 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const TEMPLATE_ROOT = path.resolve(SCRIPT_DIR, '..');
-// Optional local helper (swarm/ is git-ignored, so absent in a clean checkout): the faithful recorder
-// environment (official-length HOME rewritten in screens, clean env, no stale lock between segments,
-// patch-007-free binary so rng source lines match the official recordings).  See swarm/bin/recenv.mjs.
-const RECENV = await import('../swarm/bin/recenv.mjs').catch(() => null);
-const RECENV_DEFAULTS = RECENV && RECENV.defaults().faithful ? RECENV.defaults() : null;
-const DEFAULT_BINARY = RECENV_DEFAULTS ? RECENV_DEFAULTS.binary : path.join(
+const DEFAULT_BINARY = path.join(
     TEMPLATE_ROOT, 'nethack-c', 'recorder', 'install',
     'games', 'lib', 'nethackdir', 'nethack');
-const DEFAULT_INSTALL = RECENV_DEFAULTS ? RECENV_DEFAULTS.installDir : path.join(
+const DEFAULT_INSTALL = path.join(
     TEMPLATE_ROOT, 'nethack-c', 'recorder', 'install',
     'games', 'lib', 'nethackdir');
-const KEY_TIMEOUT_MS = parseInt(process.env.RECORD_TIMEOUT_MS || '60000', 10);
 
 // ---------------------------------------------------------------------------
 // Screen encoding — ports run_session.py compress_ansi_line +
@@ -340,57 +337,6 @@ function parseNethackrcName(rc) {
     return null;
 }
 
-// The install dir is a SHARED, read-only template.  Every run gets its own
-// private HACKDIR instead of writing into it, because NetHack keeps its lock
-// file (`<lock>.0`, used by the INSURANCE checkpoint), its level files, its
-// save/ dir and its score files all inside HACKDIR.  Two recorders pointed at
-// one HACKDIR therefore fight over the same names, and clearStaleState()'s
-// `*.0` sweep below deletes a sibling's LIVE lock file.  C reacts at
-// allmain.c:838 newgame() -> save_currentstate() -> savestateinlock() ->
-// save.c:377 open_levelfile(0) == NULL -> tricked_fileremoved() -> done(TRICKED),
-// which prints
-//     Cannot open file "<lock>.0" for level 0 (errno 2).--More--
-//     Probably someone removed it.--More--
-// and kills the hero outright outside wizard mode.  Those two extra --More--
-// prompts also swallow two keystrokes, so every later input in the recording
-// is phase-shifted and the session no longer replays the recipe at all.  That
-// race polluted 158 of 672 heldout-mirrorx segments minted at --concurrency=8.
-//
-// Read-only data (the .lua level scripts, data/oracles/rumors/symbols/...) is
-// symlinked so a run dir costs a few hundred inodes instead of 8.3 MB; only
-// the files NetHack writes are materialised for real.
-const MUTABLE_ENTRIES = new Set([
-    'save',      // directory: save files and, for a save/restore pair, the
-                 // state seg 1 restores from
-    'record', 'logfile', 'xlogfile', 'livelog', 'paniclog',
-    'perm',      // score-file lock
-]);
-
-// `<lock>.<n>` level files and `bon*` bones files are per-game state that must
-// never be inherited from the template.
-function isPerGameState(name) {
-    const lower = name.toLowerCase();
-    return /\.\d+$/.test(lower) || lower.startsWith('bon');
-}
-
-async function makeRunHackdir(templateDir, runDir) {
-    await fs.mkdir(runDir, { recursive: true });
-    const entries = await fs.readdir(templateDir);
-    for (const name of entries) {
-        if (MUTABLE_ENTRIES.has(name.toLowerCase()) || isPerGameState(name)) continue;
-        await fs.symlink(path.join(templateDir, name), path.join(runDir, name));
-    }
-    await fs.mkdir(path.join(runDir, 'save'), { recursive: true });
-    // NetHack expects these to exist and be writable; clearStaleState() used to
-    // truncate them in the shared dir, so a fresh empty file is the same state
-    // the recorder has always started each session from.
-    for (const name of ['record', 'logfile', 'xlogfile', 'livelog', 'perm']) {
-        const fh = await fs.open(path.join(runDir, name), 'w');
-        await fh.close();
-    }
-    return runDir;
-}
-
 async function ensureScorefiles(installDir) {
     for (const name of ['record', 'xlogfile', 'logfile']) {
         const p = path.join(installDir, name);
@@ -401,9 +347,21 @@ async function ensureScorefiles(installDir) {
     }
 }
 
-// Reset the run's private HACKDIR between sessions.  Harmless now that the dir
-// is per-run, but still the thing that guarantees segment 0 of every session
-// starts from a virgin playground.
+// A segment that ended without saving (the recording stops mid-game) leaves
+// its lock and level files (<uid><name>.0, .1, ...) behind, and the next
+// segment would be asked "There is already a game in progress".  Remove them
+// between segments, keeping save files (save/) and bones (bon*), which a
+// later segment may restore or find.
+async function clearAbandonedGame(installDir) {
+    let entries = [];
+    try { entries = await fs.readdir(installDir); } catch {}
+    for (const name of entries) {
+        if (name.toLowerCase().startsWith('bon') || !/\.\d+$/.test(name)) continue;
+        const full = path.join(installDir, name);
+        try { if ((await fs.stat(full)).isFile()) await fs.unlink(full); } catch {}
+    }
+}
+
 async function clearStaleState(installDir) {
     const saveDir = path.join(installDir, 'save');
     try {
@@ -418,8 +376,7 @@ async function clearStaleState(installDir) {
         const lower = name.toLowerCase();
         const full = path.join(installDir, name);
         let st;
-        try { st = await fs.lstat(full); } catch { continue; }
-        // Never follow a symlink into the shared template.
+        try { st = await fs.stat(full); } catch { continue; }
         if (!st.isFile()) continue;
         if (name.endsWith('.lua')) continue;
         if (killNames.has(lower)
@@ -443,7 +400,14 @@ async function recordSegment({
     homeDir,
     tz,
 }) {
-    // Write nethackrc into homeDir
+    // Write nethackrc into the home directory.  A segment that names where
+    // its config file was (configfile_path) is played with it there, since
+    // the path appears on screen (the "Overwrite config file" prompt, a
+    // count of config-file errors).
+    if (typeof seg.configfile_path === 'string' && path.isAbsolute(seg.configfile_path)
+        && path.basename(seg.configfile_path) === '.nethackrc') {
+        homeDir = path.dirname(seg.configfile_path);
+    }
     await fs.mkdir(homeDir, { recursive: true });
     await fs.writeFile(path.join(homeDir, '.nethackrc'), seg.nethackrc || '');
     // Reset rng log
@@ -454,10 +418,7 @@ async function recordSegment({
     // <install>/save/.  Clearing between segments would destroy that
     // save file and turn the restore into a fresh game.
     if (isFirstSegment) await clearStaleState(installDir);
-    // A segment that ended without the game exiting (killed at its last key) leaves its level-0 lock
-    // file; the next segment would open with "There is already a game in progress... Destroy old
-    // game?", which never appears in the official recordings.  Keep save/ and bones, drop locks.
-    else if (RECENV) await RECENV.clearLocks(installDir);
+    else await clearAbandonedGame(installDir);
 
     const playerName = parseNethackrcName(seg.nethackrc) ?? '';
     // Name the install directory with -d as well as NETHACKDIR: NetHack
@@ -466,13 +427,12 @@ async function recordSegment({
     // /usr/games path and fail to start.  -d has no length limit.
     const args = ['-d', installDir, '-u', playerName];
 
-    const env = RECENV ? RECENV.buildEnv({
-        installDir, home: homeDir, seed: seg.seed, datetime: seg.datetime, rngLogPath, tz,
-    }) : {
+    const env = {
         ...process.env,
         NETHACKDIR: installDir,
         HACKDIR: installDir,
         HOME: homeDir,
+        ...(typeof seg.unix_username === 'string' ? { USER: seg.unix_username, LOGNAME: seg.unix_username } : {}),
         TERM: 'xterm-256color',
         TZ: tz,
         NETHACK_NO_DELAY: '1',
@@ -482,9 +442,6 @@ async function recordSegment({
         NOMUX_MARKERS: '1',
         NETHACK_RAW_KEYS: '1',
     };
-    // The recorded screens may show HOME (options help): rewrite our same-length stand-in back to the
-    // official path.
-    const fixScreen = (s) => (RECENV ? RECENV.fixScreen(s, homeDir) : s);
 
     // Some legacy sessions have steps[].key populated but moves
     // empty. Fall back to reconstructing moves from step keys
@@ -522,7 +479,7 @@ async function recordSegment({
     });
     child.stdin.on('error', () => {});
 
-    armTimeout(KEY_TIMEOUT_MS, 'first marker');
+    armTimeout(20000, 'first marker');
 
     const readRngDelta = async () => {
         let rngText = '';
@@ -560,7 +517,7 @@ async function recordSegment({
     const onMarker = async (m) => {
         if (m.kind === 'anim') {
             pendingAnimFrames.push({
-                screen: fixScreen(encodeScreenAnsiRle(payloadToLines(m.payload))),
+                screen: encodeScreenAnsiRle(payloadToLines(m.payload)),
                 cursor: [m.cx, m.cy, 1],
             });
             return;
@@ -572,7 +529,7 @@ async function recordSegment({
             return;
         }
         try {
-            const screen = fixScreen(encodeScreenAnsiRle(payloadToLines(m.payload)));
+            const screen = encodeScreenAnsiRle(payloadToLines(m.payload));
             const rng = await readRngDelta();
             const stepIdx = m.seq - 1;
             const key = stepIdx === 0 ? null : moves[stepIdx - 1] ?? null;
@@ -601,7 +558,7 @@ async function recordSegment({
                 // Unicode text: write one byte per key, as the tty reads it.
                 // UTF-8 would send a key above U+007F as two or more bytes.
                 child.stdin.write(Buffer.from(k, 'latin1'));
-                armTimeout(KEY_TIMEOUT_MS, `after key ${nextKeyIdx}/${moves.length}`);
+                armTimeout(20000, `after key ${nextKeyIdx}/${moves.length}`);
             } else if (!child.stdin.writableEnded) {
                 try { child.stdin.end(); } catch {}
                 armTimeout(10000, 'awaiting process exit');
@@ -626,20 +583,18 @@ async function recordSegment({
     child.stdout.on('error', (err) => rejectDone(err));
     child.on('error', (err) => rejectDone(err));
     child.on('close', (code, signal) => {
-        clearTimeout(timeoutHandle);
+        if (timeoutHandle) clearTimeout(timeoutHandle);
         parser.stop();
-        // 'close' fires once the child's stdio has closed, so every complete
-        // marker is already ENQUEUED on `chain` — but onMarker is async, so the
-        // last one or two may still be in flight.  Resolving here without
-        // draining loses them, which is why a session recorded twice could come
-        // back with one step more or fewer depending on machine load (visible as
-        // 4 of 44 sessions differing run-to-run at --concurrency=8, 1 of 44 when
-        // serial).  Drain first; `chain` already routes failures to rejectDone.
-        chain.then(() => {
-            // SIGTERM/SIGKILL means finish() tore the child down after we had
-            // collected every expected step.
-            resolveDone(signal === 'SIGTERM' || signal === 'SIGKILL' ? 0 : (code ?? 0));
-        }, rejectDone);
+        if (signal === 'SIGTERM' || signal === 'SIGKILL') {
+            // Killed by us after collecting expected steps.
+            resolveDone(0);
+            return;
+        }
+        // For death sessions the game can terminate before all keys are
+        // consumed (the death itself fires nh_terminate); record whatever
+        // steps we got and let the caller compare against the canonical
+        // session, which captures the same truncated trace.
+        resolveDone(code ?? 0);
     });
 
     await done;
@@ -655,6 +610,16 @@ async function exists(p) {
     catch { return false; }
 }
 
+// The zone a segment was recorded in: its tzOffset (minutes west of UTC) as a
+// fixed-offset zone, so the game's local time does not follow daylight saving
+// on the recording day, or the default zone for an older recording with none.
+function segmentTimezone(seg, fallback) {
+    if (!Number.isInteger(seg.tzOffset)) return fallback;
+    if (seg.tzOffset % 60 !== 0) throw new Error(`tzOffset ${seg.tzOffset} is not a whole number of hours`);
+    const hours = seg.tzOffset / 60;
+    return hours === 0 ? 'Etc/UTC' : `Etc/GMT${hours > 0 ? '+' : '-'}${Math.abs(hours)}`;
+}
+
 async function main() {
     const argv = process.argv.slice(2);
     if (argv.length < 1 || argv[0] === '-h' || argv[0] === '--help') {
@@ -665,29 +630,20 @@ async function main() {
     const outputPath = argv[1] ? path.resolve(argv[1]) : inputPath;
 
     const binary = process.env.NETHACK_BINARY || DEFAULT_BINARY;
-    const templateDir = process.env.NETHACK_INSTALL || DEFAULT_INSTALL;
+    const installDir = process.env.NETHACK_INSTALL || DEFAULT_INSTALL;
     const tz = process.env.RERECORD_TZ || 'America/New_York';
 
     if (!await exists(binary)) {
         throw new Error(`recorder binary not found: ${binary}\n  build it via nethack-c/build-recorder.sh`);
     }
-    if (!await exists(templateDir)) {
-        throw new Error(`install dir not found: ${templateDir}`);
-    }
-    // build-recorder.sh writes sysconf AFTER `make install`; without it the binary dies with
-    // "Unable to open SYSCF_FILE." and every recorded step is an empty screen.
-    if (!await exists(path.join(templateDir, 'sysconf'))) {
-        throw new Error(`install dir has no sysconf: ${templateDir}\n  run swarm/bin/recenv.mjs --setup, or re-run nethack-c/build-recorder.sh`);
+    if (!await exists(installDir)) {
+        throw new Error(`install dir not found: ${installDir}`);
     }
 
     const session = await loadSession(inputPath);
     const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'nh-rec-'));
     const rngLogPath = path.join(tmpDir, 'rng.log');
-    // RECENV: a HOME of the official path's exact byte length (screens are rewritten, see fixScreen).
-    const homeDir = RECENV ? RECENV.makeFakeHome() : path.join(tmpDir, 'home');
-    // Private playground: see makeRunHackdir().  Concurrent recorders MUST NOT
-    // share one, or they delete each other's live lock files.
-    const installDir = await makeRunHackdir(templateDir, path.join(tmpDir, 'hackdir'));
+    const homeDir = path.join(tmpDir, 'home');
 
     try {
         const newSegments = [];
@@ -701,23 +657,13 @@ async function main() {
                 installDir,
                 rngLogPath,
                 homeDir,
-                tz,
+                tz: segmentTimezone(seg, tz),
             });
-            // recordSegment() can return fewer steps than requested when the
-            // game itself terminates early (e.g. death fires nh_terminate()
-            // before every requested key is consumed).  `moves` must be
-            // trimmed to match: every other producer of a session file keeps
-            // moves.length + 1 === steps.length, and the test harness feeds
-            // `moves` verbatim as the replay input budget, so leaving it at
-            // its full requested length here queued up hundreds/thousands of
-            // never-actually-consumed keys that a post-death drain-style
-            // compensation would then replay as phantom extra screens.
-            const moves = seg.moves.slice(0, Math.max(0, steps.length - 1));
             const out = {
                 seed: seg.seed,
                 datetime: seg.datetime,
                 nethackrc: seg.nethackrc,
-                moves,
+                moves: seg.moves,
                 steps,
             };
             // Preserve any extra per-segment fields (e.g. checkpoints) that
@@ -726,26 +672,6 @@ async function main() {
                 if (!(k in out)) out[k] = seg[k];
             }
             newSegments.push(out);
-        }
-
-        // NHGT: the C recorder writes ground-truth dumps to a flat, seed-named
-        // path (/private/tmp/gt/seed<N>.{state,monsters}.jsonl). Move them into a
-        // SESSION-scoped dir so two sessions that share a seed (e.g. seed0013)
-        // don't clobber each other and the oracle can key GT by session slug.
-        if (process.env.NHGT) {
-            const gtBase = process.env.NHGT_DIR || '/private/tmp/gt';
-            const slug = path.basename(inputPath).replace(/\.session\.json$/, '');
-            const destDir = path.join(gtBase, slug);
-            try {
-                await fs.mkdir(destDir, { recursive: true });
-                for (const seg of session.segments) {
-                    for (const ext of ['state', 'monsters']) {
-                        const src = path.join(gtBase, `seed${seg.seed}.${ext}.jsonl`);
-                        await fs.rename(src, path.join(destDir, `seed${seg.seed}.${ext}.jsonl`)).catch(() => {});
-                    }
-                }
-                console.error(`[NHGT] session-scoped ground truth -> ${destDir}/`);
-            } catch (e) { console.error(`[NHGT] could not session-scope GT: ${e.message}`); }
         }
 
         const outDoc = {
@@ -760,7 +686,6 @@ async function main() {
         console.error(`[ok] wrote ${outputPath}`);
     } finally {
         await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {});
-        if (RECENV) await fs.rm(path.dirname(homeDir), { recursive: true, force: true }).catch(() => {});
     }
 }
 
