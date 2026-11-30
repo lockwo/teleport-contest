@@ -13,6 +13,7 @@
 // preserving timeout bits beside any persistent-source flags.
 
 import { game, hooks, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
 import { set_itimeout, incr_itimeout, Levitation_hero, Flying_hero, Fumbling_hero, Stunned_hero, Deaf_hero, Acid_resistance_hero, Stone_resistance_hero, Wwalking_hero, Passes_walls_hero } from './youprop.js';
 import { region_danger as region_danger_hero } from './region.js';
 import { panic as _panic } from './panic.js';
@@ -533,7 +534,7 @@ async function expire_flying(u, wasFlying) {
     }
 }
 
-const TIMED_PROPS = [
+export const TIMED_PROPS = [
     // C ref: prop.h order, the order timeout.c walks when simultaneous timers
     // expire.  Entries without a C switch arm still need their countdown.
     timed_uprop('FIRE_RES', 'HFire_resistance', async () => {
@@ -2142,6 +2143,7 @@ export async function do_storms() {
 let timer_base = null;      /* C: gt.timer_base */
 let timer_id = 1;           /* C: svt.timer_id */
 register_process_static(() => { timer_base = null; timer_id = 1; });
+undo_vars(() => [timer_base, timer_id], (v) => [timer_base, timer_id] = v);
 
 // C ref: win/tty/wintty.c create_nhwindow/putstr/display_nhwindow/
 // destroy_nhwindow.  The timeout report is a corner text window: render its

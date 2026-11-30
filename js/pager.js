@@ -601,12 +601,18 @@ function buildHelpItems() {
     const wizard = !!game.flags?.debug;
     const items = [];
     let ch = 'a';
-    for (const it of HELP_MENU_ITEMS) {
+    const notices = (game.extensions?.modules || []).flatMap(module => module.notices || []);
+    const topics = HELP_MENU_ITEMS.flatMap(topic => topic.fn !== dispfile_license ? [topic] : [
+        topic, ...notices.map(({ title, text }) => ({
+            text: title, fn: () => display_file(text.replace(/\n$/, '').split('\n')),
+        })),
+    ]);
+    for (const it of topics) {
         if (it.wizonly && !wizard) continue;
         const text = it.fn === dispfile_optmenu
             ? it.text.replace('%s', setopt_cmd()) : it.text;
         items.push({ accel: ch, text, fn: it.fn });
-        ch = ch === 'z' ? 'A' : String.fromCharCode(ch.charCodeAt(0) + 1);
+        ch = ch === 'z' ? 'A' : ch === 'Z' ? 'a' : String.fromCharCode(ch.charCodeAt(0) + 1);
     }
     return items;
 }
@@ -623,6 +629,20 @@ function buildHelpItems() {
 export async function dohelp() {
     await page_topline_before_window();
     const items = buildHelpItems();
+    // The license list may grow past a page. Use the tty's ordinary menu
+    // geometry and dismissal before opening the chosen file or topic.
+    if (game.extensions?.modules.some(mod => mod.notices?.length)) {
+        const { create_nhwindow, start_menu, add_menu, end_menu, select_menu, destroy_nhwindow } = await import('./windows.js');
+        const { NHW_MENU, PICK_ONE } = await import('./const.js');
+        const win = create_nhwindow(NHW_MENU), picks = [];
+        start_menu(win, 0);
+        for (const topic of items) add_menu(win, null, { topic }, topic.accel, 0, 0, NO_COLOR, topic.text, 0);
+        end_menu(win, 'Select one item:');
+        await select_menu(win, PICK_ONE, picks);
+        destroy_nhwindow(win);
+        if (picks.length) await picks[0].item.topic.fn();
+        return 0;
+    }
 
     // Menu line list, in display order: title, blank, then one line per item.
     // The prompt/title carries iflags.menu_headings (default "no-color&inverse")
@@ -1981,6 +2001,8 @@ export function lookat(x, y) {
             buf = defsyms[symidx]?.explanation || '';
             break;
         }
+        if (game.level?.mapDescriptions?.[`${x},${y}`])
+            buf = game.level.mapDescriptions[`${x},${y}`].text;
     } else {                                        /* not mon, obj, trap, cmap */
         buf = 'unexplored area';
     }

@@ -5,6 +5,7 @@
 // des.mazewalk(), by the .lua special levels (hellfill.lua in particular).
 
 import { game, register_process_static } from './gstate.js';
+import { undo_roots, undo_vars } from './undo.js';
 import { has_mgivenname } from './const.js';
 import { setONAME } from './const.js';
 import { dist2 } from './hacklib.js';
@@ -15,7 +16,7 @@ import {
     Is_firelevel, Is_waterlevel, Is_airlevel,
 } from './const.js';
 import { maketrap, t_at, Invocation_lev } from './trap.js';
-import { m_at, newsym, pline, terrain_glyph, update_topl, Deaf_hero, stairway_find_dir } from './display.js';
+import { m_at, newsym, pline, terrain_glyph, update_topl, Deaf_hero, stairway_find_dir, remember_glyph, cmap_to_glyph } from './display.js';
 import {
     block_point, recalc_block_point, unblock_point, vision_recalc,
 } from './vision.js';
@@ -306,6 +307,8 @@ let hero_bubble = null;
 // deliberately not reset per level.
 let mb_up = false;
 register_process_static(() => { hero_bubble = null; mb_up = false; });
+undo_roots(wl);
+undo_vars(() => [hero_bubble, mb_up], (v) => [hero_bubble, mb_up] = v);
 
 // C ref: mkmaze.c svb.bbubbles (head) / ge.ebubbles (tail).  save_waterlevel()
 // writes the chain into the LEVEL file, so it rides with game.level exactly as
@@ -343,7 +346,7 @@ function set_bubble_bg(loc, glyph, typ, lit) {
     loc.roomno = 0;
     loc.edge = false;
     loc.invisMon = false;
-    loc.remembered_glyph = { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap };
+    remember_glyph(loc, { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap }, cmap_to_glyph(glyph.cmap));
 }
 
 // C ref: display.h cmap_to_glyph(S_water/S_air/S_cloud) — the base element's
@@ -383,7 +386,7 @@ export async function setup_waterlevel() {
         for (let y = 0; y <= ROWNO - 1; y++) {
             const loc = g.level?.at(x, y);
             if (!loc) continue;
-            loc.remembered_glyph = { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap };
+            remember_glyph(loc, { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap }, cmap_to_glyph(glyph.cmap));
             if (loc.typ === STONE) loc.typ = typ;
         }
 

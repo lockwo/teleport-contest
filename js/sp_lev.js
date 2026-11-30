@@ -66,7 +66,7 @@ import { flood_fill_rm, ffrm } from './mkmap.js';
 import { mkgold, mksobj, mksobj_at, set_corpsenm, obj_resists_rng,
          CORPSE, CHEST, LARGE_BOX, STATUE, mk_tt_object, mkobj_at, BOULDER,
          FOOD_CLASS, GOLD_PIECE, add_to_container, weight, mkobj, RANDOM_CLASS,
-         OIL_LAMP, ARROW,
+         OIL_LAMP, ARROW, MEATBALL, MEAT_STICK, ENORMOUS_MEATBALL, MEAT_RING, GLASS,
          bless, unbless, curse, uncurse, blessorcurse, discard_minvent,
          GEM_CLASS, COIN_CLASS, stop_object_timer,
          start_object_timer, start_level_timer, stamp_fobj } from './mkobj.js';
@@ -764,6 +764,28 @@ function create_light_source(croom) {
     splev_create_object_id(OIL_LAMP, croom, { lit: true });
 }
 
+// C ref: themerms.lua:281 "Meat".
+//   local meats = { "meatball", "meatball", "meat ring", "meat stick",
+//                   "enormous meatball" };
+//   local i = d(5, 5);
+//   while (i > 0) do
+//      local meatidx = math.random(#meats);
+//      des.object({ id = meats[meatidx] }); i = i - meatidx;
+//   end
+//   if (nh.level_difficulty() > 8 and percent(75)) then
+//      des.monster({ id = "flesh golem", waiting = true });
+//   end
+const THEMEROOM_MEATS = [MEATBALL, MEATBALL, MEAT_RING, MEAT_STICK, ENORMOUS_MEATBALL];
+function create_meat(croom) {
+    for (let i = lua_d(5, 5); i > 0; ) {
+        const meatidx = 1 + rn2(THEMEROOM_MEATS.length); /* math.random(#meats) */
+        splev_create_object_id(THEMEROOM_MEATS[meatidx - 1], croom);
+        i -= meatidx;
+    }
+    if (level_difficulty() > 8 && percent(75))
+        splev_create_monster({ name: 'flesh golem', croom, waiting: true });
+}
+
 export function themeroom_fill(croom) {
     const fills = [
         { name: 'Ice room' },
@@ -781,6 +803,7 @@ export function themeroom_fill(croom) {
         { name: 'Ghost of an Adventurer' },
         { name: 'Storeroom' },
         { name: 'Teleportation hub' },
+        { name: 'Meat' },
     ];
     // C ref: themerms.lua is_eligible() reads nh.level_difficulty(), which is
     // dungeon.c level_difficulty() (amulet / builds_up / aggravate-monster
@@ -840,6 +863,8 @@ export function themeroom_fill(croom) {
         create_spider_nest(croom);
     } else if (pick?.name === 'Garden') {
         create_garden(croom);
+    } else if (pick?.name === 'Meat') {
+        create_meat(croom);
     }
 }
 
@@ -1926,7 +1951,7 @@ export function filler_region(x, y) {
 //   shuffle(chest_spots)            -- 4 elements: rn2(4), rn2(3), rn2(2)
 //   math.random(#escape_items)      -- rn2(4)
 //   obj.new(escape_items[i])        -- the item is created BEFORE the chest
-//   des.object({id="chest", coord=chest_spots[1]})   (olocked is ignored)
+//   des.object({id="chest", coord=chest_spots[1], locked=false}) for a glass item
 //   box:addcontent(itm)
 //   des.object({id="chest"}) for chest_spots[2..4]
 //   shuffle(nasty_undead)           -- 3 elements: rn2(3), rn2(2)
@@ -1954,9 +1979,11 @@ function themeroom_water_vault() {
     for (let i = 0; i < chest_spots.length; i++) {
         const [mx, my] = chest_spots[i];
         const bx = mx + gx.xstart, by = my + gy.ystart;
-        // C ref: sp_lev.c:3642 reads "locked", not themerms.lua:799's
-        // "olocked", so even a glass escape item keeps the random lock state.
+        // C ref: themerms.lua:814-817 — a glass escape item's chest is created
+        // with `locked = false`, which create_object() (sp_lev.c:2304) applies
+        // after mksobj's own random lock state.
         const box = mksobj_at(CHEST, bx, by, true, true);  // init + mkbox_cnts
+        if (i === 0 && itm && OBJDATA[itm.otyp]?.material === GLASS) box.olocked = 0;
         if (i === 0 && itm) {
             // C ref: nhlobj.c:127-134, box:addcontent(itm). Use the normal
             // insertion path (including merging), then refresh the box weight.
@@ -3777,14 +3804,7 @@ export function vly_object({ otyp = null, oclass = null, montype = null }) {
     let otmp;
     if (otyp != null) {
         otmp = mksobj_at(otyp, x, y, true, true);
-        // C ref: lspo_object() sets tmpobj.spe for these ids (gender/historic flags
-        // for corpse/statue, laid_by_you for egg, else 0) and create_object()
-        // applies it (`o->spe != -127`) right after mksobj_at() -- before
-        // montype's set_corpsenm().  A plain des.object corpse therefore carries
-        // no gender bits and reads "cave dweller corpse", not "cavewoman corpse".
-        if (otmp && (otyp === CORPSE || otyp === STATUE || otyp === otyp_by_name('egg')
-                     || otyp === otyp_by_name('tin') || otyp === otyp_by_name('figurine')))
-            otmp.spe = 0;
+        if (otmp) splev_table_spe(otmp, { montype });
     }
     else if (oclass != null) otmp = mkobj_at(oclass, x, y, true);
     else otmp = mkobj_at(0 /* RANDOM_CLASS */, x, y, true);
@@ -3796,18 +3816,28 @@ export function vly_object({ otyp = null, oclass = null, montype = null }) {
     return otmp;
 }
 
-// C ref: sp_lev.c lspo_object(): for id = statue/corpse/egg/tin/figurine the table path always
-// overwrites tmpobj.spe (CORPSTAT flags for statue/corpse, laid_by_you for egg, 0 for a tin or
-// figurine, 1 for a "spinach" tin), and create_object() then stores it over whatever
-// mksobj_init() rolled (statue/corpse gender CORPSTAT_*, tin preparation).  No RNG.
+// C ref: sp_lev.c:3694-3744 lspo_object(): a gendered species name sets
+// corpse/statue/figurine gender, while an unspecified gender keeps mksobj's roll.
 export function splev_table_spe(otmp, { historic = 0, male = 0, female = 0, montype = null, laid_by_you = 0 } = {}) {
     if (!otmp) return otmp;
     const t = otmp.otyp;
-    if (t === STATUE || t === CORPSE)
-        otmp.spe = (historic ? CORPSTAT_HISTORIC : 0) | (male ? CORPSTAT_MALE : 0) | (female ? CORPSTAT_FEMALE : 0);
-    else if (t === otyp_by_name('egg')) otmp.spe = laid_by_you ? 1 : 0;
-    else if (t === otyp_by_name('tin') || t === otyp_by_name('figurine'))
-        otmp.spe = (t === otyp_by_name('tin') && montype === 'spinach') ? 1 : 0;
+    if (t === STATUE || t === CORPSE || t === otyp_by_name('figurine')) {
+        let lflags = (historic ? CORPSTAT_HISTORIC : 0)
+            | (male ? CORPSTAT_MALE : 0) | (female ? CORPSTAT_FEMALE : 0);
+        if (montype) {
+            const name = montype.toLowerCase();
+            const pm = monster_by_pmidx(name_to_pmidx(name));
+            if (pm?.name?.toLowerCase() === name) otmp.spe = 0;
+            else {
+                const gender = name_gender_hint(name);
+                if (gender === MALE) lflags |= CORPSTAT_MALE;
+                else if (gender === FEMALE) lflags |= CORPSTAT_FEMALE;
+            }
+        }
+        if (lflags) otmp.spe = lflags;
+    } else if (t === otyp_by_name('egg')) otmp.spe = laid_by_you ? 1 : 0;
+    else if (t === otyp_by_name('tin'))
+        otmp.spe = montype === 'spinach' ? 1 : 0;
     return otmp;
 }
 
@@ -4045,7 +4075,9 @@ function splev_your_race(ptr) {
 //   * the In_mines your_race rn2(3) (sp_lev.c:1957).
 //   * the location (explicit: none; random: the get_location loop).
 export function splev_create_monster({ name = null, cls = 0, mx = null, my = null,
-                                peaceful = null, croom = null, asleep = null }) {
+                                peaceful = null, croom = null, asleep = null,
+                                waiting = false, female: explicitFemale = null,
+                                givenName = null, keep_default_invent = true }) {
     let ptr = null;
     // C ref: sp_lev.c:2125 `mtmp->female = m->female` — tmpmons.female stays 0
     // unless find_montype() picked a gender for a named species.
@@ -4056,6 +4088,8 @@ export function splev_create_monster({ name = null, cls = 0, mx = null, my = nul
         ptr = pmidx >= 0 ? monster_by_pmidx(pmidx) : null;
         if (ptr) female = gender.v;
     }
+    if (explicitFemale != null && !(ptr && (is_female_flag(ptr) || is_male_flag(ptr))))
+        female = explicitFemale;
     rn2(3);                                           // induced_align dungeon.c:2012
     if (ptr) {
         // C ref: sp_lev.c:1946-1952 create_monster() -- an extinct unique is
@@ -4092,16 +4126,19 @@ export function splev_create_monster({ name = null, cls = 0, mx = null, my = nul
     if (croom && !inside_room(croom, x, y)) return null;
     // C ref: sp_lev.c:1985 `PM_ARCHEOLOGIST <= m->id && m->id <= PM_WIZARD`
     // -> mk_mplayer(pm, x, y, FALSE) (Sam-loca's "samurai", Kni-strt's "knight"...).
-    const mtmp = (ptr && ptr.pmidx >= name_to_pmidx('archeologist')
+    let mtmp = (ptr && ptr.pmidx >= name_to_pmidx('archeologist')
                   && ptr.pmidx <= name_to_pmidx('wizard'))
         ? EXT.mk_mplayer(ptr, x, y, false)
         : makemon(ptr, x, y, 0 /* NO_MM_FLAGS */);
+    if (mtmp && givenName) mtmp = christen_monst(mtmp, givenName);
     if (mtmp) mtmp.female = female;
     if (mtmp && peaceful != null) {                    // sp_lev.c:2126-2129
         mtmp.mpeaceful = peaceful ? 1 : 0;
         set_malign(mtmp);
     }
     if (mtmp && asleep != null) mtmp.msleeping = asleep ? 1 : 0;
+    if (mtmp && waiting) mtmp.mstrategy = (mtmp.mstrategy || 0) | STRAT_WAITFORU;
+    if (mtmp && !keep_default_invent) quest_drop_default_invent(mtmp);
     return mtmp;
 }
 
@@ -4141,7 +4178,7 @@ export function splev_object_at({ otyp = null, oclass = null, montype = null,
     if (otyp != null) otmp = mksobj_at(otyp, c.x, c.y, true, true);
     else if (oclass != null) otmp = mkobj_at(oclass, c.x, c.y, true);
     else otmp = mkobj_at(0 /* RANDOM_CLASS */, c.x, c.y, true);
-    if (otmp && otyp != null) splev_table_spe(otmp, { historic });
+    if (otmp && otyp != null) splev_table_spe(otmp, { historic, montype });
     else if (otmp && historic) otmp.spe = 4;
     if (otmp && montype != null) {
         const pmidx = name_to_pmidx(montype);
@@ -4885,13 +4922,13 @@ export function get_free_room_loc(c, croom, pos) {
 
 // C ref: sp_lev.c:1811 create_trap(spltrap *t, struct mkroom *croom).
 // t: { type, coord, spider_on_web, seen, novictim }.
-export function create_trap(t, croom) {
+export async function create_trap(t, croom) {
     const c = { x: -1, y: -1 };
     let mktrap_flags = MKTRAP_MAZEFLAG;
 
     if (t.type === VIBRATING_SQUARE) {
         EXT.pick_vibrasquare_location();
-        maketrap(game.inv_pos?.x, game.inv_pos?.y, VIBRATING_SQUARE);
+        await maketrap(game.inv_pos?.x, game.inv_pos?.y, VIBRATING_SQUARE);
         return;
     } else if (croom) {
         get_free_room_loc(c, croom, t.coord);
@@ -4909,7 +4946,7 @@ export function create_trap(t, croom) {
     if (t.seen) mktrap_flags |= MKTRAP_SEEN;
     if (t.novictim) mktrap_flags |= MKTRAP_NOVICTIM;
 
-    EXT.mktrap(t.type, mktrap_flags, null, { x: c.x, y: c.y });
+    await EXT.mktrap(t.type, mktrap_flags, null, { x: c.x, y: c.y });
 }
 
 // C ref: sp_lev.c:1851 -- one rn2(2).  For a neutral hero (alignment 0) it
@@ -4979,7 +5016,7 @@ const MAXMCLASSES = 61, MAXOCLASSES = 18, MAXPCHARS = 105;
 //      first pass carries NO_LOC_WARN), once otherwise.
 //   5. enexto() when the square is taken.
 // find_montype()'s own rn2(2) for the gender happens earlier, in lspo_monster.
-export function create_monster(m, croom) {
+export async function create_monster(m, croom) {
     let mtmp;
     let cls;
 
@@ -5195,17 +5232,18 @@ export function create_monster(m, croom) {
         if (!(m.has_invent & DEFAULT_INVENT)) {
             /* guard against e.g. a quest nemesis with custom inventory that
                lacks the Bell but was not flagged as keeping its default */
-            EXT.mdrop_special_objs(mtmp);
+            await EXT.mdrop_special_objs(mtmp);
             discard_minvent(mtmp, true);
         }
         if (m.has_invent & CUSTOM_INVENT) spl.invent_carrying_monster = mtmp;
     }
+    return mtmp;
 }
 
 // C ref: sp_lev.c:2192 create_object(object *o, struct mkroom *croom).
 // The location is resolved FIRST (so its draws precede the object's own), then
 // mkobj_at/mksobj_at/mkgold, then every explicit override in file order.
-export function create_object(o, croom) {
+export async function create_object(o, croom) {
     let otmp;
     const named = o.name?.str ? true : false;
 
@@ -5251,7 +5289,7 @@ export function create_object(o, croom) {
     /* set_corpsenm() took care of egg hatch and corpse timers */
 
     if (named) {
-        otmp = EXT.oname(otmp, o.name.str, ONAME_LEVEL_DEF);
+        otmp = await EXT.oname(otmp, o.name.str, ONAME_LEVEL_DEF);
         if (otmp.otyp === otyp_by_name('novel')) {   /* SPE_NOVEL */
             /* needs to be an existing title.  C: lookup_novel(name,
                &otmp->novelidx); this port's takes an out-box. */
@@ -5371,7 +5409,7 @@ export function create_object(o, croom) {
 
         if (o.buried) {
             const box = { dealloced: false };
-            EXT.bury_an_obj(otmp, box);
+            await EXT.bury_an_obj(otmp, box);
             if (box.dealloced) {
                 if (spl.container_idx)
                     spl.container_obj[spl.container_idx - 1] = null;
@@ -5772,6 +5810,11 @@ export function get_table_monclass(t) {
 // name_to_pmidx() (the index) + name_gender_hint() (the gender the NAME
 // implies); MGEND_MALE/FEMALE/NEUTRAL are C's MALE/FEMALE/NEUTRAL values.
 export function find_montype(s, mgender) {
+    const custom = game.extensions?.monsters?.find(m => m.mod_id === s || m.name === s);
+    if (custom) {
+        if (mgender) mgender.v = is_female_flag(custom) ? FEMALE : is_male_flag(custom) ? MALE : rn2(2);
+        return custom.pmidx;
+    }
     let mgend = NEUTRAL;
 
     const i = name_to_pmidx(s);
@@ -5836,7 +5879,7 @@ export function get_table_xy_or_coord(t, out) {
 //   des.monster({ ... })                -> the full table form
 // Draw order: the name's find_montype rn2(2) (parse time) precedes everything
 // create_monster() does, including induced_align.
-export function lspo_monster(...args) {
+export async function lspo_monster(...args) {
     const argc = args.length;
     const tmpmons = {};
     const xy = { x: -1, y: -1 };
@@ -5985,17 +6028,18 @@ export function lspo_monster(...args) {
 
     if (tmpmons.id !== NON_PM && tmpmons.class === -1) {
         const ptr = monster_by_pmidx(tmpmons.id);
-        tmpmons.class = ptr ? ptr.sym : -1;   /* C: monsym(&mons[id]) */
+        tmpmons.class = ptr ? ptr.mlet.charCodeAt(0) : -1;   /* C: monsym(&mons[id]) */
     }
 
-    create_monster(tmpmons, spl.coder?.croom);
+    const monster = await create_monster(tmpmons, spl.coder?.croom);
 
     if ((tmpmons.has_invent & CUSTOM_INVENT) && typeof t?.inventory === 'function') {
-        t.inventory();
+        const result = t.inventory(monster);
+        if (result?.then) return result.then(() => monster).finally(spo_end_moninvent);
         spo_end_moninvent();
     }
 
-    return 0;
+    return monster;
 }
 
 // C ref: sp_lev.c:3406 -- `spe = 4` / `spe = "random"` / absent all mean
@@ -6043,6 +6087,8 @@ const CLASS_PREFIXES = [
     ['spellbook of ', '+'], ['wand of ', '/'],
 ];
 export function find_objtype(s, oclass) {
+    const custom = game.extensions?.objects?.find(o => o.mod_id === s);
+    if (custom) return custom.otyp;
     if (s && String(s).length) {
         let str = String(s);
         let cls = def_char_to_objclass(oclass);
@@ -6094,7 +6140,7 @@ export function get_table_objtype(t) {
 // C ref: sp_lev.c:3556 lspo_object() -- des.object().  Shapes mirror
 // des.monster().  The `quancnt` do/while at :3734 is what makes
 // `quantity = N` of a non-merging type create N separate objects.
-export function lspo_object(...args) {
+export async function lspo_object(...args) {
     const argc = args.length;
     const tmpobj = {
         name: { str: null }, corpsenm: NON_PM, id: 0, spe: -127, coord: 0,
@@ -6189,6 +6235,7 @@ export function lspo_object(...args) {
         let pm = null;
         let nonpmobj = false;
         const montype = get_table_str_opt(t, 'montype', null);
+        let lflags = 0;
 
         if (montype) {
             const ml = montype.toLowerCase();
@@ -6208,9 +6255,16 @@ export function lspo_object(...args) {
                        -- see [[mons-table-missing-mail-daemon]]). */
                     const p = monster_by_pmidx(i);
                     if (!p) break;
-                    if (p.name?.toLowerCase() === ml
-                        || (p.mname_male && p.mname_male.toLowerCase() === ml)
-                        || (p.mname_female && p.mname_female.toLowerCase() === ml)) {
+                    if (p.name?.toLowerCase() === ml) {
+                        pm = p;
+                        tmpobj.spe = 0;
+                        break;
+                    } else if (p.mname_male?.toLowerCase() === ml) {
+                        lflags |= CORPSTAT_MALE;
+                        pm = p;
+                        break;
+                    } else if (p.mname_female?.toLowerCase() === ml) {
+                        lflags |= CORPSTAT_FEMALE;
                         pm = p;
                         break;
                     }
@@ -6219,13 +6273,12 @@ export function lspo_object(...args) {
             if (pm) tmpobj.corpsenm = pm.pmidx;
             else if (!nonpmobj) nhl_error('Unknown montype');
         }
-        if (tmpobj.id === O_STATUE || tmpobj.id === O_CORPSE) {
-            let lflags = 0;
-
+        if (tmpobj.id === O_STATUE || tmpobj.id === O_CORPSE
+            || tmpobj.id === O_FIGURINE) {
             if (get_table_boolean_opt(t, 'historic', 0)) lflags |= CORPSTAT_HISTORIC;
             if (get_table_boolean_opt(t, 'male', 0)) lflags |= CORPSTAT_MALE;
             if (get_table_boolean_opt(t, 'female', 0)) lflags |= CORPSTAT_FEMALE;
-            tmpobj.spe = lflags;
+            if (lflags) tmpobj.spe = lflags;
         } else if (tmpobj.id === O_EGG) {
             tmpobj.spe = get_table_boolean_opt(t, 'laid_by_you', 0) ? 1 : 0;
         } else if (!nonpmobj) {   /* spe is already set for nonpmobj */
@@ -6241,12 +6294,17 @@ export function lspo_object(...args) {
         tmpobj.containment |= SP_OBJ_CONTAINER;
 
     do {
-        otmp = create_object(tmpobj, spl.coder?.croom);
+        otmp = await create_object(tmpobj, spl.coder?.croom);
         quancnt--;
     } while ((quancnt > 0) && ((tmpobj.id > STRANGE_OBJECT_OTYP)
                                && !oc_merge(tmpobj.id)));
 
-    if (typeof t?.contents === 'function') t.contents(otmp);
+    if (typeof t?.contents === 'function') {
+        const result = t.contents(otmp);
+        if (result?.then) return result.then(() => otmp).finally(() => {
+            if ((tmpobj.containment & SP_OBJ_CONTAINER) !== 0) spo_pop_container();
+        });
+    }
 
     if ((tmpobj.containment & SP_OBJ_CONTAINER) !== 0) spo_pop_container();
 
@@ -6704,7 +6762,7 @@ export function get_traptype_byname(trapname) {
 
 // C ref: sp_lev.c:4396 lspo_trap() -- des.trap().  Note the C bug kept
 // verbatim: the "teledest" table writes gl.launchplace, same as "launchfrom".
-export function lspo_trap(...args) {
+export async function lspo_trap(...args) {
     const tmptrap = {};
     const xy = { x: -1, y: -1 };
     const argc = args.length;
@@ -6752,7 +6810,7 @@ export function lspo_trap(...args) {
     if (xy.x === -1 && xy.y === -1) tmptrap.coord = SP_COORD_PACK_RANDOM(0);
     else tmptrap.coord = SP_COORD_PACK(xy.x, xy.y);
 
-    create_trap(tmptrap, spl.coder?.croom);
+    await create_trap(tmptrap, spl.coder?.croom);
     game.launchplace = { x: 0, y: 0 };
 
     return 0;
@@ -7385,7 +7443,13 @@ export function levregion_add(lregion) {
         lregion.delarea.x2 = b.x; lregion.delarea.y2 = b.y;
     }
     if (!game.lregions) game.lregions = [];
-    game.lregions.push(lregion);
+    game.lregions.push({
+        lx: lregion.inarea.x1, ly: lregion.inarea.y1,
+        hx: lregion.inarea.x2, hy: lregion.inarea.y2,
+        nlx: lregion.delarea.x1, nly: lregion.delarea.y1,
+        nhx: lregion.delarea.x2, nhy: lregion.delarea.y2,
+        rtype: lregion.rtype, padding: lregion.padding, rname: lregion.rname?.str ?? null,
+    });
     game.num_lregions = game.lregions.length;
 }
 
@@ -7882,13 +7946,24 @@ export function create_des_coder() {
 // C ref: sp_lev.c:6453 load_special(name) -- the general special-level loader.
 // The tail (link_doors_rooms .. premap_detect) is the same sequence
 // lspo_finalize_level() runs, minus level_finalize_topology/fill_special_room.
-export function load_special(name) {
+export async function load_special(name) {
     let result = false;
 
-    create_des_coder();
+    sp_level_coder_init();
+    const extension = game.extensions?.builders.get(name.replace(/\.lua$/, ''));
+    let loaded;
+    if (extension) {
+        shuffle(['law', 'neutral', 'chaos']);
+        game.extensions.building = true;
+        try { await extension.build(extension.module.api); }
+        finally { game.extensions.building = false; }
+        loaded = true;
+    } else {
+        loaded = EXT.load_lua(name, { mode: 0, memlimit: 1024 * 1024, steps: 0,
+            stackdepth: 1024 * 1024 });
+    }
 
-    if (EXT.load_lua(name, { mode: 0, memlimit: 1024 * 1024, steps: 0,
-                             stackdepth: 1024 * 1024 })) {
+    if (loaded) {
         link_doors_rooms();
         remove_boundary_syms();
 
@@ -7908,7 +7983,7 @@ export function load_special(name) {
         if (spl.coder.solidify) solidify_map();
 
         /* must precede premap_detect() or branch stairs won't be premapped */
-        EXT.fixup_special();
+        await EXT.fixup_special();
 
         if (spl.coder.premapped) premap_detect();
 

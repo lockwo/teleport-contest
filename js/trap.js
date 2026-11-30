@@ -10,6 +10,7 @@ import { count_level_features } from './mklev.js';
 import { resists_ston, monstseesu, monstunseesu } from './mondata.js';
 import { level_difficulty } from './dungeon.js';
 import { game, hooks, register_process_static } from './gstate.js';
+import { sokoName } from './extension-branch.js';
 import { cant_squeeze_thru_hero, set_msg_xy } from './hack.js';
 import { s_suffix, upstart } from './hacklib.js';
 import { rn2, rnl, rn1, rnd, d } from './rng.js';
@@ -343,7 +344,7 @@ export function maybe_finish_sokoban() {
     const sokonum = dungeon ? (dungeon.entry_lev - u.uz.dlevel + 1) : 0;
     game.level.flags.sokoban_rules = 0;
     livelog_printf(LL_MINORAC | LL_DUMP,
-        `completed ${sokonum}${ordin(sokonum)} Sokoban level`);
+        `completed ${sokonum}${ordin(sokonum)} ${sokoName().replace(/^The /i, '')} level`);
 }
 
 // C ref: trap.c deltrap() — unlink and free a trap.  The lightweight port keeps
@@ -898,7 +899,7 @@ const LARGE_BOX_OTYP = 214, CHEST_OTYP = 215, ICE_BOX_OTYP = 216,
       OILSKIN_SACK_OTYP = 218, BAG_OF_TRICKS_OTYP = 220,
       TOWEL_OTYP = 234, CAN_OF_GREASE_OTYP = 240;
 function Is_container_otyp(o) {
-    return o.otyp >= LARGE_BOX_OTYP && o.otyp <= BAG_OF_TRICKS_OTYP;
+    return (o.otyp >= LARGE_BOX_OTYP && o.otyp <= BAG_OF_TRICKS_OTYP) || !!objects[o.otyp]?.mod_box;
 }
 function Waterproof_container(o) {
     return o.otyp === OILSKIN_SACK_OTYP || o.otyp === ICE_BOX_OTYP
@@ -3082,7 +3083,7 @@ async function trapeffect_fire_trap(trap, _trflags) {
 // C ref: hack.h MAXULEV — the highest experience level.
 const MAXULEV = 30;
 // C ref: obj.h Is_box(otmp).
-function Is_box_otyp(otyp) { return otyp === LARGE_BOX || otyp === CHEST; }
+function Is_box_otyp(otyp) { return otyp === LARGE_BOX || otyp === CHEST || !!objects[otyp]?.mod_box; }
 // C ref: mondata.h mindless(ptr).
 function mindless_pm(ptr) { return mindless_flag(ptr); }
 // C ref: mon.h helpless(mon) — can't act this turn.
@@ -5381,6 +5382,11 @@ function surface_liquid_word() { return hliquid('water'); }
 // Returns TRUE when the rest of spoteffects() should be skipped.
 export async function pooleffects(newspot) {
     const u = game.u;
+    if (is_pool(u.ux,u.uy) && game.extensions?.branch
+        && (await import('./extensions.js')).waterSupport(u.ux,u.uy)) {
+        await (await import('./do.js')).set_uinwater(0);
+        return false;
+    }
     /* check for leaving water */
     if (u.uinwater) {
         let still_inwater = false; /* assume we're getting out */

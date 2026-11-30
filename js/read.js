@@ -232,6 +232,11 @@ export async function seffects(sobj) {
     const otyp = sobj.otyp;
     if (scroll_is_magic(otyp))
         exercise(A_WIS, true);
+    if (sobj.oclass === SCROLL_CLASS && objects[otyp]?.mod_id) {
+        if (!await (await import('./extensions.js')).extensionObjectEvent(sobj,'read'))
+            await pline('You have a strange feeling for a moment, then it passes.');
+        return false; // doread consumes a scroll, irrespective of the hook's answer
+    }
 
     switch (otyp) {
     case SCR_MAGIC_MAPPING:
@@ -528,6 +533,8 @@ async function seffect_scare_monster(sobj) {
     for (const mtmp of fmonOrder()) {
         if (DEADMONSTER(mtmp)) continue;
         if (cansee(mtmp.mx, mtmp.my)) {
+            if (otyp === SPE_CAUSE_FEAR && mtmp.data.mod_id
+                && !await (await import('./extensions.js')).extensionAttack(mtmp, 'magic:fear', false)) continue;
             if (confused || scursed) {
                 mtmp.mflee = 0; mtmp.mfrozen = 0; mtmp.msleeping = 0;
                 mtmp.mcanmove = 1;
@@ -1855,7 +1862,7 @@ export async function doread() {
     // study a spellbook (multi-turn occupation + its own RNG) that C rejects.
     if (Blind() && otyp !== SPE_BOOK_OF_THE_DEAD) {
         let what = null;
-        if (otyp === SPE_NOVEL) what = 'words';
+        if (otyp === SPE_NOVEL || objects[otyp]?.mod_like === SPE_NOVEL) what = 'words';
         else if (scroll.oclass === SPBOOK_CLASS) what = 'mystic runes';
         else if (!scroll.dknown) what = 'formula on the scroll';
         if (what) {
@@ -1886,6 +1893,11 @@ export async function doread() {
             : 'became literate by reading a scroll');
 
     if (scroll.oclass === SPBOOK_CLASS) {
+        if (objects[otyp]?.mod_id) {
+            if (!await (await import('./extensions.js')).extensionObjectEvent(scroll,'read'))
+                await pline('You have a strange feeling for a moment, then it passes.');
+            return ECMD_TIME;
+        }
         return (await study_book(scroll)) ? ECMD_TIME : ECMD_OK;
     }
 
@@ -2229,6 +2241,8 @@ export async function p_glow3(otmp, color) {
 // non-cursed arm draws resist()'s rn2(100 + alev - dlev) for every candidate,
 // and tamedog() draws its own.
 export async function maybe_tame(mtmp, sobj) {
+    if (sobj.otyp === SPE_CHARM_MONSTER && mtmp.data.mod_id
+        && !await (await import('./extensions.js')).extensionAttack(mtmp, 'magic:charm', false)) return 0;
     const was_tame = mtmp.mtame;
     const was_peaceful = mtmp.mpeaceful;
 
@@ -3423,6 +3437,12 @@ export async function create_particular_parse(str, d) {
     /* decide whether a valid monster was chosen */
     if (game.flags?.debug && (bufp === '*' || bufp === 'random')) {
         d.randmonst = true;
+        return true;
+    }
+    const custom = game.extensions?.monsters.find(m => m.name.toLowerCase() === bufp.toLowerCase());
+    if (custom) {
+        d.which = custom.pmidx;
+        if (d.fem === -1) d.fem = NEUTRAL;
         return true;
     }
     {

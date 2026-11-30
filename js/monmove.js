@@ -11,6 +11,8 @@
 import { PLNMSG_HIDE_UNDER, FACE } from "./const.js";
 import { Fumbling_hero, Half_physical_damage_hero, Half_spell_damage_hero, Detect_monsters_hero, Stunned_hero, Invis_hero, See_invisible_hero, Acid_resistance_hero } from './youprop.js';
 import { game, hooks, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
+import { extensionDoorMessage } from './extensions.js';
 
 import { s_suffix } from './hacklib.js';
 import { acurr_eff as _acurr_cf, exercise } from './attrib.js';
@@ -60,7 +62,7 @@ import {
     W_ARM, W_ARMC, W_ARMH, W_ARMU, ER_NOTHING,
     W_ARMOR, W_ARMS, W_ARMG, W_ARMF, W_AMUL, NOTONL, ALLOW_ROCK, ALLOW_M, ALLOW_U, ALLOW_SANCT,
     ALLOW_SSM, OPENDOOR, UNLOCKDOOR, BUSTDOOR, ALLOW_WALL, ALLOW_BARS,
-    NOGARLIC, IS_ALTAR, In_endgame, HEADSTONE, u_at,
+    NOGARLIC, IS_ALTAR, In_endgame, In_sokoban, HEADSTONE, u_at,
     STAIRS, LADDER, IRONBARS, SINK, WEB, LAVAWALL, IS_WATERWALL,
     Is_airlevel, Is_waterlevel, Is_earthlevel, Is_firelevel, ALLOW_ALL, W_NONDIGGABLE,
     POOL, MOAT, WATER, DRAWBRIDGE_UP, LAVAPOOL, DB_UNDER, DB_MOAT, DB_LAVA, db_under_typ,
@@ -1363,12 +1365,13 @@ function m_harmless_trap(mtmp, ttmp) {
     case ROCKTRAP:
     case SQKY_BOARD:
     case LANDMINE:
-    case ROLLING_BOULDER_TRAP:
     case TELEP_TRAP:
     case LEVEL_TELEP:
     case MAGIC_PORTAL:
     case POLY_TRAP:
         return false;
+    case ROLLING_BOULDER_TRAP:
+        return In_sokoban(game.u?.uz);
     case BEAR_TRAP: {
         // A starting pet's .data record (dog.js makedog_mon) carries no msize,
         // so fall back to the mons[] table by pmidx.
@@ -3390,10 +3393,11 @@ function m_easy_escape_pit(mtmp) {
 // skipping this call shifts every later draw on the level.
 export async function mb_trapped(mtmp, canseeit) {
     if (game.flags?.verbose !== false) {
+        const doorText = message => extensionDoorMessage(mtmp.mx, mtmp.my, 'exploded', 'monster', message);
         if (canseeit && !Unaware()) {
-            await emitU('KABOOM!!  You see a door explode.', mtmp);
+            await emitU(await doorText('KABOOM!!  You see a door explode.'), mtmp);
         } else if (!Deaf_hero()) {
-            await You_hear(`a ${mdistu(mtmp) > 7 * 7 ? 'distant' : 'nearby'} explosion.`);
+            await You_hear(`a ${mdistu(mtmp) > 7 * 7 ? 'distant' : 'nearby'} explosion.`, doorText);
         }
     }
     await wake_nearto(mtmp.mx, mtmp.my, 7 * 7);
@@ -3444,6 +3448,13 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
         vision_recalc(0);
         canseeit = didseeit || cansee(mtmp.mx, mtmp.my);
     };
+    const doorText = (action, message) => extensionDoorMessage(mtmp.mx, mtmp.my, action, 'monster', message);
+    const announce = async (action, seen, sound) => {
+        const replace = text => doorText(action, text);
+        if (canseeit && canspotmon(mtmp)) await emitU(await replace(`${Monnam(mtmp)} ${seen}.`), mtmp);
+        else if (canseeit) await You_see(sound, replace);
+        else if (!Deaf) await You_hear(sound, replace);
+    };
     // C ref: monmove.c:1548 — an amorphous monster flows/oozes UNDER a shut
     // door: message only, the door is untouched.  This was hardcoded false, so
     // an acid blob (M1_AMORPHOUS) — which mfndpos() already lets step onto a
@@ -3455,25 +3466,21 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
         if (verbose && canseemon_mm(mtmp)) {
             const PM_FOG_CLOUD = 106, S_LIGHT = 25;  // this port's mons[] indices
             const flows = monsndx_of(ptr) === PM_FOG_CLOUD || ptr?.mcls === S_LIGHT;
-            await emitU(`${YMonnam(mtmp)} ${flows ? 'flows' : 'oozes'} under the door.`, mtmp);
+            await emitU(await doorText('oozed', `${YMonnam(mtmp)} ${flows ? 'flows' : 'oozes'} under the door.`), mtmp);
         }
     } else if ((here.doormask & D_LOCKED) !== 0 && can_unlock) {
         UnblockDoor(!btrapped ? D_ISOPEN : D_NODOOR);
         if (btrapped) {
             if (await mb_trapped(mtmp, canseeit)) return true;
         } else if (verbose) {
-            if (canseeit && canspotmon(mtmp)) await emitU(`${Monnam(mtmp)} unlocks and opens a door.`, mtmp);
-            else if (canseeit) await You_see('a door unlock and open.');
-            else if (!Deaf) await You_hear('a door unlock and open.');
+            await announce('unlocked', 'unlocks and opens a door', 'a door unlock and open.');
         }
     } else if (here.doormask === D_CLOSED && can_open) {
         UnblockDoor(!btrapped ? D_ISOPEN : D_NODOOR);
         if (btrapped) {
             if (await mb_trapped(mtmp, canseeit)) return true;
         } else if (verbose) {
-            if (canseeit && canspotmon(mtmp)) await emitU(`${Monnam(mtmp)} opens a door.`, mtmp);
-            else if (canseeit) await You_see('a door open.');
-            else if (!Deaf) await You_hear('a door open.');
+            await announce('opened', 'opens a door', 'a door open.');
         }
     } else if ((here.doormask & (D_LOCKED | D_CLOSED)) !== 0) {
         // doorbuster (is_giant): the resulting state is D_NODOOR when trapped
@@ -3483,9 +3490,7 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
         if (btrapped) {
             if (await mb_trapped(mtmp, canseeit)) return true;
         } else if (verbose) {
-            if (canseeit && canspotmon(mtmp)) await emitU(`${Monnam(mtmp)} smashes down a door.`, mtmp);
-            else if (canseeit) await You_see('a door crash open.');
-            else if (!Deaf) await You_hear('a door crash open.');
+            await announce('crashed_open', 'smashes down a door', 'a door crash open.');
         }
         // C ref: monmove.c:1620 -- a smashed shop door is scheduled for repair.
         if (in_rooms_shk(mtmp.mx, mtmp.my, SHOPBASE_RT)[0])
@@ -4316,6 +4321,16 @@ export async function m_respond(mtmp) {
 }
 
 export async function dochug(mtmp) {
+    if (!mtmp.data.mod_id) return dochug_native(mtmp);
+    const { extensionMonsterEvent } = await import('./extensions.js');
+    if (await extensionMonsterEvent('monster_action', mtmp, {phase:'before'}) === false) return 0;
+    const result = await dochug_native(mtmp);
+    if (!DEADMONSTER(mtmp) && !mon_offmap(mtmp))
+        await extensionMonsterEvent('monster_action', mtmp, {phase:'after'});
+    return result;
+}
+
+async function dochug_native(mtmp) {
     const mdat = mtmp.data;
     if (DEADMONSTER(mtmp)) return 1;
 
@@ -5349,6 +5364,7 @@ async function meatobj(mtmp) {
     for (const otmp of objPileAt(mtmp.mx, mtmp.my)) {
         // avoid special items (mines'/sokoban prize) — never populated here.
         if (is_mines_prize(otmp) || is_soko_prize(otmp)) continue;
+        if (OBJECTS[otmp.otyp]?.fixed) continue;
 
         // touch sensitive items: a Rider corpse is neither eaten nor engulfed
         if (otmp.otyp === CORPSE && is_rider(monster_by_pmidx(otmp.corpsenm))) {
@@ -6183,6 +6199,12 @@ export async function mattacku(mtmp, mdat) {
         if (u.uswallow && mattk.aatyp !== AT_ENGL) continue;   // only the engulfer's engulf attack runs
         if (skipnonmagc && mattk.aatyp !== AT_MAGC) continue;
         if (game.skipdrin && mattk.aatyp === AT_TENT && mattk.adtyp === AD_DRIN) continue;
+        if (mtmp.data.mod_id && mattk.aatyp !== AT_NONE) {
+            const { extensionMonsterEvent } = await import('./extensions.js');
+            const answer = await extensionMonsterEvent('monster_attack_hero', mtmp, {slot:i+1});
+            if (DEADMONSTER(mtmp)) return 1;
+            if (answer === false) continue;
+        }
         switch (mattk.aatyp) {
         // C ref mhitu.c:794 — the "hand to hand" attacks all share one case.
         // AT_STNG / AT_TUCH / AT_BUTT / AT_TENT resolve exactly like a claw or a
@@ -6597,9 +6619,9 @@ const WEAPON_CLASS_MM = 2; // mkobj.js WEAPON_CLASS (dart/dagger oclass)
 // two daggers and 0 for everything else (an elven dagger is +2, a long sword 0,
 // a scimitar 0, but an orcish spear is 0 and an elven broadsword 0 — the errors
 // only show up on species the public 44 never place).
-function thrown_wsdam(otyp) { return WEP_SDAM[otyp] ?? 0; }
-function thrown_wldam(otyp) { return WEP_LDAM[otyp] ?? 0; }
-function thrown_hitbon(otyp) { return WEP_HITBON[otyp] ?? 0; }
+function thrown_wsdam(otyp) { return WEP_SDAM[OBJECTS[otyp]?.mod_like ?? otyp] ?? 0; }
+function thrown_wldam(otyp) { return WEP_LDAM[OBJECTS[otyp]?.mod_like ?? otyp] ?? 0; }
+function thrown_hitbon(otyp) { return WEP_HITBON[OBJECTS[otyp]?.mod_like ?? otyp] ?? 0; }
 // C ref: obj.h is_missile(otmp) — oc_skill is -P_DART, -P_SHURIKEN or
 // -P_BOOMERANG.  Only such missiles run should_mulch_missile() on impact (an
 // extra rn2 roll); a plain dagger never mulches.  objects.h otyps: dart 24,
@@ -6830,7 +6852,7 @@ async function mattacku_wield_first(mtmp) {
 // wield/throw.  Launchers (bow..crossbow, 83-88) get 0 (the BOW() macro always
 // passes a literal 0 for this field, regardless of sub-type) — that's why a
 // gnome bashing with its bow "swings" rather than "thrusts".
-const WEAPON_ODIR = {
+export const WEAPON_ODIR = {
     18: 1, 19: 1, 20: 1, 21: 1, 22: 1, 23: 1,           // arrows/ya/bolt: P
     24: 1, 25: 1, 26: 0,                                 // dart/shuriken: P; boomerang: 0
     27: 1, 28: 1, 29: 1, 30: 1, 31: 1, 32: 1, 33: 1,     // spears + trident: P
@@ -6916,7 +6938,7 @@ function Fumbling_mm() { return Fumbling_hero(); }
 
 // C ref: mthrowu.c:532 u_catch_thrown_obj(otmp) — catch_chance also drops by
 // 20 for a Monk/Rogue, and the roll is gated behind Blind/Confusion/Stunned/
-// Fumbling/VENOM_CLASS/nohands/freehand/encumbrance; missing any one of those
+// Fumbling/Unaware/VENOM_CLASS/nohands/freehand/encumbrance; missing any one of those
 // either rolls an rn2() C never draws, or skips one it does (a Blind hero here
 // desyncs the very next draw, since C short-circuits before ever reaching the
 // roll).
@@ -6925,7 +6947,7 @@ export async function u_catch_thrown_obj(otmp) {
     let catch_chance = 100 - dex
         - ((Role_if_mm(PM_MONK_MM) || Role_if_mm(PM_ROGUE_MM)) ? 20 : 0);
     if (catch_chance < 1) catch_chance = 1; // guard rn2(0)
-    if (!Blind() && !Confusion_mm() && !Stunned_mm() && !Fumbling_mm()
+    if (!Blind() && !Confusion_mm() && !Stunned_mm() && !Fumbling_mm() && !Unaware()
         && otmp?.oclass !== VENOM_CLASS
         && !nohands_youmonst() && freehand_mm()
         && calc_capacity_iv(otmp?.owt | 0) <= SLT_ENCUMBER
@@ -7087,6 +7109,13 @@ export async function ohitmon(mtmp, otmp, range, verbose, bx, by, thrower) {
     // C ref: mthrowu.c:334 — gn.notonhead is set from bhitpos vs the monster's
     // own square (a long worm's tail); potionhit() reads it for "head"/"body".
     game.notonhead = (bx !== mtmp.mx || by !== mtmp.my);
+    if (mtmp.data.mod_id && !await (await import('./extensions.js')).extensionAttack(mtmp,'projectile',false)) {
+        if (!range) {
+            await drop_thrown_missile(thrower,otmp,bx,by,0);
+            return true;
+        }
+        return false;
+    }
     // C's ohitmon() does not call shade_miss(); the callers' flight loops do,
     // before reaching here.
     let tmp = 5 + find_mac_mon(mtmp) + omon_adj(mtmp, otmp, false);
@@ -7607,6 +7636,7 @@ async function m_throw_at_hero(mon, mdat, sx, sy, dx, dy, range, otmp) {
 // (unless impaired), else rn2(2) [+ rnd(3)] for landing at / hitting the thrower.
 let mtoss_do_not_annoy = 0;    /* C: mthrowu.c return_from_mtoss() `static long do_not_annoy` */
 register_process_static(() => { mtoss_do_not_annoy = 0; });
+undo_vars(() => [mtoss_do_not_annoy], (v) => [mtoss_do_not_annoy] = v);
 async function return_from_mtoss_mon(magr, otmp, tethered_weapon, bx, by, tf) {
     const impaired = !!(magr.mconf || magr.mstun || magr.mblinded);
     let notcaught = false, hits_thrower = false, dmg = 0;

@@ -8,13 +8,14 @@ import { Half_physical_damage_hero, Hunger_hero, Wounded_legs_hero, Levitation_h
 import { ROLE_PM_BASE, FAST, COLNO } from './const.js';
 import { NetHackPanic, NetHackGameOver } from './panic.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { nhgetch } from './input.js';
 import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
 import { mklev, l_nhcore_init, u_on_upstairs, makelevel_fill_and_mineralize } from './mklev.js';
 import { makedog } from './dog.js';
 import { rhack, domove, dosearch, dosearch0, donull, monster_nearby, finish_do_repeat } from './cmd.js';
-import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, update_topl, have_warning, m_at, status_hold, bot_snapshot } from './display.js';
+import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, update_topl, have_warning, m_at, status_hold, bot_snapshot, disp_cell_color } from './display.js';
 import { vision_recalc, vision_reset, init_vision_globals, Blind } from './vision.js';
 import { phase_of_the_moon, friday_13th, NEW_MOON, FULL_MOON, night } from './calendar.js';
 import { init_objects } from './o_init.js';
@@ -56,6 +57,7 @@ import { map_menu_cmd, mapped_menu_cmds, default_menu_cmds } from './options.js'
 // C ref: allmain.c mvl_change is process-local, not part of saved context.
 let mvl_change = 0;
 register_process_static(() => { mvl_change = 0; });
+undo_vars(() => [mvl_change], (v) => [mvl_change] = v);
 
 const PM_KNIGHT = 4;
 const PM_WIZARD = 12;
@@ -286,6 +288,9 @@ async function newgame_real() {
     // undefined and every female hero got the male rank ("Plunderer" for an orc
     // Barbarian where C says "Plunderess").
     g.flags = g.flags || {};
+    // C ref: options.c:7352 defers mention_decor until after the tutorial query.
+    const mentionDecor = g.flags.mention_decor;
+    g.flags.mention_decor = false;
     if (g.flags.female === undefined) g.flags.female = (game.initgend === 1);
 
     // Wire up urole/urace/ualign and level for the status line.
@@ -367,9 +372,6 @@ async function newgame_real() {
     // columns) and the status line underneath still shows pre-find_ac AC (0).
     const legacyOn = (g.flags?.legacy !== false);
     if (legacyOn) {
-        // C ref: questpgr.c com_pager() -> nhl_init() loads nhlib.lua, whose
-        // alignment-table shuffle is rn2(3) then rn2(2).
-        rn2(3); rn2(2);
         await com_pager_legacy();
     }
 
@@ -467,6 +469,7 @@ async function newgame_real() {
     // displayed; showing that menu flushes the pending top-line message,
     // which forces its "--More--" first (if not already acknowledged).
     await maybe_do_tutorial(preambleShownMore);
+    if (mentionDecor !== undefined) g.flags.mention_decor = mentionDecor;
 }
 
 // C ref: allmain.c moveloop_preamble() — the new-game moon-phase /
@@ -709,7 +712,7 @@ async function ask_do_tutorial() {
                 const loc = game.level.at(x, 0);
                 if (!loc?.disp_ch || loc.disp_ch === ' ') continue;
                 const ch = loc.disp_decgfx ? (DEC_TO_UNICODE[loc.disp_ch] || loc.disp_ch) : loc.disp_ch;
-                disp.setCell(x - 1, 1, ch, loc.disp_color ?? NO_COLOR, loc.disp_attr ?? 0);
+                disp.setCell(x - 1, 1, ch, disp_cell_color(loc), loc.disp_attr ?? 0);
             }
         }
         // Overlay the menu: each row, cl_end() clears from offx (the leading
@@ -1949,8 +1952,11 @@ export async function end_turn_callbacks() {
            monsters of the following turn have moved. */
         if (g._noticeQueue?.length) await hooks.flushNotices();
     }
-    if (!g._tutorial_active) return;
-    await (await import('./nhlua.js')).tutorial_turn();
+    if (g._tutorial_active) await (await import('./nhlua.js')).tutorial_turn();
+    if (!g.program_state?.gameover && g.extensions?.listeners.has('end_turn')) {
+        await (await import('./extensions.js')).extensionEvent('end_turn', { timeSpent: !!g.context.move });
+        await flush_screen(1);
+    }
 }
 
 // C ref: end.c done() -> really_done() -> nh_terminate(): once the hero has
@@ -2325,8 +2331,6 @@ async function moveloop_core_body() {
         await dosearch();
         // C timed_occupation(): `if (gm.multi > 0) gm.multi--; return multi>0`.
         if ((g.multi ?? 0) > 0) g.multi -= 1;
-        // C ref: allmain.c:509 — runmode_delay_output() after the occupation turn.
-        await (await import('./hack.js')).runmode_delay_output();
         g.context = g.context || {};
         g.context.move = 1;
         g._pendingTurn = true;
@@ -2349,6 +2353,8 @@ async function moveloop_core_body() {
             // attack otherwise stops for the visible monster).
             await (await import('./hack.js')).stop_occupation();
         }
+        // C ref: allmain.c:510 — interruption clears multi before the delay.
+        await (await import('./hack.js')).runmode_delay_output();
         return;
     }
 
@@ -2359,8 +2365,6 @@ async function moveloop_core_body() {
     if (g._wait_occupation) {
         await donull(); // timed_occ_fn == donull: safe_wait guard once multi == 0
         if ((g.multi ?? 0) > 0) g.multi -= 1;
-        // C ref: allmain.c:509 — runmode_delay_output() after the occupation turn.
-        await (await import('./hack.js')).runmode_delay_output();
         g.context = g.context || {};
         g.context.move = 1;
         g._pendingTurn = true;
@@ -2369,6 +2373,7 @@ async function moveloop_core_body() {
         if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation();
         }
+        await (await import('./hack.js')).runmode_delay_output();
         return;
     }
 

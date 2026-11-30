@@ -1901,6 +1901,8 @@ function terrain_description(x, y, full = false) {
           && loc.remembered_glyph?.ch === loc.disp_ch)
           return trap_description(loc.mapped_trap_ttyp, x, y);
       if (_t && _t.tseen) return trap_description(_t.ttyp, x, y); }
+    const description = game.level?.mapDescriptions?.[`${x},${y}`];
+    if (description) return description.text;
     // C ref: defsym.h rows 21/24 — a revealed engraving is DISPLAYED as
     // S_engroom/S_engrcorr, whose explanation is "engraving", so
     // do_screen_description() reports that rather than the floor/corridor

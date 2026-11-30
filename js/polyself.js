@@ -1492,15 +1492,10 @@ function def_char_to_monclass(ch) {
     return MAXMCLASSES;
 }
 
-// mons[] bounds, resolved off the table rather than transcribed (permonst.h
-// SPECIAL_PM == PM_LONG_WORM_TAIL; mons[SPECIAL_PM..NUMMONS-1] are never
-// generated randomly and cannot be polymorphed into).
+// Native name and polymorph loops exclude extension species.
+import { NUMMONS } from './disprng.js';
 const LOW_PM_IDX = 0, NON_PM = -1;
-let _NUMMONS = -1, _SPECIAL_PM = -1;
-function NUMMONS() {
-    if (_NUMMONS < 0) { let i = 0; while (monster_by_pmidx(i)) i++; _NUMMONS = i; }
-    return _NUMMONS;
-}
+let _SPECIAL_PM = -1;
 function SPECIAL_PM() {
     if (_SPECIAL_PM < 0) _SPECIAL_PM = name_to_pmidx('long worm tail');
     return _SPECIAL_PM;
@@ -1510,7 +1505,7 @@ function SPECIAL_PM() {
 // occurrence rather than by name_to_pmidx()'s first-hit answer.
 function nth_pmidx_by_name(name, nth) {
     let seen = 0;
-    for (let i = 0; i < NUMMONS(); i++)
+    for (let i = 0; i < NUMMONS; i++)
         if (monster_by_pmidx(i)?.name === name && seen++ === nth) return i;
     return NON_PM;
 }
@@ -1561,7 +1556,7 @@ let _PMNAME_ROWS = null;
 function pmnameRows() {
     if (_PMNAME_ROWS) return _PMNAME_ROWS;
     const rows = [];
-    for (let i = 0; i < NUMMONS(); i++) {
+    for (let i = 0; i < NUMMONS; i++) {
         const mdat = monster_by_pmidx(i);
         if (!mdat) continue;
         // C ref: mondata.c name_to_monplus() `if (!mons[i].pmnames[mgend]) continue;`
@@ -1775,7 +1770,7 @@ function your_race_pm(mdat) {
     const mask = RACE_SELFMASK[game.urace?.adj] || 0;
     return !!mdat && (mflags2_of(mdat) & mask) !== 0;
 }
-function ismnum(x) { return Number.isInteger(x) && x >= LOW_PM_IDX && x < NUMMONS(); }
+function ismnum(x) { return Number.isInteger(x) && x >= LOW_PM_IDX && x < NUMMONS; }
 // C ref: objnam.c:1121 the_unique_pm() — pname monsters, the high cleric and the
 // long worm tail are not "the"-prefixed; the Wizard of Yendor always is.
 function the_unique_pm(mdat) {

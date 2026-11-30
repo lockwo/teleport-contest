@@ -37,7 +37,7 @@ import * as OPTS from './options.js';
 import { OPT_MENU_DRIVER, handler_number_pad,
          handler_autounlock, autounlock_val, handler_autopickup_exception,
          handler_menu_colors, handler_statuslines, paranoid_confirmation_val, scores_val } from './options.js';
-import { count_status_hilites, count_cond } from './botl.js';
+import { count_status_hilites, count_cond, status_version_str } from './botl.js';
 import { mungspaces } from './hacklib.js';
 import { get_sortdisco } from './o_init.js';
 
@@ -265,6 +265,8 @@ function rawBoolValue(name) {
     case 'autodescribe': return game.iflags?.autodescribe;
     case 'price_quotes': return game.iflags?.pricequotes;
     case 'query_menu': return game.iflags?.query_menu;
+    case 'perm_invent': return game.iflags?.perm_invent;
+    case 'undo': return game.iflags?.undo;
     case 'mon_movement': return game.a11y?.mon_movement;
     default:
         if (WIZ_IFLAGS_FIELD[name]) {
@@ -408,6 +410,7 @@ const OPT_MENU_ENTRIES = [
     {"t":"a","a":"p","body":"menucolors              [false]","name":"menucolors","kind":"bool"},
     {"t":"a","a":"q","body":"mon_movement            [false]","name":"mon_movement","kind":"bool"},
     {"t":"a","a":"r","body":"null                    [true]","name":"null","kind":"bool"},
+    {"t":"a","body":"perm_invent             [off]","name":"perm_invent","kind":"bool"},
     {"t":"a","a":"s","body":"pickup_stolen           [true]","name":"pickup_stolen","kind":"bool"},
     {"t":"a","a":"t","body":"pickup_thrown           [true]","name":"pickup_thrown","kind":"bool"},
     {"t":"a","a":"u","body":"price_quotes            [false]","name":"price_quotes","kind":"bool"},
@@ -433,6 +436,7 @@ const OPT_MENU_ENTRIES = [
     {"t":"a","a":"r","body":"tombstone               [true]","name":"tombstone","kind":"bool"},
     {"t":"a","a":"s","body":"toptenwin               [false]","name":"toptenwin","kind":"bool"},
     {"t":"a","a":"t","body":"travel                  [true]","name":"travel","kind":"bool"},
+    {"t":"a","body":"undo                    [true]","name":"undo","kind":"bool"},
     {"t":"a","a":"u","body":"use_inverse             [true]","name":"use_inverse","kind":"bool"},
     {"t":"a","a":"v","body":"verbose                 [true]","name":"verbose","kind":"bool"},
     {"t":"a","a":"w","body":"weaponstatus            [false]","name":"weaponstatus","kind":"bool"},
@@ -470,6 +474,7 @@ const OPT_MENU_ENTRIES = [
     {"t":"a","a":"i","body":"number_pad              [0=off]","name":"number_pad","kind":"compound"},
     {"t":"a","a":"j","body":"packorder               [$\")[%?+!=/(*`0_]","name":"packorder","kind":"compound"},
     {"t":"a","a":"k","body":"paranoid_confirmation   [pray trap swim]","name":"paranoid_confirmation","kind":"compound"},
+    {"t":"a","body":"perminv_mode            [none]","name":"perminv_mode","kind":"compound"},
     {"t":"a","a":"l","body":"petattr                 [inverse]","name":"petattr","kind":"compound"},
     {"t":"a","a":"m","body":"pickup_burden           [stressed]","name":"pickup_burden","kind":"compound"},
     {"t":"a","a":"n","body":"pickup_types            [all]","name":"pickup_types","kind":"compound"},
@@ -512,7 +517,7 @@ const WIZ_ONLY_BOOLS = [
     ['monpolycontrol', 'null'],
     ['montelecontrol', 'null'],
     ['sanity_check', 'showdamage'],
-    ['travel_debug', 'use_inverse'],
+    ['travel_debug', 'undo'],
     ['wizmgender', null],
     ['wizweight', null],
 ];
@@ -572,6 +577,21 @@ const OPT_VALUE = {
     // optfn_pettype(): gp.preferred_pet 'c'/'d'/'h'/'n', else "random".
     pettype: () => ({ c: 'cat', d: 'dog', h: 'horse', n: 'none' })[game.preferred_pet] || 'random',
     fruit: () => fruitStr(),
+    perminv_mode: () => {
+        const mode = game.iflags?.perminv_mode ?? 0;
+        let text = ['no permanent inventory window', 'all inventory except for gold',
+                    'full inventory including gold', null, null, null, null, null,
+                    'subset: items currently in use'][mode] || 'no permanent inventory window';
+        if (mode && !game.iflags?.perm_invent)
+            text = mode === 8 ? text.replace(' currently', '') + ' (Off)'
+                              : text.replace(' inventory', ' invent') + " ('perm_invent' is Off)";
+        return text;
+    },
+    versinfo: () => {
+        const bits = game.flags?.versinfo ?? 1;
+        const names = [bits & 2 && 'name', bits & 4 && 'branch', bits & 1 && 'number'].filter(Boolean);
+        return `${bits}: ${names.join('+')} (${status_version_str(false)})`;
+    },
     number_pad: () => numberPadStr(),
     autounlock: autounlock_val,
     symset: () => symsetStr(),
@@ -1763,6 +1783,11 @@ export function applyBooleanToggle(name, turnOn) {
     // land under a different field than game.flags[name] when set from an
     // rc line; the interactive menu must write the same place.
     case 'fixinv': game.flags.invlet_constant = turnOn; break;
+    case 'perm_invent':
+        (game.iflags = game.iflags || {}).perm_invent = turnOn;
+        if (turnOn && !game.iflags.perminv_mode) game.iflags.perminv_mode = 1;
+        break;
+    case 'undo': (game.iflags = game.iflags || {}).undo = turnOn; break;
     case 'altmeta': (game.iflags = game.iflags || {}).altmeta = turnOn; break;
     // C: optlist.h NHOPTB bp column (same storage as options.js set_boolean()).
     case 'autodescribe': (game.iflags = game.iflags || {}).autodescribe = turnOn; break;

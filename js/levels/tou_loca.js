@@ -4,7 +4,7 @@
 import { ROOM } from '../const.js';
 import { game } from '../gstate.js';
 import {
-    bigrm_load_map, gx, gy, lspo_region, quest_place_stair, quest_region_light,
+    bigrm_load_map, gx, gy, lspo_region, percent, quest_place_stair, quest_region_light,
     quest_rndcoord, quest_set_door, reset_xystart_size,
 } from '../sp_lev.js';
 import { quest_named_object_at, quest_object_rnd } from './quest_common.js';
@@ -156,6 +156,20 @@ export async function makemaz_tou_loca() {
 
         for (let i = 0; i < 16; i++) quest_monster({ name: 'giant spider' });
         for (let i = 0; i < 2; i++) quest_monster({ cls: S_SPIDER });
+        for (const npc of [
+            { name: 'wizard', givenName: 'Rincewind', female: 0, keep_default_invent: false },
+            { name: 'barbarian', givenName: 'Cohen', female: 0, keep_default_invent: false },
+            { name: 'barbarian', givenName: 'Hrun', female: 0, keep_default_invent: false },
+            { name: 'wizard', givenName: 'Ridcully', female: 0, keep_default_invent: false },
+            { name: 'wizard', givenName: 'the Bursar', female: 0, keep_default_invent: false },
+            { name: 'cleric', givenName: 'Mightily Oats', female: 0, keep_default_invent: false },
+            { name: 'watch captain', givenName: 'Vimes', female: 0 },
+            { name: 'dwarf', givenName: 'Cheery', female: 1, keep_default_invent: false },
+            { name: 'clay golem', givenName: 'Dorfl', female: 0, keep_default_invent: false },
+            { name: 'clay golem', givenName: 'Gladys', female: 1, keep_default_invent: false },
+        ]) {
+            if (percent(10)) quest_monster({ ...npc, peaceful: 1 });
+        }
     } finally {
         g._quest_gen = false;
         g._full_mon_gen = false;

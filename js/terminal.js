@@ -36,9 +36,10 @@ export const ATR_UNDERLINE = 4;
 export const DEC_TO_UNICODE = {
     '`': '\u25c6', a: '\u2592', f: '\u00b0', g: '\u00b1',
     j: '\u2518', k: '\u2510', l: '\u250c', m: '\u2514', n: '\u253c',
-    q: '\u2500', t: '\u251c', u: '\u2524', v: '\u2534', w: '\u252c',
-    x: '\u2502', y: '\u2264', z: '\u2265', '|': '\u2260',
-    o: '\u23ba', s: '\u23bd', '{': '\u03c0', '~': '\u00b7',
+    o: '\u23ba', p: '\u23bb', q: '\u2500', r: '\u23bc', s: '\u23bd',
+    t: '\u251c', u: '\u2524', v: '\u2534', w: '\u252c', x: '\u2502',
+    y: '\u2264', z: '\u2265', '{': '\u03c0', '|': '\u2260', '}': '\u00a3',
+    '~': '\u00b7',
 };
 
 // CSS color strings for each color constant.

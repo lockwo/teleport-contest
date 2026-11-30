@@ -107,7 +107,7 @@ import {
     LR_PORTAL, LR_BRANCH, LA_UP, LA_DOWN, RLOC_NOMSG,
     In_endgame, BURN,
     DUST, MARK, HEADSTONE,
-    TAINT_AGE,
+    INEDIBLE_AGE,
     COULD_SEE, IN_SIGHT, OBJ_FLOOR, OBJ_BURIED, STRAT_WAITFORU } from './const.js';
 
 const XLIM = 4;
@@ -215,7 +215,7 @@ function bad_location(x, y, nlx, nly, nhx, nhy) {
 }
 
 // C ref: mkmaze.c put_lregion_here().
-async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev) {
+async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev, placeHero) {
     let mtmp;
     if (bad_location(x, y, nlx, nly, nhx, nhy) || is_exclusion_zone(rtype, x, y)) {
         if (!oneshot) {
@@ -250,7 +250,7 @@ async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev) {
                 return false;
             }
         }
-        await u_on_newpos(x, y);
+        await placeHero(x, y);
         break;
     case LR_PORTAL:
         await mkportal(x, y, lev.dnum, lev.dlevel);
@@ -268,7 +268,7 @@ async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev) {
 
 // C ref: mkmaze.c place_lregion — pick a location in area (lx, ly, hx, hy) but
 // not in (nlx, nly, nhx, nhy) and place something (based on rtype) there.
-export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, lev) {
+export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, lev, placeHero = u_on_newpos) {
     if (!lx) { /* default to whole level */
         /* if there are rooms and this a branch, let place_branch choose
            the branch location (to avoid putting branches in corridors). */
@@ -289,14 +289,14 @@ export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, l
     for (let trycnt = 0; trycnt < 200; trycnt++) {
         const x = rn1((hx - lx) + 1, lx);
         const y = rn1((hy - ly) + 1, ly);
-        if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev))
+        if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev, placeHero))
             return;
     }
     // Deterministic fallback
     oneshot = true;
     for (let x = lx; x <= hx; x++)
         for (let y = ly; y <= hy; y++)
-            if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev))
+            if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev, placeHero))
                 return;
 }
 
@@ -472,6 +472,11 @@ async function makelevel() {
     // fall through to the regular generator (their sessions diverge earlier
     // anyway, so this cannot regress them).
     const slev = Is_special(g.u?.uz);
+    if (slev && game.extensions?.builders.has(slev.proto)) {
+        const { load_special } = await import('./sp_lev.js');
+        await load_special(slev.proto);
+        return;
+    }
     // C ref: mklev.c:1269 makemaz("tut-1") — a #wizmakemap inside the tutorial
     // rebuilds tut-1 from its Lua program, not an ordinary random level.
     if (slev && slev.proto === 'tut-1') {
@@ -2518,6 +2523,9 @@ function sort_rooms() {
     for (let i = 0; i < n; i++) {
         if (g.level.rooms[i]) {
             oldToNew[g.level.rooms[i].roomnoidx] = i;
+            /* C keeps roomnoidx as the creation index; this port renumbers
+               it, so the creation index stays in roomnoidx_c */
+            g.level.rooms[i].roomnoidx_c ??= g.level.rooms[i].roomnoidx;
             g.level.rooms[i].roomnoidx = i;
         }
     }
@@ -3006,7 +3014,7 @@ async function generate_stairs() {
 // assigns the unshifted dgn_align (D_ALIGN_LAWFUL == AM_LAWFUL << 4 == 0x40),
 // so every dungeon's flags.align truncates to 0 and its rn2(100) never runs.
 // s_level's align IS shifted (dungeon.c:588 `>> 4`), which is why arm one lives.
-function induced_align(pct = 80) {
+export function induced_align(pct = 80) {
     const slev = Is_special(game.u?.uz);
     if (slev && slev.flags && slev.flags.align) {
         if (rn2(100) < pct) return slev.flags.align;
@@ -4009,7 +4017,7 @@ function mtown1_object_random(otyp) {
 // des.object({id="corpse", montype=...}) with no coordinate.
 function mtown1_corpse_random(montype) {
     const c = bigrm_get_location_dry();
-    const otmp = splev_table_spe(mksobj_at(CORPSE, c.x, c.y, true, true));
+    const otmp = splev_table_spe(mksobj_at(CORPSE, c.x, c.y, true, true), { montype });
     const pmidx = name_to_pmidx(montype);
     if (pmidx >= 0) set_corpsenm(otmp, pmidx);
     return splev_finish_object(otmp);
@@ -6817,6 +6825,7 @@ function find_okay_roompos(croom, crd) {
 // tree; anything sp_lev.js can import without cycling is imported directly
 // there instead of going through EXT.
 bind_sp_lev_externs({ topologize, mkstairs, add_door, stairway_add, count_level_features,
+    induced_align, wallification, level_finalize_topology, mineralize, create_room, create_subroom, mktrap,
     // sp_lev.c:1985 create_monster(): `PM_ARCHEOLOGIST <= id <= PM_WIZARD` -> mk_mplayer(pm, x, y, FALSE)
     mk_mplayer: (pm, x, y, special) => mk_mplayer(pm, x, y, special, { mongets: mongets_pub }) });
 
@@ -6886,9 +6895,9 @@ function mktrap_victim(trap) {
     if (victim_mnum === PM_HUMAN && rn2(25))
         victim_mnum = rn1(PM_WIZARD - PM_ARCHEOLOGIST, PM_ARCHEOLOGIST);
     // C ref: mklev.c — the corpse is placed at (x,y) (mksobj_at via mkcorpstat)
-    // and aged past TAINT_AGE so it can't be safely eaten.
+    // and aged past INEDIBLE_AGE so it can't be safely eaten.
     otmp = mkcorpstat(CORPSE, null, victim_mnum, x, y, 8); // CORPSTAT_INIT
-    if (otmp) otmp.age = (otmp.age || 0) - (TAINT_AGE + 1);
+    if (otmp) otmp.age = (otmp.age || 0) - (INEDIBLE_AGE + 1);
 }
 
 // C ref: invent.c sobj_at(BOULDER, x, y) — mktrap()'s pit/hole placement test.

@@ -21,6 +21,7 @@ import {
     IS_ALTAR, IS_THRONE, STONE, POOL, MOAT, WATER, LAVAPOOL,
     T_LOOTED, MENU_TRADITIONAL, MENU_COMBINATION, MENU_FULL, MENU_PARTIAL, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT,
     ROT_CORPSE, REVIVE_MON, SHRINK_GLOB, OMONST,
+    OBJ_FREE, OBJ_DELETED,
     is_pool, is_lava, A_WIS, HAND } from './const.js';
 import {
     COIN_CLASS, MAXOCLASSES, CORPSE, STATUE, BOULDER, LOADSTONE, GOLD_PIECE,
@@ -150,11 +151,11 @@ function chain_to_array(list, by_nexthere = false) {
 function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 function Is_container(obj) {
     const t = obj?.otyp;
-    return t >= LARGE_BOX && t <= BAG_OF_TRICKS;
+    return (t >= LARGE_BOX && t <= BAG_OF_TRICKS) || !!objects[t]?.mod_box;
 }
 function Is_box(obj) {
     const t = obj?.otyp;
-    return t === LARGE_BOX || t === CHEST;
+    return t === LARGE_BOX || t === CHEST || !!objects[t]?.mod_box;
 }
 function Is_mbag(obj) {
     return obj?.otyp === BAG_OF_HOLDING || obj?.otyp === BAG_OF_TRICKS;
@@ -904,6 +905,8 @@ export function autopick_testobj(otmp, calc_costly) {
 
     /* an unpaid item in a shop is never auto-picked */
     if (autopick_costly && !otmp.no_charge) return false;
+    if (otmp.in_use) return false;
+    if (objects[otmp.otyp]?.fixed) return false;
 
     /* pickup_thrown/pickup_stolen/dropped_nopick override BOTH pickup_types
        and the exception list.  All three default ON in C (optlist.h Term_False
@@ -1153,6 +1156,10 @@ export async function carry_count(obj, container, count, telekinesis, wts) {
 /* pickup.c:1705 lift_object() — able AND willing?  1 lift, 0 decline,
    -1 stop the whole pickup loop. */
 export async function lift_object(obj, container, cnt_p, telekinesis) {
+    if (objects[obj.otyp]?.fixed) {
+        await pline(objects[obj.otyp].fixed);
+        return -1;
+    }
     if (obj.otyp === BOULDER && In_sokoban()) {
         const { HAND } = await import('./const.js');
         const { body_part } = await import('./invent.js');
@@ -1299,6 +1306,10 @@ export async function pickup_object(obj, count, telekinesis) {
        chaining the recorded frames depend on. */
     const inv = await import('./invent.js');
     const held = await inv.pick_one_obj(obj, count);
+    if (held && game.extensions?.listeners.has('pickup')) {
+        const { extensionEvent, objectView } = await import('./extensions.js');
+        await extensionEvent('pickup', { ...objectView(held), quantity: count });
+    }
     /* C ref: pickup.c pickup_object() `if (obj->ghostly) fix_ghostly_obj(obj)` */
     if (held?.ghostly) await (await import('./bones.js')).fix_ghostly_obj(held);
     return 1;
@@ -1797,7 +1808,8 @@ export async function in_container(obj) {
     if (await fatal_corpse_mistake(obj, false)) return -1;
 
     /* boxes, boulders and big statues fit into nothing */
-    if (obj.otyp === ICE_BOX || Is_box(obj) || obj.otyp === BOULDER
+    if (objects[cc.otyp]?.holds === false || obj.otyp === ICE_BOX
+        || (Is_box(obj) && objects[obj.otyp]?.holds !== false) || obj.otyp === BOULDER
         || (obj.otyp === STATUE && bigmonst_pm(obj.corpsenm))) {
         await pline(`You cannot fit ${the(xname(obj))} into ${the(xname(cc))}.`);
         return 0;
@@ -1950,7 +1962,7 @@ export function tip_ok(obj) {
 export function count_target_containers(olist, excludo) {
     let ret = 0;
     for (const o of objchain(olist)) {
-        if (o !== excludo && Is_container(o)
+        if (o !== excludo && Is_container(o) && objects[o.otyp]?.holds !== false
             && (o.otyp !== BAG_OF_TRICKS || !o.dknown
                 || !objects[o.otyp]?.oc_name_known))
             ret++;
@@ -2047,6 +2059,8 @@ export async function tipcontainer_checks(box, targetbox, allowempty) {
     } else if (!allowempty && !Has_contents(box)) {
         box.cknown = 1;
         await pline(`${upstart(thesimpleoname(box))} is empty.`);
+        if (objects[box.otyp]?.mod_box)
+            await (await import('./extensions.js')).extensionObjectEvent(box, 'loot');
         return TIPCHECK_EMPTY;
     }
     return TIPCHECK_OK;
@@ -2165,6 +2179,8 @@ export async function tipcontainer(box, targetbox = null) {
     box.owt = weight(box);
     if (targetbox) targetbox.owt = weight(targetbox);
     if (srcheld || dstheld) await encumber_msg();
+    if (objects[box.otyp]?.mod_box && box.where !== OBJ_FREE && box.where !== OBJ_DELETED)
+        await (await import('./extensions.js')).extensionObjectEvent(box, 'loot');
 }
 
 /* pickup.c:3505 choose_tip_container_menu(), 3562 dotip() and 3871

@@ -8,6 +8,7 @@ import { vtense } from './plural.js';
 import { See_invisible_hero } from './youprop.js';
 import { has_mgivenname, MGIVENNAME, has_mcorpsenm, set_mcorpsenm } from './const.js';
 import { game, hooks, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
 import { rn2, rnd, d, rn1 } from './rng.js';
 import { depth as depth_of_level } from './hacklib.js';
 import { mon_has_special } from './monspecial.js';
@@ -701,7 +702,7 @@ const MONS = MONS_RAW.map((t) => ({
 }));
 
 export function monster_by_pmidx(pmidx) {
-    return MONS[pmidx] ?? null;
+    return MONS[pmidx] ?? game.extensions?.monsters?.find(m => m.pmidx === pmidx) ?? null;
 }
 
 // C ref: include/mondata.h infravisible(ptr) = (mflags3 & M3_INFRAVISIBLE) —
@@ -771,6 +772,8 @@ const _NAME_TO_PMIDX = (() => {
     }
     return m;
 })();
+const nativeMonsterNames = new Set(Array.from(_NAME_TO_PMIDX.keys(), n => n.toLowerCase()));
+export function hasNativeMonsterName(name) { return nativeMonsterNames.has(name.toLowerCase()); }
 // C ref: include/monflag.h enum mgender { MALE, FEMALE, NEUTRAL }.
 export const MGEND_MALE = 0, MGEND_FEMALE = 1, MGEND_NEUTRAL = 2;
 
@@ -782,7 +785,7 @@ export const MGEND_MALE = 0, MGEND_FEMALE = 1, MGEND_NEUTRAL = 2;
 // that only distinguish male/female, matching MALE=0/FEMALE=1 by value.
 // Exported for botl.c's polymorphed status title.
 export function pmname_of_pmidx(pmidx, gender) {
-    const m = MONS[pmidx];
+    const m = monster_by_pmidx(pmidx);
     if (!m) return 'monster';
     if (gender === MGEND_NEUTRAL) return m.name;
     const pair = _GENDERED_BY_NEUTRAL.get(m.name);
@@ -790,7 +793,8 @@ export function pmname_of_pmidx(pmidx, gender) {
 }
 export function name_to_pmidx(name) {
     const v = _NAME_TO_PMIDX.get(name);
-    return v == null ? -1 : v;
+    return v ?? game.extensions?.monsters?.find(m => m.mod_id === name
+        || m.name.toLowerCase() === String(name).toLowerCase())?.pmidx ?? -1;
 }
 
 // C ref: mondata.c name_to_monplus()'s `matchgend` — which pmnames[] SLOT the
@@ -819,16 +823,16 @@ export function name_gender_hint(name) {
 // use real values where known and fall back (to the base statue weight) where
 // the species isn't in the slice.  Returns undefined when unavailable.
 export function mon_cwt(pmidx) {
-    const m = MONS[pmidx];
+    const m = monster_by_pmidx(pmidx);
     return m && m.cwt != null ? m.cwt : undefined;
 }
 // C ref: mons[pmidx].cnutrit — a corpse's base nutrition (eat.c obj_nutrition).
 export function mon_cnutrit(pmidx) {
-    const m = MONS[pmidx];
+    const m = monster_by_pmidx(pmidx);
     return m && m.cnutrit != null ? m.cnutrit : 0;
 }
 export function mon_msize(pmidx) {
-    const m = MONS[pmidx];
+    const m = monster_by_pmidx(pmidx);
     return m && m.msize != null ? m.msize : undefined;
 }
 
@@ -935,7 +939,7 @@ export function mon_has_cnutrit(mndx) {
 
 // G_NOCORPSE flag for a monster (mons[mndx].geno & G_NOCORPSE).
 export function mon_nocorpse(mndx) {
-    return (MONS[mndx]?.geno & G_NOCORPSE) !== 0;
+    return (monster_by_pmidx(mndx)?.geno & G_NOCORPSE) !== 0;
 }
 
 function monmin_difficulty(levdif) {
@@ -1331,7 +1335,7 @@ export function propagate(mndx, tally, ghostly) {
     const lim = mbirth_limit(mndx);
     const mv = (game.mvitals = game.mvitals || []);
     const e = (mv[mndx] = mv[mndx] || { died: 0, born: 0, mvflags: 0 });
-    const geno = MONS[mndx]?.geno ?? 0;
+    const geno = monster_by_pmidx(mndx)?.geno ?? 0;
     const gone = (e.mvflags & G_GONE) !== 0;      /* geno'd | extinct */
     const result = ((e.born | 0) < lim && !gone);
 
@@ -4116,16 +4120,10 @@ function makemon_rnd_goodpos(ptr, gpflags) {
     return { x: nx, y: ny };
 }
 
-// C ref: permonst.h mmove (monsters.h LVL()'s 2nd field) — 0 means the species
-// never moves.  Exactly eight mons[] entries qualify; transcribed by name from
-// monsters.h rather than importing mon.js's MMOVE table, which would close an
-// import cycle (mon.js already imports this module).
-const MM_IMMOBILE_NAMES = new Set([
-    'blue jelly', 'spotted jelly', 'brown mold', 'yellow mold',
-    'green mold', 'red mold', 'Oracle', 'long worm tail',
-]);
+// A random candidate without a species can move. Otherwise use the speed
+// field, including overrides on a module species.
 function mon_mmove(ptr) {
-    return ptr ? !MM_IMMOBILE_NAMES.has(ptr.name) : true;
+    return !ptr || ptr.mmove !== 0;
 }
 
 // C ref: makemon.c m_initgrp(mtmp, x, y, n, mmflags) — make a group like mtmp.
@@ -4357,6 +4355,9 @@ async function makemon_appears_line(mtmp, x, y, mmflags = 0) {
 // growing abuse the result is identical to C's, and calling adj_erinys(0) at
 // game start restores the table exactly.
 let erinys_pristine = null;
+// The abuse the table was last adjusted for; undo puts the table back with it.
+let erinys_abuse = 0;
+undo_vars(() => [erinys_abuse], ([abuse]) => adj_erinys(abuse));
 
 function erinys_pm() {
     const idx = name_to_pmidx('erinys');
@@ -4367,6 +4368,7 @@ export function adj_erinys(abuse) {
     const e = erinys_pm();
     if (!e || !e.pm) return;
     const { idx, pm } = e;
+    erinys_abuse = abuse;
     if (!erinys_pristine) {
         erinys_pristine = {
             mflags1: MFLAGS1[idx] || 0,

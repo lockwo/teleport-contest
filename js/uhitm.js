@@ -21,6 +21,7 @@ import { makeplural } from './plural.js';
 import { Fumbling_hero, Detect_monsters_hero, Stunned_hero, Stone_resistance_hero, Sick_resistance_hero, See_invisible_hero } from './youprop.js';
 import { ONAME, setONAME, db_under_typ } from './const.js';
 import { game, hooks, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
 
 import { s_suffix, an, upstart, plur } from './hacklib.js';
 import { shkname, in_rooms } from './shkroom.js';
@@ -222,6 +223,7 @@ export async function do_attack(mtmp) {
             return false; // monster "evaded" -> caller swaps places
         }
     }
+    if (!(await (await import('./extensions.js')).extensionAttack(mtmp, 'melee'))) return true;
 
     // Hostile / force-fight melee.  attack_checks() + hitum() are not yet
     // needed by any owned session; emit nothing and fall through so behaviour
@@ -897,7 +899,7 @@ const BIMANUAL_OTYPS = new Set([
 ]);
 function bimanual_wep(otmp) {
     return (otmp?.oclass === WEAPON_CLASS || is_weptool(otmp))
-        && BIMANUAL_OTYPS.has(otmp.otyp);
+        && BIMANUAL_OTYPS.has(objects[otmp.otyp]?.mod_like ?? otmp.otyp);
 }
 
 // ── weapon data (include/objects.h WEAPON sdam/ldam/hitbon + skill type) ──
@@ -916,7 +918,10 @@ const P_DAGGER = 1, P_KNIFE = 2, P_AXE = 3, P_PICK_AXE = 4,
 // lock.c forcelock() (oc_wldam * 2) for the lock-forcing chance. WEAP is a
 // 20-entry hand-written subset; the generated table is complete (war hammer
 // 76 is absent from WEAP, so doforce()'s chance was 0 -> never succeeds).
-export function oc_wldam(otyp) { return WEP_LDAM[otyp] ?? WEAP[otyp]?.wl ?? 0; }
+export function oc_wldam(otyp) {
+    const fieldIdx = objects[otyp]?.mod_like ?? otyp;
+    return WEP_LDAM[fieldIdx] ?? WEAP[fieldIdx]?.wl ?? 0;
+}
 
 const WEAP = {
     24: { ws: 3,  wl: 2,  hb: 0, sk: P_DART },         // DART (objects.h: sdam 3 ldam 2)
@@ -1206,6 +1211,8 @@ export async function missum(mon, mattk, wouldhavehit = false) {
 // lightning, only in the priest's own temple), and attacking a peaceful
 // priest/shopkeeper/watchman angers the watch.
 export async function hmon(mon, obj, thrown, dieroll) {
+    if ((thrown === HMON_THROWN || thrown === HMON_KICKED) && game.extensions?.modules.length
+        && !await (await import('./extensions.js')).extensionAttack(mon, 'projectile')) return true;
     const nm = mon.data?.name;
     const anger_guards = !!mon.mpeaceful
         && (!!mon.ispriest || !!mon.isshk || nm === 'watchman' || nm === 'watch captain');
@@ -2123,6 +2130,8 @@ export async function killed(mon, opts) {
         }
         adjalign(mon.malign | 0);
     }
+    if (game.extensions?.listeners.has('monster_killed'))
+        await (await import('./extensions.js')).extensionMonsterEvent('monster_killed',mon,{how:'hero'});
 }
 
 // C ref: monsters.h LVL() mmove, keyed by pmidx.  mon.js owns the audited copy
@@ -2933,6 +2942,7 @@ export function dynamic_multi_reason(mon, verb, by_gaze) {
 // consumes nothing.
 let _cleave_clockwise = false;   /* C: uhitm.c hitum_cleave() `static boolean clockwise` */
 register_process_static(() => { _cleave_clockwise = false; });
+undo_vars(() => [_cleave_clockwise], (v) => [_cleave_clockwise] = v);
 export async function hitum_cleave(target, uattk) {
     const u = game.u;
     const x = u.ux, y = u.uy;

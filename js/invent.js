@@ -7,6 +7,8 @@
 // conservative no-op behavior so downstream porters have a stable 1:1 map.
 
 import { game, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
+import { dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
 import { panic } from './panic.js';
 import { ONAME, has_oname, setONAME } from './const.js';
@@ -341,6 +343,8 @@ register_process_static(() => {
     perminv_flags = 0; in_perm_invent_toggled = false; wri_info = {};
     safeq_xprn_ctx = { let: '\0', dot: false };
 });
+undo_vars(() => [perminv_flags, in_perm_invent_toggled, wri_info],
+          (v) => [perminv_flags, in_perm_invent_toggled, wri_info] = v);
 
 // TODO(invent-port): replace these local shims as their owning C files land.
 function impossible(...args) { if (game.debugImpossible) console.warn('impossible:', ...args); }
@@ -420,7 +424,7 @@ function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 const LARGE_BOX_OTYP = 214, BAG_OF_TRICKS_OTYP = 220;
 function Is_container(obj) {
     const t = obj?.otyp;
-    return t >= LARGE_BOX_OTYP && t <= BAG_OF_TRICKS_OTYP;
+    return (t >= LARGE_BOX_OTYP && t <= BAG_OF_TRICKS_OTYP) || !!objects[t]?.mod_box;
 }
 function Is_pudding(obj) { return !!obj?.globby; }
 function Is_candle(obj) { return obj?.otyp === 224 || obj?.otyp === 225; }
@@ -2028,7 +2032,7 @@ export function paintMenuLine(display, x, y, line, isMenu = false) {
     paintMenuLineBody(display, x, y, line, isMenu);
     if (line.symColor !== undefined)
         display.setCell(x + 2, y, line.text[2],
-                        (line.symColor === CLR_GRAY || line.symColor === 0) ? NO_COLOR : line.symColor, 0);
+                        line.symColor === CLR_GRAY ? NO_COLOR : line.symColor, 0);
 }
 
 function paintMenuLineBody(display, x, y, line, isMenu = false) {
@@ -4364,6 +4368,7 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             game._pending_message = qbufPlain;
             remember_topl();
             game._toplines = qbufPlain;
+            game._toplines_move = null;
             ilet = (lets || altlets.length) ? '?' : '*';
             key = ilet.charCodeAt(0);
             oneloop = true;  // C ref: invent.c getobj():1929
@@ -4658,7 +4663,7 @@ for (let otyp = 89; otyp <= 100; otyp++) ARMOR_OC_DELAY.set(otyp, 1);
 
 // C ref: objects.h objects[otyp].oc_delay — the donning/doffing delay, read by
 // steal.c's ARMOR_CLASS branch (`armordelay = objects[otmp->otyp].oc_delay`).
-export function oc_delay(otyp) { return ARMOR_OC_DELAY.get(otyp) || 0; }
+export function oc_delay(otyp) { return ARMOR_OC_DELAY.get(objects[otyp]?.mod_like ?? otyp) || 0; }
 ARMOR_OC_DELAY.set(FEDORA, 0);   // fedora: HELM() delay field 0
 ARMOR_OC_DELAY.set(95, 0);       // dented pot (no named otyp constant here): delay 0
 
@@ -4666,19 +4671,15 @@ ARMOR_OC_DELAY.set(95, 0);       // dented pot (no named otyp constant here): de
 // by the slot it occupies, returning its WA_* mask (0 if not wearable armor).
 function armor_slot_mask(obj) {
     if (!obj || obj.oclass !== ARMOR_CLASS) return 0;
-    // C ref: obj.h:280-298 is_shield/is_helmet/is_cloak/is_gloves/is_boots/
-    // is_shirt test objects[].oc_armcat, which this port's table lacks.  These
-    // are objects.h's contiguous blocks (identical to js/objnam.js o_ranges).
-    // The old per-otyp switch enumerated only the armor the public 44 wear, so
-    // every other shield/helm/cloak/glove landed in the body-armor slot.
-    const t = obj.otyp;
-    if (t >= 136 && t <= 137) return WA_ARMU; // HAWAIIAN_SHIRT..T_SHIRT
-    if (t >= 138 && t <= 149) return WA_ARMC; // MUMMY_WRAPPING..CLOAK_OF_DISPLACEMENT
-    if (t >= 89 && t <= 100)  return WA_ARMH; // ELVEN_LEATHER_HELM..HELM_OF_TELEPATHY
-    if (t >= 150 && t <= 158) return WA_ARMS; // SMALL_SHIELD..SHIELD_OF_REFLECTION
-    if (t >= 159 && t <= 162) return WA_ARMG; // LEATHER_GLOVES..GAUNTLETS_OF_DEXTERITY
-    if (t >= 163 && t <= 172) return WA_ARMF; // LOW_BOOTS..LEVITATION_BOOTS
-    return WA_ARM;                            // suits, incl. dragon scales/mail
+    switch (base_armcat(obj.otyp)) {
+    case 1: return WA_ARMS;
+    case 2: return WA_ARMH;
+    case 3: return WA_ARMG;
+    case 4: return WA_ARMF;
+    case 5: return WA_ARMC;
+    case 6: return WA_ARMU;
+    default: return WA_ARM;
+    }
 }
 
 function worn_slot_get(mask) {
@@ -5681,7 +5682,7 @@ async function accessory_or_armor_on(obj) {
     // AFTER this turn's monsters move.  Refreshing it inline flips mhitu.c:709's
     // AC_VALUE() rnd() draw one turn early (a negative AC draws, a
     // non-negative one does not).
-    const delay = ARMOR_OC_DELAY.get(obj.otyp) || 0;
+    const delay = oc_delay(obj.otyp);
     // C ref: do_wear.c:2404 — wearing armor discards any interrupted 'A' state.
     { const t = takeoff_ctx(); t.mask = t.what = 0; }
     if (delay) {
@@ -5859,7 +5860,7 @@ function armor_off_fn(otmp) {
 }
 
 async function armoroff(otmp) {
-    const delay = ARMOR_OC_DELAY.get(otmp.otyp) || 0;
+    const delay = oc_delay(otmp.otyp);
     const off_fn = armor_off_fn(otmp);
     if (delay) {
         // C: nomul(-delay) + nomovemsg "You finish taking off your <what>."
@@ -6444,7 +6445,7 @@ const BIMANUAL_OTYPS = new Set([
 ]);
 export function bimanual(obj) {
     return !!obj && (obj.oclass === WEAPON_CLASS || obj.oclass === TOOL_CLASS)
-        && BIMANUAL_OTYPS.has(obj.otyp);
+        && BIMANUAL_OTYPS.has(objects[obj.otyp]?.mod_like ?? obj.otyp);
 }
 // C ref: obj.h is_sword(otmp) — WEAPON_CLASS with oc_skill in
 // P_SHORT_SWORD..P_SABER.  The range here was P_BROAD_SWORD..P_TWO_HANDED_SWORD
@@ -7336,6 +7337,7 @@ async function thitmonst(mon, obj) {
     }
 
     const dieroll = rnd(20);
+    await U.check_caitiff(mon);
 
     if (obj.oclass === WEAPON_CLASS || is_weptool(obj)
         || obj.oclass === GEM_CLASS) {
@@ -7380,6 +7382,8 @@ async function thitmonst(mon, obj) {
 
             /* attack hits mon */
             if (hmode === HMON_APPLIED) {
+                if (mon.data.mod_id
+                    && !await (await import('./extensions.js')).extensionAttack(mon, 'projectile', false)) return false;
                 if (!u.uconduct) u.uconduct = {};
                 u.uconduct.weaphit = (u.uconduct.weaphit || 0) + 1;
             }
@@ -7442,6 +7446,7 @@ async function thitmonst(mon, obj) {
     } else if (obj.oclass === POTION_CLASS
                && (guaranteed_hit || acurr_eff(A_DEX) > rnd(25))) {
         const { potionhit } = await import('./potion.js');
+        if (mon.data.mod_id && !await (await import('./extensions.js')).extensionAttack(mon,'projectile',false)) return false;
         await potionhit(mon, obj, 1 /* POTHIT_HERO_THROW */);
         return true;
 
@@ -11122,13 +11127,12 @@ export async function learn_unseen_invent() {
     if (invupdated) update_inventory();
 }
 export function update_inventory() { if (!program_state().in_moveloop && !game._allow_inventory_update) return; }
-// C ref: invent.c doperminv() — the '|' #perminv command.  This port's
-// windowport (js/wintty.js) never sets WC_PERM_INVENT (persistent inventory
-// display is a curses/Qt/browser-port feature, not tty), so the very first
-// branch always fires: `pline("Persistent inventory display is not
-// supported by '%s'.", windowprocs.name);` with windowprocs.name=="tty".
+// C ref: invent.c doperminv() with the Phase II tty WC_PERM_INVENT capability.
 export async function doperminv() {
-    await pline("Persistent inventory display is not supported by 'tty'.");
+    if (!game.iflags?.perm_invent)
+        await pline("Persistent inventory ('perm_invent' option) is not presently enabled.");
+    else if (!inventoryArray().length)
+        await pline("Persistent inventory display is empty.");
     return ECMD_OK;
 }
 export function obj_to_let(obj) { if (!flags().invlet_constant) reassign(); return obj?.invlet || NOINVSYM; }
@@ -12812,7 +12816,7 @@ function stairs_description(sway, stcase = true) {
                || onl(game.fire_level) || onl(game.water_level))
                 ? 'to the Elemental Planes' : 'to the end game'}`;
     }
-    const dname = String(game.dungeons?.[sway.tolev.dnum]?.dname || '').replace(/^The /, 'the ');
+    const dname = (dungeon_display_name(game.dungeons?.[sway.tolev.dnum]) || '').replace(/^The /, 'the ');
     return `branch ${stairs} ${updown} to ${dname}`;
 }
 

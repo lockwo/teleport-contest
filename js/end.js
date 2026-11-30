@@ -4,12 +4,13 @@
 // Life saving restores HP and releases any holder or engulfer before the
 // interrupted turn resumes.
 
-import { NetHackGameOver } from './panic.js';
+import { NetHackGameOver, nh_terminate } from './panic.js';
 import { the } from './objnam.js';
 import { rawPrintBias, setFinalCursor, raw_putstr } from './rawprint.js';
 import { MGIVENNAME, OBJ_FREE } from './const.js';
 import { setONAME } from './const.js';
 import { game } from './gstate.js';
+import { dungeon_display_name, stashBoxes, contentsTree } from './extension-branch.js';
 import { Goodbye } from './role.js';
 import { midnight, night, getnow, yyyymmdd } from './calendar.js';
 // C ref: monflag.h G_GENOD / G_EXTINCT — the two mvitals[].mvflags "gone" bits.
@@ -110,8 +111,8 @@ const COIN_CLASS = 12; // mkobj.js COIN_CLASS
 // bones?" answered).  Renders the tombstone page, the tty window-teardown
 // --More-- acknowledgements, and (in wizard/discover mode) the topten
 // "score list will not be checked" line, driving nhgetch() at each boundary so
-// every frame is captured.  The final nhgetch() exhausts the recorded input and
-// terminates the segment (as the moveloop's own read would otherwise do).
+// every frame is captured.  nh_terminate() captures the last screen and ends
+// the game without another read.
 export async function outrip_and_score(how) {
     const disp = game?.nhDisplay;
     const { nhgetch } = await import('./input.js');
@@ -134,11 +135,11 @@ export async function outrip_and_score(how) {
     const inv = Array.isArray(game.invent) ? game.invent
         : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
     // umoney = money_cnt(invent) + hidden_gold(TRUE); gd.done_money = umoney.
-    const umoney = money_toplevel(inv) + hidden_gold_inv(inv);
+    const umoney = money_toplevel(inv) + hidden_gold_inv(inv) + hidden_gold_inv(stashBoxes());
 
     // depth of the death level (dnum 0 -> depth == dlevel).
     const uz = u?.uz || { dnum: 0, dlevel: 1 };
-    const dungeonName = game.dungeons?.[uz.dnum]?.dname || 'The Dungeons of Doom';
+    const dungeonName = dungeon_display_name(game.dungeons?.[uz.dnum]) || 'The Dungeons of Doom';
     const depth = (game.dungeons?.[uz.dnum]?.depth_start ?? 1) + (uz.dlevel | 0) - 1;
 
     // C ref: end.c really_done() score calc + dungeon.c:1338 deepest_lev_reached().
@@ -227,11 +228,7 @@ export async function outrip_and_score(how) {
         + ' the score list will not be checked.';
     disp.putstr(0, 1 + rawPrintBias(), msg, NO_COLOR, 0);
     setFinalCursor(disp, 2 + rawPrintBias());
-    game.program_state = game.program_state || {};
-    game.program_state.gameover = true;
-    // Final read: consumes the last recorded key (or exhausts the queue, which
-    // ends the segment exactly as the moveloop's own command read would).
-    await nhgetch();
+    await nh_terminate();
 }
 
 let _display = null;
@@ -836,7 +833,7 @@ async function done(how) {
                 const { discover_object } = await import('./o_init.js');
                 const inv = Array.isArray(game.invent) ? game.invent
                     : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
-                for (const obj of [...inv]) {
+                for (const obj of [...inv, ...contentsTree(stashBoxes())]) {
                     discover_object(obj.otyp, true, true, false);
                     obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
                     invmod.set_cknown_lknown(obj);
@@ -939,9 +936,7 @@ async function quit_final_message() {
     // raw_print(""); }" right before nh_terminate(): two more blank-line
     // cursor advances (no visible text change) when quitting via 'q'.
     setFinalCursor(disp, (game._done_stopprint ? 4 : 2) + rawPrintBias());
-    game.program_state = game.program_state || {};
-    game.program_state.gameover = true;
-    await nhgetch();
+    await nh_terminate();
 }
 
 // C ref: end.c done2() — the '#quit' command.  Confirms via paranoid_query
@@ -1101,7 +1096,7 @@ function parse_end_disclose() {
 function auto_inventory_disclosure() {
     const inv = Array.isArray(game.invent) ? game.invent
         : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
-    if (!inv.length) return false;
+    if (!inv.length && !stashBoxes().some(Has_contents)) return false;
     const { ask, defquery } = should_query_disclose_option(parse_end_disclose(), 'i');
     return !ask && defquery === 'y';
 }
@@ -1121,7 +1116,8 @@ async function disclose(how, taken = false) {
         return ask ? await d.y_n(qbuf, ynqchars, defquery) : defquery;
     }
 
-    if (inv.length) {
+    const stashes = stashBoxes().filter(Has_contents);
+    if (inv.length || stashes.length) {
         // C ref: end.c:626 — when a shopkeeper confiscated everything before the
         // hero died (paybill() returned TRUE), the question is about what they
         // HAD rather than about identifying what they still carry.
@@ -1136,7 +1132,7 @@ async function disclose(how, taken = false) {
             // The menu overlays the existing map and quit/death topline.
             game._disclose_inventory_auto = !should_query_disclose_option(end_disclose, 'i').ask;
             try {
-                await invmod.display_inventory_interactive(null, false);
+                if (inv.length) await invmod.display_inventory_interactive(null, false);
             } finally {
                 delete game._disclose_inventory_auto;
                 delete game._botlFrozen;
@@ -1152,6 +1148,7 @@ async function disclose(how, taken = false) {
             // FALSE)` — one "Contents of the <box>:" window per carried
             // container, recursing into nested ones.
             await container_contents(inv, true, true, false);
+            for (const box of stashes) await container_contents([box], true, true, false);
         }
         if (c === 'q') stopprint = true;
     }
@@ -1253,11 +1250,12 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
             : (game.urole?.name?.m || 'Adventurer');
     const inv = Array.isArray(game.invent) ? game.invent
         : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
-    const umoney = money_toplevel(inv) + hidden_gold_inv(inv);
+    const possessions = inv.concat(stashBoxes());
+    const umoney = money_toplevel(inv) + hidden_gold_inv(possessions);
 
     const uz = u?.uz || { dnum: 0, dlevel: 1 };
     const dungeonName = Is_astralevel(uz) ? 'The Astral Plane'
-        : (game.dungeons?.[uz.dnum]?.dname || 'The Dungeons of Doom');
+        : (dungeon_display_name(game.dungeons?.[uz.dnum]) || 'The Dungeons of Doom');
     // deepest_lev_reached(FALSE) approximated by the current depth (matches
     // outrip_and_score's own simplification for these single-descent deaths).
     const depth = (game.dungeons?.[uz.dnum]?.depth_start ?? 1) + (uz.dlevel | 0) - 1;
@@ -1279,12 +1277,12 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         const { base_oc_cost } = await import('./mkobj.js');
         for (const val of gv.valuables)
             for (let i = 0; val.list && i < val.size; i++) val.list[i].count = 0;
-        get_valuables(inv);
+        get_valuables(possessions);
         for (const val of gv.valuables)
             for (let i = 0; val.list && i < val.size; i++)
                 if (val.list[i].count !== 0)
                     valuables_pts += val.list[i].count * base_oc_cost(val.list[i].typ);
-        await artifact_score(inv, true, null);
+        await artifact_score(possessions, true, null);
     }
     let urexp = (u?.urexp || 0) + tmp + valuables_pts;
     for (const pet of pets) if (pet.mtame) urexp += pet.mhp;
@@ -1338,7 +1336,7 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
             // C ref: end.c:1481-1519 — list artifacts, then the valuables
             // (gems first, then amulets), greatest count first.
             const endwin = { lines };
-            await artifact_score(inv, false, endwin);
+            await artifact_score(possessions, false, endwin);
             const { base_oc_cost, mksobj } = await import('./mkobj.js');
             const { xname, obfree, currency } = await import('./invent.js');
             const { discover_object } = await import('./o_init.js');
@@ -1464,9 +1462,7 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         } else {
             setFinalCursor(disp, (stopprint ? 2 : 0) + rawPrintBias());
         }
-        game.program_state = game.program_state || {};
-        game.program_state.gameover = true;
-        await nhgetch();
+        await nh_terminate();
         return;
     }
     const roleFC = roles[game.initrole]?.filecode || '?';
@@ -1497,25 +1493,29 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     // really_done() then raw_print("")s twice before nh_terminate().  A 'q'
     // (or ESC) answer to any disclose() prompt therefore ends the process with
     // nothing more to show or read: the recorder's last step is the key that
-    // answered the prompt, and its screen is blank (the tty is gone), which the
-    // score loader drops.  So take no further input boundary here.  The record
-    // file is still updated.  The one exception is the HUP topten_print()s that
-    // are NOT gated on done_stopprint: "You didn't beat your previous score of
-    // N points." (between two blank lines) is raw_print()ed once the tty is gone,
-    // so that frame is the last one recorded.
+    // answered the prompt, and its screen is the cleared tty with the cursor
+    // below those blank lines.  The record file is still updated.  The one
+    // exception is the HUP topten_print()s that are NOT gated on
+    // done_stopprint: "You didn't beat your previous score of N points."
+    // (between two blank lines) is raw_print()ed once the tty is gone, so that
+    // frame is captured as the last one.
     if (stopprint) {
         topten_record_write(tt);
-        game.program_state = game.program_state || {};
-        game.program_state.gameover = true;
+        disp.clearScreen();
+        const row = rawPrintBias();
         if (tt.notbeaten) {
-            disp.clearScreen();
-            const row = rawPrintBias();
             raw_putstr(disp, row + 1, tt.notbeaten, NO_COLOR, 0);
             // topten_print("") x2 around the message, then really_done()'s two
             // raw_print("")s for done_stopprint.
             setFinalCursor(disp, row + 5);
-            await nhgetch();
+            await nh_terminate();
         }
+        // HUP topten_print("") (topten.c:754), then really_done()'s two
+        // raw_print("")s: the screen the exit leaves, which takes no further
+        // capture because the key that answered the prompt already took it.
+        setFinalCursor(disp, row + 3);
+        game.program_state = game.program_state || {};
+        game.program_state.gameover = true;
         return;
     }
 
@@ -1544,15 +1544,7 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     setFinalCursor(disp, row);
     topten_record_write(tt);
 
-    game.program_state = game.program_state || {};
-    game.program_state.gameover = true;
-    // C nh_terminate()s here, so a real session simply stops consuming keys:
-    // the recorder's last step is the key that ended the game, and any keys
-    // still queued in the session's `moves` were never delivered.  Only the
-    // one boundary read below is made (it records the final screen); draining
-    // the rest of the queue would append a screen per unread key and shift
-    // every later segment of the flattened session out of alignment.
-    await nhgetch();
+    await nh_terminate();
 }
 
 // ── the persistent 'record' (high-score) file ──
@@ -1721,7 +1713,7 @@ function topten_outentry(rank, entry, so, COLNO) {
         else linebuf += 'died';
         // C: svd.dungeons[t1->deathdnum].dname — resolved against the CURRENT game's
         // dungeon table, so a record entry written by an earlier game re-reads it.
-        const dname = game.dungeons?.[entry.deathdnum]?.dname || entry.dungeonName;
+        const dname = dungeon_display_name(game.dungeons?.[entry.deathdnum]) || entry.dungeonName;
         linebuf += ` in ${dname}`;
         if (entry.deathdnum !== entry.knoxDnum) linebuf += ` on level ${entry.deathlev}`;
         if (entry.deathlev !== entry.maxlvl) linebuf += ` [max ${entry.maxlvl}]`;
@@ -1780,6 +1772,7 @@ async function killer_text_for_monster(mtmp) {
     const { Mgender } = await import('./do_name.js');
     const { type_is_pname, the_unique_pm, an: article } = await import('./objnam.js');
     const ptr = mtmp.data;
+    if (ptr.killer) return `killed by ${article(ptr.killer)}`;
     const champtr = ismnum(mtmp.cham) ? monster_by_pmidx(mtmp.cham) : ptr;
     const mimicker = mtmp.m_ap_type === M_AP_MONSTER;
     if (champtr && (champtr.pmidx !== ptr.pmidx || mimicker)) {
@@ -1977,7 +1970,7 @@ function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 // so a bag of tricks was never a container").
 function Is_container(obj) {
     const t = obj?.otyp;
-    return t >= LARGE_BOX_ && t <= BAG_OF_TRICKS_;
+    return (t >= LARGE_BOX_ && t <= BAG_OF_TRICKS_) || !!objects_[t]?.mod_box;
 }
 // C ref: obj.h SchroedingersBox(o) — a large box with spe==1 made by the
 // bones/quantum-mechanic path; mirrors js/pickup.js:154.

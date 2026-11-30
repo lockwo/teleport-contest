@@ -25,6 +25,7 @@ import { restore_level_chains } from './mkroom.js';
 import { NO_COLOR } from './terminal.js';
 import { y_n, pline, docrt, getmsghistory } from './display.js';
 import { nhgetch } from './input.js';
+import { nh_terminate } from './panic.js';
 import { apfsCaseFold } from './apfs.js';
 
 // Keys on the game object that must NOT travel in the save file.  These are
@@ -36,7 +37,7 @@ import { apfsCaseFold } from './apfs.js';
 // docrt()/bot()/vision_recalc() rebuild all of these after restore.
 export const SAVE_SKIP_KEYS = new Set([
     // runtime environment (kept fresh by the restoring segment)
-    'nhDisplay', '_preNhgetchHook', '_animationFrameHook', '_pendingDisplay', 'storage', 'datetime',
+    'nhDisplay', '_preNhgetchHook', '_animationFrameHook', '_pendingDisplay', 'storage', 'datetime', 'tzOffset', 'extensions',
     // termcap.c's raw capture cursor belongs to this process, never its save.
     '_nomux_raw', 'early_raw_messages',
     // gc.cmd_bind points into the current process's command table.
@@ -99,6 +100,9 @@ export function serializeGameState(root) {
         } else {
             const o = {};
             for (const k of Object.keys(val)) {
+                // Extension state is already JSON. Keep it and the exact
+                // module files outside the engine's pointer/skip-key codec.
+                if (val === root && (k === 'extensionModules' || k === 'moduleState')) continue;
                 if (SAVE_SKIP_KEYS.has(k)) continue;
                 const e = enc(val[k]);
                 if (e !== undefined) o[k] = e;
@@ -110,7 +114,9 @@ export function serializeGameState(root) {
     }
 
     const r = enc(root);
-    return JSON.stringify({ root: r, nodes });
+    return JSON.stringify({ root: r, nodes, ...(root?.extensionModules?.length ? {
+        extensionModules: root.extensionModules, moduleState: root.moduleState,
+    } : {}) });
 }
 
 // The storage key under which this character's save lives: files.c
@@ -320,17 +326,10 @@ async function exit_be_seeing_you() {
         if (game._nomux_raw) game._nomux_raw = { row: row + 1, col: 0 };
     }
     // C ref: save.c dosave() -> nh_terminate(EXIT_SUCCESS).  The PROCESS ends
-    // here, so the recorder flushes this one final frame and never reads
+    // here, so the recorder captures this one final frame and never reads
     // another key — a recorded segment that saves has fewer boundaries than its
-    // keyplan has keys, and the leftovers are C's un-consumed tail.  Dropping
-    // them is load-bearing: the judge concatenates each segment's screens into
-    // ONE flat index (frozen/ps_test_runner.mjs), so every key we consume past
-    // the save shifts the whole NEXT segment against the recording.  Clear the
-    // replay queue first, then let nhgetch fire the capture hook for this frame
-    // and raise its end-of-input signal, which runSegment treats as a clean
-    // end of segment.
-    disp?.clearInputQueue?.();
-    await nhgetch();
+    // keyplan has keys, and the leftovers are C's un-consumed tail.
+    await nh_terminate();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

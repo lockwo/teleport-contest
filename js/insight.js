@@ -21,6 +21,7 @@ import { Blindfolded_hero, Blindfolded_only_hero } from './youprop.js';
 
 import { dxdy_to_dist_descr } from './getpos.js';
 import { game, register_process_static } from './gstate.js';
+import { branchState, dungeon_display_name, sokoName } from './extension-branch.js';
 import { s_suffix, just_an, strcmpi, plur, highc, upstart } from './hacklib.js';
 import { menuHeadAttr, menuHeadStyle } from './menuattr.js';
 import { roles, align_gname, align_str } from './role.js';
@@ -579,10 +580,12 @@ export function record_achievement(achidx) {
         const ach = game.context?.achieveo || {};
         const otyp = (achidx === 11) ? ach.soko_prize_otyp : ach.mines_prize_otyp;
 
-        livelog_printf(entry[0], `${entry[1]} ${OBJECTS[otyp]?.name}`);
+        const item = OBJECTS[otyp]?.name;
+        livelog_printf(entry[0], achidx === 11 && game.extensions?.branch
+            ? `acquired the ${item} of ${sokoName()}` : `${entry[1]} ${item}`);
         return;
     }
-    livelog_printf(entry[0], entry[1]);
+    livelog_printf(entry[0], achidx === 21 ? `entered ${sokoName()}` : entry[1]);
 }
 
 // C ref: insight.c:2504 achieve_rank(rank) — the rank index encoded as an
@@ -1579,7 +1582,7 @@ export function background_enlightenment(_unused_mode, final) {
         /* this gives away the fact that the knox branch is only 1 level */
         buf = `on the ${game.dungeons?.[u.uz?.dnum ?? 0]?.dname} level`;
     } else {
-        let dgnbuf = String(game.dungeons?.[u.uz?.dnum ?? 0]?.dname ?? '');
+        let dgnbuf = String(dungeon_display_name(game.dungeons?.[u.uz?.dnum ?? 0]) ?? '');
         if (/^the /i.test(dgnbuf))
             dgnbuf = lowc(dgnbuf.charAt(0)) + dgnbuf.slice(1);
         tmpbuf = `level ${In_quest(u.uz) ? (u.uz?.dlevel | 0) : depth(u.uz)}`;
@@ -3048,22 +3051,28 @@ export function show_conduct(final) {
                     ' for any artifacts', '', final);
     }
 
-    /* only report Sokoban conduct if the Sokoban branch has been entered.
-       NOTE: sokoban_in_play() above tests u.uachieved for 6, but ACH_SOKO is
-       21 (6 is ACH_AMUL) — a live wrong-constant bug in that function. */
+    // Only report the rules and voluntary conducts once the branch was entered.
     if (sokoban_in_play()) {
         let presentverb = 'have violated', pastverb = 'violated';
+        const def = game.extensions?.branch?.definition;
 
         if (!uc.sokocheat) {
             presentverb = 'have not violated';
             pastverb = 'did not violate';
-            buf = ' any of the special Sokoban rules';
+            buf = def?.rulesName ? ` any ${def.rulesName} rules` : ' any of the special Sokoban rules';
         } else {
-            buf = ' the special Sokoban rules ';
+            buf = def?.rulesName ? ` the ${def.rulesName} rules ` : ' the special Sokoban rules ';
             buf += N_times(uc.sokocheat);
         }
         enl_msg(You_, presentverb, pastverb, buf, '', final);
+        for (const conduct of def?.conducts || [])
+            if (branchState(conduct.state) !== true)
+                enl_msg(You_, 'have been', 'were', ` ${conduct.text}`, '', final);
     }
+
+    /* UNDO.md "Undo conduct": conduct.reserved1 counts uses of undo */
+    if (uc.reserved1)
+        you_have_X(`used undo ${N_times(uc.reserved1)}`, final);
 
     show_achievements(final);
 
@@ -3138,10 +3147,10 @@ export function show_achievements(final) {
             you_have_X('read from a Discworld novel', final);
             break;
         case ACH_SOKO:
-            you_have_X('entered Sokoban', final);
+            you_have_X(`entered ${sokoName()}`, final);
             break;
         case ACH_SOKO_PRIZE: /* hard to reach guaranteed bag or amulet */
-            you_have_X('completed Sokoban', final);
+            you_have_X(`completed ${sokoName()}`, final);
             break;
         case ACH_MINE_PRIZE: /* hidden guaranteed luckstone */
             you_have_X('completed the Gnomish Mines', final);

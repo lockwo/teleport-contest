@@ -16,12 +16,13 @@
 import { ledger_no } from './dungeon.js';
 import { rn2 } from './rng.js';
 import {
-    objects, GemStone, MAXOCLASSES, WEAPON_CLASS, ARMOR_CLASS, COIN_CLASS, GEM_CLASS,
+    objects, NATIVE_OBJECT_COUNT, GemStone, MAXOCLASSES, WEAPON_CLASS, ARMOR_CLASS, COIN_CLASS, GEM_CLASS,
     AMULET_CLASS, POTION_CLASS, RING_CLASS, SCROLL_CLASS,
     SPBOOK_CLASS, WAND_CLASS, VENOM_CLASS,
 } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { game, hooks } from './gstate.js';
+import { undo_roots } from './undo.js';
 import { exercise } from './attrib.js';
 import { menuHeadAttr } from './menuattr.js';
 import { A_WIS } from './const.js';
@@ -134,7 +135,7 @@ function seedAppearance() {
         DECLARED_TOUGH = objects.map((o) => o?.oc_tough ?? 0);
         DECLARED_MATERIAL = objects.map((o) => o?.material ?? 0);
     }
-    for (let i = 0; i < objects.length; i++) {
+    for (let i = 0; i < NATIVE_OBJECT_COUNT; i++) {
         const o = objects[i];
         if (!o) continue;
         o.oc_descr_idx = o.oc_name_idx = i;
@@ -209,14 +210,14 @@ function seedAppearance() {
 function computeBases() {
     const bases = new Array(MAXOCLASSES + 2).fill(0);
     let first = MAXOCLASSES;
-    while (first < objects.length) {
+    while (first < NATIVE_OBJECT_COUNT) {
         const oclass = objects[first]?.oclass;
         let last = first + 1;
-        while (last < objects.length && objects[last]?.oclass === oclass) last++;
+        while (last < NATIVE_OBJECT_COUNT && objects[last]?.oclass === oclass) last++;
         if (oclass != null) bases[oclass] = first;
         first = last;
     }
-    bases[MAXOCLASSES] = bases[MAXOCLASSES + 1] = objects.length;
+    bases[MAXOCLASSES] = bases[MAXOCLASSES + 1] = NATIVE_OBJECT_COUNT;
     for (let last = MAXOCLASSES - 1; last >= 0; --last)
         if (!bases[last]) bases[last] = bases[last + 1];
     return bases;
@@ -382,7 +383,8 @@ export function init_objects() {
 
 let discoBases = null;
 const discoveryOrder = new Map();
-function getBases() {
+undo_roots(discoveryOrder);
+export function getBases() {
     if (!discoBases) discoBases = computeBases();
     return discoBases;
 }
@@ -395,7 +397,7 @@ const FIRST_OBJECT = () => MAXOCLASSES;
 // OBJ_DESCR(obj): the unidentified appearance string for this object's current
 // appearance.  C: obj_descr[objects[i].oc_descr_idx].oc_descr.  After shuffling
 // oc_descr_idx points at the appearance now bound to this slot.
-function OBJ_DESCR(otyp) {
+export function OBJ_DESCR(otyp) {
     const o = objects[otyp];
     if (!o) return null;
     const idx = o.oc_descr_idx != null ? o.oc_descr_idx : otyp;

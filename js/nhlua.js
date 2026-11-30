@@ -43,9 +43,9 @@
 // RNG: nhlua.c draws no randomness of its own except through nhl_rn2/nhl_random.
 // The rn2(3)+rn2(2) that a `nhl_init()` really costs comes from dat/nhlib.lua's
 // top-level `shuffle(align)` running under nhl_loadlua("nhlib.lua"), and that is
-// ALREADY ported at both of its call sites (mklev.js l_nhcore_init() and
-// version.js ensure_lua_version_loaded()).  nhl_loadlua() below must therefore
-// never draw it, or wiring this file up would double the draws.
+// ALREADY ported at its call site (mklev.js l_nhcore_init()).  nhl_loadlua()
+// below must therefore never draw it, or wiring this file up would double the
+// draws.
 //
 // NAMING.  nhlua.c's own names are kept verbatim and exported.  Helpers that
 // stand in for functions belonging to OTHER C files are `_`-prefixed, so

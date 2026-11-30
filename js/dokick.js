@@ -62,7 +62,7 @@ import { canspotmon, Monnam, mon_nam, setmangry, killed,
          attack_checks, overexertion, passive, check_caitiff, abuse_dog,
          seemimicLocal as seemimic, glyph_is_invisible, shade_miss } from './uhitm.js';
 import { DEADMONSTER, fmonOrder, wake_nearto } from './mon.js';
-import { map_invisible } from './display.js';
+import { map_invisible, remember_glyph } from './display.js';
 import { special_dmgval, is_pick } from './weapon.js';
 import { goodpos, rloc_to, enexto_gpflags } from './teleport.js';
 import { m_in_out_region } from './region.js';
@@ -353,6 +353,8 @@ export async function kick_ouch(x, y, kickobjnam, maploc) {
 // either way exercise(A_STR, TRUE) -> rn2(19).  A shop door never shatters but
 // the rn2(5) is still drawn: C evaluates `!shopdoor` last in that &&-chain.
 export async function kick_door(x, y, avrg_attrib) {
+    const { extensionDoorMessage } = await import('./extensions.js');
+    const doorLine = async (action, message) => pline(await extensionDoorMessage(x,y,action,'kick',message));
     const maploc = game.level?.at(x, y);
     const dm = maploc.doormask;
     if (dm === D_ISOPEN || dm === D_BROKEN || dm === D_NODOOR) {
@@ -381,16 +383,16 @@ export async function kick_door(x, y, avrg_attrib) {
         // every door counts as a shop door and never shatters.
         const shopdoor = in_rooms(x, y, SHOPBASE)[0] ? true : false;
         if (dm & D_TRAPPED) {
-            if (game.flags?.verbose !== false) await pline('You kick the door.');
+            if (game.flags?.verbose !== false) await doorLine('kicked', 'You kick the door.');
             await exercise(A_STR, false);
             maploc.doormask = D_NODOOR;
-            await b_trapped('door', true); // FOOT != NO_PART
+            await b_trapped('door', true, {x, y, command: 'kick'});
         } else if (ACURR(A_STR) > 18 && rn2(5) === 0 && !shopdoor) {
-            await pline('As you kick the door, it shatters to pieces!');
+            await doorLine('shattered', 'As you kick the door, it shatters to pieces!');
             await exercise(A_STR, true);
             maploc.doormask = D_NODOOR;
         } else {
-            await pline('As you kick the door, it crashes open!');
+            await doorLine('crashed_open', 'As you kick the door, it crashes open!');
             await exercise(A_STR, true); // -> rn2(19)
             maploc.doormask = D_BROKEN;
         }
@@ -411,7 +413,7 @@ export async function kick_door(x, y, avrg_attrib) {
         await exercise(A_STR, true);
         // C ref: dokick.c:966 pline("%s!!", (Deaf || !rn2(3)) ? "Thwack" :
         // "Whammm") — Thwack when rn2(3)==0 (or Deaf), else Whammm.
-        await pline(`${(Deaf() || rn2(3) === 0) ? 'Thwack' : 'Whammm'}!!`);
+        await doorLine('resisted', `${(Deaf() || rn2(3) === 0) ? 'Thwack' : 'Whammm'}!!`);
         if (in_town(x, y)) await get_iter_mons_xy(watchman_door_damage, x, y);
     }
     // C ref: topl.c — pline() leaves the message unacknowledged
@@ -430,12 +432,14 @@ export async function kick_nondoor(x, y, avrg_attrib) {
         if (!Levitation() && rn2(30) < avrg_attrib) {
             cvt_sdoor_to_door(maploc); /* ->typ = DOOR */
             // don't "kick open" when it's locked unless it's also trapped
-            await pline(`Crash!  ${((maploc.doormask & (D_LOCKED | D_TRAPPED)) === D_LOCKED)
-                ? 'Your kick uncovers' : 'You kick open'} a secret door!`);
+            const line = `Crash!  ${((maploc.doormask & (D_LOCKED | D_TRAPPED)) === D_LOCKED)
+                ? 'Your kick uncovers' : 'You kick open'} a secret door!`;
+            const { extensionDoorMessage } = await import('./extensions.js');
+            await pline(await extensionDoorMessage(x, y, 'revealed', 'kick', line));
             exercise(A_DEX, true);
             if (maploc.doormask & D_TRAPPED) {
                 maploc.doormask = D_NODOOR;
-                await b_trapped('door', true);
+                await b_trapped('door', true, {x, y, command: 'kick'});
             } else if (maploc.doormask !== D_NODOOR
                        && !(maploc.doormask & D_LOCKED)) {
                 maploc.doormask = D_ISOPEN;
@@ -973,7 +977,7 @@ function Doname2_k(obj) { const s = obj_doname(obj); return s.charAt(0).toUpperC
 
 // C ref: obj.h Is_box(o) excludes ice boxes, which have no lock or lid trap.
 function Is_box(o) {
-    return o.otyp === LARGE_BOX || o.otyp === CHEST;
+    return o.otyp === LARGE_BOX || o.otyp === CHEST || !!objects[o.otyp]?.mod_box;
 }
 // C ref: monmove.c closed_door(x, y).
 function closed_door(x, y) {
@@ -1243,7 +1247,7 @@ async function really_kick_object(x, y) {
         if (gk_kickedobj.olocked) {
             if (!rn2(5) || (martial() && !rn2(2))) {
                 await update_topl('You break open the lock!');
-                await breakchestlock_k(gk_kickedobj);
+                await (await import('./extcmd-handlers.js')).breakchestlock(gk_kickedobj, false);
                 if (otrp) await chest_trap(gk_kickedobj, LEG, false);
                 return 1;
             }
@@ -1418,19 +1422,6 @@ export async function ghitm(mtmp, gold) {
     return false;
 }
 
-// C ref: lock.c:162 breakchestlock(box, FALSE), called by dokick.c:659.
-// Bill for the box with its contents hidden, then mark the lock broken.
-async function breakchestlock_k(box) {
-    const contents = box.cobj;
-    box.cobj = [];
-    const { costly_alteration } = await import('./shk.js');
-    const { COST_BRKLCK } = await import('./const.js');
-    await costly_alteration(box, COST_BRKLCK);
-    box.cobj = contents;
-    box.olocked = 0;
-    box.obroken = 1;
-    box.lknown = 1;
-}
 
 // C ref: mondata.h:200 touch_petrifies(ptr) — the two mons[] rows compared by
 // identity there (Medusa is flesh_petrifies, not this).  js/invent.js keeps the
@@ -1587,7 +1578,7 @@ export async function dokick() {
     let oldmem = null;
     if (mtmp) {
         const oloc = game.level?.at(x, y);
-        if (oloc) oldmem = { rg: oloc.remembered_glyph, inv: !!glyph_is_invisible(x, y) };
+        if (oloc) oldmem = { rg: oloc.remembered_glyph, glyph: oloc.glyph, inv: !!glyph_is_invisible(x, y) };
         if (!(await maybe_kick_monster(mtmp, x, y)))
             return game.context?.move ? ECMD_TIME : ECMD_OK;
     }
@@ -1596,6 +1587,11 @@ export async function dokick() {
     // ulevel*20 (squared) and scuffs any engraving under the hero.
     await wake_nearby(false);
     u_wipe_engr(2);
+    if (isok(x,y)) {
+        const { extensionEvent, extensionLevel } = await import('./extensions.js');
+        if (await extensionEvent('hero_kick', {from:{x:u.ux,y:u.uy},to:{x,y},level:extensionLevel()?.id ?? null}) === false)
+            return ECMD_TIME;
+    }
 
     // C ref: dokick.c:1406-1441 — monsters come first of the five square tests.
     if (mtmp) {
@@ -1607,7 +1603,7 @@ export async function dokick() {
         if (DEADMONSTER(mtmp) && oldmem && glyph_is_invisible(x, y) && !oldmem.inv) {
             const kloc = game.level?.at(x, y);
             if (kloc) {
-                kloc.remembered_glyph = oldmem.rg;
+                remember_glyph(kloc, oldmem.rg, oldmem.glyph);
                 kloc.invisMon = oldmem.inv;
                 newsym(x, y);
             }
@@ -2041,7 +2037,7 @@ hooks.deliver_obj_to_mon = deliver_obj_to_mon;
 // order, which is why this must not be reordered.
 export async function container_impact_dmg(obj, x, y) {
     /* only consider normal containers */
-    if (!obj || obj.otyp < LARGE_BOX || obj.otyp > BAG_OF_TRICKS
+    if (!obj || ((obj.otyp < LARGE_BOX || obj.otyp > BAG_OF_TRICKS) && !objects[obj.otyp]?.mod_box)
         || !Has_contents(obj)) return;
     if (obj.otyp === BAG_OF_HOLDING || obj.otyp === BAG_OF_TRICKS) return;
 

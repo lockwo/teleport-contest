@@ -577,6 +577,8 @@ export async function doapply() {
     const { retouch_object, arti_speak } = await import('./artifact.js');
     if (!(await retouch_object(ref, false)))
         return ECMD_TIME; /* evading your grasp costs a turn */
+    if (game.extensions?.listeners.has('object_used')
+        && await (await import('./extensions.js')).extensionObjectEvent(ref.obj, 'apply')) return ECMD_TIME;
     let res = await doapply_obj(ref.obj);
     /* This assumes that anything that potentially destroyed obj has kept
      * track of it and cleared oartifact before this point. */
@@ -588,6 +590,10 @@ export async function doapply() {
 
 // C ref: apply.c doapply()'s otyp switch for the chosen tool.
 async function doapply_obj(obj) {
+    if (objects[obj.otyp]?.mod_id && !objects[obj.otyp].mod_box) {
+        await _display.pline("Sorry, I don't know how to use that.");
+        return ECMD_OK;
+    }
 
     // C ref apply.c:4232-4240 — three class-level dispatches BEFORE the otyp
     // switch.  "You cannot apply that here." is not a NetHack string: printing
@@ -668,7 +674,7 @@ async function doapply_obj(obj) {
     if (obj.otyp === SACK_OTYP || obj.otyp === OILSKIN_SACK_OTYP
         || obj.otyp === BAG_OF_HOLDING_OTYP
         || obj.otyp === LARGE_BOX_OTYP || obj.otyp === CHEST_OTYP
-        || obj.otyp === ICE_BOX_OTYP) {
+        || obj.otyp === ICE_BOX_OTYP || objects[obj.otyp]?.mod_box) {
         // C ref: pickup.c use_container() head — a held container that is
         // locked never reaches the "Do what with" menu, and a trapped one
         // springs its trap instead.  (js/extcmd-handlers.js owns the menu

@@ -2,6 +2,7 @@
 // C refs: mkobj.c, objects.h, o_init.c object probability setup.
 
 import { game, hooks } from './gstate.js';
+import { undo_roots } from './undo.js';
 import { set_moreluck, confers_luck_at as confers_luck } from './attrib.js';
 import { rn2, rnd, rn1, rnz, rne } from './rng.js';
 import { depth as depth_of_level } from './hacklib.js';
@@ -29,7 +30,7 @@ import { block_point, recalc_block_point, Blind, cansee } from './vision.js';
 import { set_tin_variety, SPINACH_TIN, RANDOM_TIN, obj_nutrition, eating_glob } from './eat.js';
 import { is_human_flag, is_dwarf_flag } from './monflags_data.js';
 import { maybe_reset_pick } from './lock.js';
-import { base_oc_cost } from './objcost_data.js';
+import { base_oc_cost as native_oc_cost } from './objcost_data.js';
 
 // artifact.js imports this module, and its top level needs `objects` while this one is still evaluating (steal.js reads it at load),
 // so a static import of mk_artifact/nartifact_exist throws a TDZ ReferenceError.  artifact.js installs them on hooks at load.
@@ -70,6 +71,9 @@ export const TIN = 296;
 export const SLIME_MOLD = 285;
 export const KELP_FROND = 275;
 export const CANDY_BAR = 288;
+export const MEATBALL = 267;
+export const MEAT_STICK = 268;
+export const ENORMOUS_MEATBALL = 269;
 export const MEAT_RING = 270;
 export const GLOB_OF_GRAY_OOZE = 271;
 export const GLOB_OF_BROWN_PUDDING = 272;
@@ -201,7 +205,7 @@ const GOLD = 15;
 const PLATINUM = 16;
 const MITHRIL = 17;
 const PLASTIC = 18;
-const GLASS = 19;
+export const GLASS = 19;
 const GEMSTONE = 20;
 const MINERAL = 21;
 const MZ_SMALL = 1; /* monflag.h MZ_SMALL; verysmall() == msize < MZ_SMALL */
@@ -713,7 +717,7 @@ const OBJECT_DATA = [
 // object's *declared* color, which for many objects (e.g. apple=CLR_RED on a
 // VEGGY body) differs from the bare material default — so it must override any
 // material-derived fallback.  Value 8 = NO_COLOR (generic placeholders only).
-const OC_COLOR = [8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,6,3,0,7,6,6,6,6,3,6,3,0,6,7,6,6,6,3,0,7,6,6,6,6,15,15,6,6,6,3,0,6,6,7,6,3,6,6,6,6,0,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,7,6,6,3,3,3,6,6,3,3,3,0,3,3,3,3,0,6,3,4,4,0,15,6,2,6,6,7,11,14,1,15,9,0,4,2,11,7,11,14,1,15,9,0,4,2,11,6,15,11,6,6,7,7,6,0,6,3,6,0,3,0,5,15,7,0,0,3,3,1,15,3,3,13,15,3,3,3,3,2,6,1,6,6,7,3,3,3,3,3,6,3,3,3,3,3,3,3,3,3,7,7,1,9,15,7,3,2,11,3,6,4,1,15,15,6,11,11,6,6,14,11,7,10,3,5,14,6,6,6,6,6,6,6,6,6,6,6,6,6,3,3,15,3,3,3,3,6,6,15,15,15,11,11,11,0,7,14,14,0,5,3,3,6,6,6,6,7,1,1,6,6,6,3,3,15,15,15,15,3,3,11,11,3,3,6,6,15,11,7,3,3,15,3,3,3,3,7,3,2,0,2,2,1,9,10,10,11,9,2,15,3,11,15,12,11,11,15,3,3,3,3,6,1,3,9,11,10,2,3,6,3,5,15,2,15,14,15,7,15,7,0,7,3,6,0,15,3,6,15,15,9,15,15,15,3,15,15,14,14,15,15,11,15,15,6,15,15,15,15,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,15,15,3,6,15,15,6,15,14,3,15,13,1,9,11,5,6,2,3,6,12,4,4,5,5,5,3,2,3,3,7,15,15,11,11,7,11,15,15,15,15,15,7,15,12,15,14,3,14,3,3,1,3,3,7,6,11,11,7,15,14,6,6,6,6,6,6,6,6,6,6,8,8,8,11,15,15,1,9,4,0,2,2,11,2,3,3,0,15,11,1,5,1,5,0,9,2,15,4,1,3,9,11,0,2,5,7,7,7,7,7,7,15,6,6,3,3];
+const OC_COLOR = [0, 8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,6,3,0,7,6,6,6,6,3,6,3,0,6,7,6,6,6,3,0,7,6,6,6,6,15,15,6,6,6,3,0,6,6,7,6,3,6,6,6,6,0,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,7,6,6,3,3,3,6,6,3,3,3,0,3,3,3,3,0,6,3,4,4,0,15,6,2,6,6,7,11,14,1,15,9,0,4,2,11,7,11,14,1,15,9,0,4,2,11,6,15,11,6,6,7,7,6,0,6,3,6,0,3,0,5,15,7,0,0,3,3,1,15,3,3,13,15,3,3,3,3,2,6,1,6,6,7,3,3,3,3,3,6,3,3,3,3,3,3,3,3,3,7,7,1,9,15,7,3,2,11,3,6,4,1,15,15,6,11,11,6,6,14,11,7,10,3,5,14,6,6,6,6,6,6,6,6,6,6,6,6,6,3,3,15,3,3,3,3,6,6,15,15,15,11,11,11,0,7,14,14,0,5,3,3,6,6,6,6,7,1,1,6,6,6,3,3,15,15,15,15,3,3,11,11,3,3,6,6,15,11,7,3,3,15,3,3,3,3,7,3,2,0,2,2,1,9,10,10,11,9,2,15,3,11,15,12,11,11,15,3,3,3,3,6,1,3,9,11,10,2,3,6,3,5,15,2,15,14,15,7,15,7,0,7,3,6,0,15,3,6,15,15,9,15,15,15,3,15,15,14,14,15,15,11,15,15,6,15,15,15,15,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,15,15,3,6,15,15,6,15,14,3,15,13,1,9,11,5,6,2,3,6,12,4,4,5,5,5,3,2,3,3,7,15,15,11,11,7,11,15,15,15,15,15,7,15,12,15,14,3,14,3,3,1,3,3,7,6,11,11,7,15,14,6,6,6,6,6,6,6,6,6,6,8,8,8,11,15,15,1,9,4,0,2,2,11,2,3,3,0,15,11,1,5,1,5,0,9,2,15,4,1,3,9,11,0,2,5,7,7,7,7,7,7,15,6,6,3,3]
 
 // Per-weapon skill subtype (oc_skill == oc_subtyp), ported from the WEAPON/
 // PROJECTILE/BOW macros in include/objects.h.  Ammunition uses the negative of
@@ -752,6 +756,8 @@ export const objects = OBJECT_DATA.map(([otyp, sym, oclass, prob, flags, materia
     oc_magic: 0,
     oc_can: 0,
 }));
+export const NATIVE_OBJECT_COUNT = objects.length;
+undo_roots(objects);
 
 // C ref: include/objects.h ARMOR()/HELM()/CLOAK() `can` field -> a_can, the
 // armor's magic-cancellation (MC).  Only armor pieces have a nonzero a_can;
@@ -1917,8 +1923,8 @@ export function Is_mbag(obj) {
     return obj?.otyp === BAG_OF_HOLDING || obj?.otyp === BAG_OF_TRICKS;
 }
 
-function Is_container(otyp) {
-    return otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS;
+export function Is_container(otyp) {
+    return (otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS) || !!objects[otyp]?.mod_box;
 }
 
 // Class-uniform base weights from objects.h (the class macros hard-code these
@@ -1934,7 +1940,9 @@ const CLASS_OC_WEIGHT = Object.freeze({
 
 // C ref: shk.c getprice() reads objects[obj->otyp].oc_cost directly; the table is
 // js/objcost_data.js, generated from the recorder's compiled objects[].
-export { base_oc_cost };
+export function base_oc_cost(otyp) {
+    return objects[otyp]?.mod_id ? objects[otyp].oc_cost : native_oc_cost(otyp);
+}
 
 // C ref: objnam.c:98 GemStone(typ) — the gem types whose *name* carries a
 // " stone" suffix ("flint stone", "jade stone").  The seven flashy gems are
@@ -1950,6 +1958,7 @@ export function GemStone(typ) {
 
 // C ref: mkobj.c — base weight of one unit of `otmp`'s otyp (objects[].oc_weight).
 export function base_oc_weight(otmp) {
+    if (objects[otmp.otyp]?.mod_id) return objects[otmp.otyp].oc_weight;
     // C ref: objects.h GENERIC() — the class placeholders (otyp 1..MAXOCLASSES-1,
     // "generic potion" and kin) have oc_weight 0, so weight() gives (quan+1)>>1.
     if (otmp.otyp >= 1 && otmp.otyp < 18) return 0;

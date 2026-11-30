@@ -12,6 +12,7 @@
 import { game, resetGame, reset_process_statics } from './gstate.js';
 import { an } from './hacklib.js';
 import { recorder_ubirthday } from './calendar.js';
+import { nomakedefs } from './mdlib.js';
 import { initRng, enableRngLog, getRngLog } from './rng.js';
 import { pushKey, nhgetch } from './input.js';
 import { NetHackPanic, NetHackGameOver } from './panic.js';
@@ -39,6 +40,7 @@ import {
     plnamesuffix, plname_is_generic, roles, str2align, str2gend, str2race, str2role, validalign, validgend,
     validrace,
 } from './role.js';
+import { configureExtensions, loadExtensions } from './extensions.js';
 
 function initialSelectionFromOptions(opts) {
     return {
@@ -80,7 +82,13 @@ export class NethackGame {
     constructor(opts = {}) {
         this._seed = opts.seed || 0;
         this._datetime = opts.datetime || null;
+        // Minutes west of UTC for a Phase II launch (calendar.js); undefined
+        // keeps the Phase I recorder's zone.
+        this._tzOffset = opts.tzOffset;
+        // config.configfile_path (options.js configfile()).
+        this._configfile_path = opts.configfile_path;
         this._nethackrc = opts.nethackrc || '';
+        this._jsModules = opts.jsModules;
         // Cross-segment persistence handle. The judge sandbox passes a
         // shared Web-Storage-shaped object here so save / record /
         // bones survive across segments of a session; the browser
@@ -309,19 +317,14 @@ export class NethackGame {
         // Fixed in-game datetime "YYYYMMDDHHMMSS" — drives the moon-phase /
         // Friday-the-13th game-start messages.  C ref: calendar.c getnow.
         g.datetime = this._datetime || null;
+        g.tzOffset = this._tzOffset;
+        g.configfile_path = this._configfile_path;
         // C ref: u_init.c u_init() `ubirthday = getnow()` — the game-start
         // clock, fixed for the life of the character.  Kept on `game` so it is
         // serialized into the save file: a restored game keeps the ORIGINAL
         // game's ubirthday (read.c hawaiian_design/motif, shk.c get_cost,
         // nameshk, antholemon all key on it), not the datetime of the segment
         // that restores it.
-        g.ubirthday = recorder_ubirthday(g.datetime);
-        // C ref: u_init.c u_init() `ubirthday = getnow()` — the game-start
-        // clock, kept for the whole life of the character.  Stored on `game`
-        // so it is serialized into the save file: a restored game keeps the
-        // ORIGINAL game's ubirthday (read.c hawaiian_design/motif, shk.c
-        // get_cost, nameshk, antholemon all key on it), not the datetime of
-        // the segment that restores it.
         g.ubirthday = recorder_ubirthday(g.datetime);
 
         // Cross-segment persistence handle (save.c/restore.c): the sandbox
@@ -339,6 +342,7 @@ export class NethackGame {
         enableRngLog();
 
         // Parse nethackrc
+        configureExtensions(this._jsModules);
         const opts = await parseNethackrc(this._nethackrc);
         g.plname = opts.name || '';
         // C ref: optlist.h NHOPTB(sparkle, ..., On, ...) — default On; options.c initoptions_init() flags.sortloot = 'l'.
@@ -553,6 +557,7 @@ export class NethackGame {
         };
 
         // Run game startup
+        await loadExtensions();
         await newgame();
     }
 
@@ -583,7 +588,7 @@ export class NethackGame {
         } else {
             disp.putstr(0, 4, 'NetHack, Copyright 1985-2026', NO_COLOR);
             disp.putstr(9, 5, 'By Stichting Mathematisch Centrum and M. Stephenson.', NO_COLOR);
-            disp.putstr(9, 6, 'Version 5.0.0 MacOS, built May  2 2026 12:00:00.', NO_COLOR);
+            disp.putstr(9, 6, nomakedefs.copyright_banner_c.trimStart(), NO_COLOR);
             disp.putstr(9, 7, 'See license for details.', NO_COLOR);
         }
         const promptRow = menuLayout ? 2 : 12;
@@ -694,7 +699,7 @@ export class NethackGame {
         for (const l of lines) {
             const w = l.morestr ? l.text.length + 1
                 : (l.sel ? 4 + l.text.length : l.text.length) + 2;
-            if (w > maxcol) maxcol = w;
+            if (w > maxcol) maxcol = Math.min(w, cols);
         }
         let offx = Math.min(Math.min(82, Math.floor(cols / 2)), cols - maxcol - 1);
         if (offx < 0) offx = 0;
@@ -717,7 +722,8 @@ export class NethackGame {
         for (let r = 0; r < lines.length; r++) {
             const l = lines[r];
             for (let c = offx; c < cols; c++) disp.setCell(c, r, ' ', NO_COLOR, 0);
-            const text = l.sel ? `${l.sel} ${l.preselect ? '*' : '-'} ${l.text}` : l.text;
+            // C ref: wintty.c:2734 leaves room for the menu's leading/trailing spaces.
+            const text = (l.sel ? `${l.sel} ${l.preselect ? '*' : '-'} ${l.text}` : l.text).slice(0, cols - 2);
             if (text) paintMenuLine(disp, offx + 1, r, { ...l, text }, !l.morestr);
         }
         disp.setCursor(offx + 7, lines.length - 1);
@@ -1087,6 +1093,10 @@ export class NethackGame {
             render(name);
             for (;;) {
                 const code = await nhgetch();
+                if (code === 63 && !name && !game._startup_selected_character && game.extensions?.choices.length) {
+                    await this._extensionSelector();
+                    continue;
+                }
                 if (code === 10 || code === 13) break;
                 if (code === 27) { name = ''; break; } /* continue outer loop */
                 if (code === 8 || code === 127) {
@@ -1131,7 +1141,7 @@ export class NethackGame {
         const lines = [
             { text: 'NetHack, Copyright 1985-2026' },
             { text: '         By Stichting Mathematisch Centrum and M. Stephenson.' },
-            { text: '         Version 5.0.0 MacOS, built May  2 2026 12:00:00.' },
+            { text: nomakedefs.copyright_banner_c },
             { text: '         See license for details.' },
             { text: '' },
             { text: 'Select one of your saved games' },
@@ -1545,6 +1555,60 @@ export class NethackGame {
         return null;
     }
 
+    async _extensionSelector(echo = '') {
+        const { select_command_menu } = await import('./invent.js');
+        const { PICK_ANY } = await import('./const.js');
+        const { wrapExtensionText } = await import('./extensions.js');
+        const disp = game.nhDisplay;
+        const saved = disp.grid.map(row => row.map(cell => ({ ...cell })));
+        const cursor = [disp.cursorCol, disp.cursorRow];
+        const visible = disp.cursorVisible;
+        if (echo) disp.putstr(...cursor, echo, NO_COLOR);
+        const choices = game.extensions.choices;
+        const state = Object.fromEntries(['_modal_screen', '_menuOffx', '_botl_blanked',
+            '_statusClsBlank', '_statusCuts', '_sweepLastRow', '_statusSweepBotlx', '_utf8Forget',
+            '_toplin', '_toplinSoft', '_yn_need_more', '_pending_message', '_toplRowsShown',
+            '_toplPromptMsg', '_menuTruncCarry', '_dismissMore'].map(k => [k, game[k]]));
+        // There is no status window during character selection.
+        game._statusClsBlank = true;
+        game._statusCuts = game._utf8Forget = game._menuTruncCarry = null;
+        game._toplin = 0;
+        game._yn_need_more = false;
+        game._toplRowsShown = 1;
+        disp.clearScreen();
+        const entries = [
+            { text: 'Enable which game extensions?', ...menuHeadStyle() }, { text: '' },
+            { text: 'Selected extensions are enabled for this game.' }, { text: '' },
+        ];
+        choices.forEach((c, i) => {
+            entries.push({ text: c.name, item: {
+                value: c, sel: i < 26 ? String.fromCharCode(97 + i) : undefined,
+                selected: c.enabled, count: -1,
+            } });
+            if (c.description) for (const line of wrapExtensionText(c.description,72))
+                entries.push({ text: '    ' + line });
+        });
+        try {
+            if (await select_command_menu(entries, { how: PICK_ANY })) {
+                const chosen = entries.filter(e => e.item?.selected).map(e => e.item.value);
+                // Prefer a newly selected replacement over one enabled on entry.
+                chosen.sort((a, b) => Number(a.enabled) - Number(b.enabled));
+                const branches = new Set();
+                for (const choice of choices) choice.enabled = false;
+                for (const choice of chosen) {
+                    if (choice.replaces && branches.has(choice.replaces)) continue;
+                    if (choice.replaces) branches.add(choice.replaces);
+                    choice.enabled = true;
+                }
+            }
+        } finally {
+            Object.assign(game, state);
+            saved.forEach((row, y) => row.forEach(({ ch, color, attr }, x) => disp.setCell(x, y, ch, color, attr)));
+            disp.cursorVisible = visible;
+            disp.setCursor(...cursor);
+        }
+    }
+
     // C ref: role.c genl_player_setup() — askname (when no name is pinned),
     // rigid_role_checks(), the "Shall I pick ... for you? [ynaq]" question, the
     // makepicks loop and the "Is this ok?" confirmation, in that order.
@@ -1588,6 +1652,10 @@ export class NethackGame {
                 remember_topl();
                 yn_prompt_history(`${prompt} `, key2txt(rawKey.charCodeAt(0)));
                 pick4u = rawKey.toLowerCase();
+                if (pick4u === '?' && game.extensions.choices.length) {
+                    await this._extensionSelector(rawKey);
+                    continue;
+                }
                 if (pick4u === '\x1b' || pick4u === 'q') return; /* [q] */
                 if (pick4u === ' ' || pick4u === '\n' || pick4u === '\r')
                     pick4u = 'y'; /* default */

@@ -8,6 +8,7 @@
 
 import { has_ceiling as has_ceiling_dg } from './dungeon.js';
 import { game, hooks, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
 import { s_suffix, an } from './hacklib.js';
 import { The } from './objnam.js';
 import { rn2, rn1, rnd, d, rnl } from './rng.js';
@@ -255,7 +256,7 @@ export function base_mmove(mon) {
 // C ref: monsters.h LVL() mmove — the SPECIES base speed, which is what
 // exper.c experience() reads (not the monster's adjusted movement).
 export function mmove_of(data) {
-    return MMOVE_BY_PMIDX[data?.pmidx] ?? PET_MMOVE_BY_PMIDX[data?.pmidx] ?? NORMAL_SPEED;
+    return data?.mmove ?? MMOVE_BY_PMIDX[data?.pmidx] ?? PET_MMOVE_BY_PMIDX[data?.pmidx] ?? NORMAL_SPEED;
 }
 
 // C ref: mon.c:3135 — mondead() tallies svm.mvitals[monsndx(data)].died
@@ -1279,10 +1280,6 @@ async function movemon_singlemon(mtmp) {
     }
     if (DEADMONSTER(mtmp)) return false;
     if (mtmp.mx == null || mtmp.mx <= 0) return false; // off-map
-    // C ref: mon.c:1245 `if (mon_offmap(mtmp)) return FALSE;` — a steed that
-    // arrived with the hero on a new level keeps MON_STILL_ARRIVING (dog.c
-    // mon_arrive() returns early for it), so it does not move until dismounted
-    // (place_monster() resets mstate to MON_FLOOR).
     if (mon_offmap(mtmp)) return false;
 
     // C ref: mon.c:1248 — m_everyturn_effect() runs BEFORE the movement-point
@@ -1608,6 +1605,7 @@ export function can_carry(mtmp, otmp) {
     const mdat = mtmp.data;
 
     if (notake(mdat)) return 0;
+    if (OBJECTS[otyp]?.fixed) return 0;
     if (!can_touch_safely(mtmp, otmp)) return 0;
 
     // C ref: mon.c can_carry — LARGEST_INT is 32767 (global.h), not INT_MAX, so a
@@ -2559,6 +2557,13 @@ export function mlifesaver(mon) {
 export async function lifesaved_monster(mtmp) {
     const lifesave = mlifesaver(mtmp);
 
+    if (!lifesave && await (await import('./extensions.js')).extensionMonsterEvent('monster_lifesave', mtmp) === true) {
+        mtmp.mcanmove = 1;
+        mtmp.mfrozen = 0;
+        mtmp.mhpmax = Math.max(10, mtmp.mhpmax);
+        mtmp.mhp = mtmp.mhpmax;
+        return;
+    }
     if (lifesave) {
         /* not canseemon: amulets are worn on the head, so this shouldn't show
            for a long worm with only a tail visible.  Invisibility is not
@@ -2989,6 +2994,7 @@ export function ok_to_obliterate(mtmp) {
 // first time (msgmv == 0) and draws on every later visit.
 let _elemental_clog_msgmv = 0;   /* C: mon.c elemental_clog() `static long msgmv` */
 register_process_static(() => { _elemental_clog_msgmv = 0; });
+undo_vars(() => [_elemental_clog_msgmv], (v) => [_elemental_clog_msgmv] = v);
 export async function elemental_clog(mon) {
     let m_lev = 0;
     let m1 = null, m2 = null, m3 = null, m4 = null, m5 = null;

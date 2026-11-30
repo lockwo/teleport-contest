@@ -5,6 +5,7 @@ import { panic } from './panic.js';
 import { makeplural } from './plural.js';
 import { within_bounded_area } from './rect.js';
 import { game, hooks } from './gstate.js';
+import { dungeon_display_name, levelSolved } from './extension-branch.js';
 import { roles, align_gname } from './role.js';
 import { rn2, rn1, rnd } from './rng.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
@@ -189,6 +190,12 @@ const DUNGEON_FILE = [
     },
 ];
 
+export function nativeSpecialLevel(id) {
+    return DUNGEON_FILE.some(dungeon => dungeon.lvlfill === id || dungeon.levels?.some(({ name, nlevels }) =>
+        id === name || (nlevels && Array.from({ length:nlevels }, (_, i) => `${name}-${i + 1}`).includes(id))
+        || (name.startsWith('x-') && roles.some(role => id === role.filecode.toLowerCase() + name.slice(1)))));
+}
+
 const flagstrs2i = {
     town: TOWN,
     hellish: HELLISH,
@@ -244,6 +251,11 @@ export function at_dgn_entrance(s) {
 
 export function find_level(s) {
     return (game.sp_levchn || []).find((lev) => lev.proto.toLowerCase() === s.toLowerCase()) || null;
+}
+
+// C ref: dungeon.c:312 also accepts the current role's quest-level suffix.
+export function find_level_substr(s) {
+    return find_level(s) || find_level(`${urole_filecode()}-${s}`);
 }
 
 // C ref: dungeon.c In_hell(lev) = dungeons[lev->dnum].flags.hellish.
@@ -878,7 +890,13 @@ export function init_dungeons() {
 
     let cl = 0;
     let i = 0;
-    for (const dungeon_src of DUNGEON_FILE) {
+    for (const native of DUNGEON_FILE) {
+        const replacement = native.name === 'Sokoban' && game.extensions?.branch?.definition;
+        const dungeon_src = replacement ? {
+            name: 'Sokoban', base: replacement.levels.length, alignment: 'neutral',
+            flags: ['mazelike'], entry: -1,
+            levels: replacement.levels.map((level, n) => ({ name: level.id, base: replacement.levels.length - n })),
+        } : native;
         if (init_dungeon_dungeons(dungeon_src, pd, i)) {
             for (; cl < pd.n_levs; cl++)
                 init_level(i, cl, pd);
@@ -895,6 +913,11 @@ export function init_dungeons() {
 
     init_castle_tune();
     fixup_level_locations();
+    if (game.extensions?.branch) game.sokoend_level = { dnum: game.sokoban_dnum, dlevel: 1 };
+}
+
+function special_display_name(slev) {
+    return game.extensions?.builders.get(slev.proto)?.displayName || slev.proto;
 }
 
 // ── print_dungeon level-teleport menu (C ref: dungeon.c print_dungeon) ──
@@ -986,7 +1009,7 @@ function build_levtport_menu(M) {
             if (br.end1.dnum === dnum && lowerBound < br.end1.dlevel
                 && br.end1.dlevel <= upperBound) {
                 const buf = `${chr_u_on_lvl(br.end1)} ${br_string(br.type)} to `
-                    + `${M.dungeons[br.end2.dnum].dname}: ${pd_depth(M, br.end1)}`;
+                    + `${dungeon_display_name(M.dungeons[br.end2.dnum])}: ${pd_depth(M, br.end1)}`;
                 tport_menu(buf, br.end1, !unreachable_level(M, br.end1, false));
             }
         }
@@ -1000,10 +1023,10 @@ function build_levtport_menu(M) {
         const nlev = dptr.num_dunlevs;
         let buf;
         if (nlev > 1)
-            buf = `${dptr.dname}: ${makeplural(descr)} ${dptr.depth_start} to `
+            buf = `${dungeon_display_name(dptr)}: ${makeplural(descr)} ${dptr.depth_start} to `
                 + `${dptr.depth_start + nlev - 1}`;
         else
-            buf = `${dptr.dname}: ${descr} ${dptr.depth_start}`;
+            buf = `${dungeon_display_name(dptr)}: ${descr} ${dptr.depth_start}`;
         if (dptr.entry_lev !== 1) {
             if (dptr.entry_lev === nlev) buf += ', entrance from below';
             else buf += `, entrance on ${dptr.depth_start + dptr.entry_lev - 1}`;
@@ -1015,7 +1038,7 @@ function build_levtport_menu(M) {
         for (const slev of (M.sp_levchn || [])) {
             if (slev.dlevel.dnum !== i) continue;
             print_branch(i, lastLevel, slev.dlevel.dlevel);
-            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${slev.proto}: ${pd_depth(M, slev.dlevel)}`;
+            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${special_display_name(slev)}: ${pd_depth(M, slev.dlevel)}`;
             if (M.stronghold_level && slev.dlevel.dnum === M.stronghold_level.dnum
                 && slev.dlevel.dlevel === M.stronghold_level.dlevel)
                 lbuf += ` (tune ${(M.tune || []).join('').replace(/\0/g, '')})`;
@@ -1043,7 +1066,7 @@ export function print_dungeon_lines() {
             if (br.end1.dnum === dnum && lowerBound < br.end1.dlevel
                 && br.end1.dlevel <= upperBound) {
                 lines.push(`  ${br_string(br.type)} to `
-                    + `${M.dungeons[br.end2.dnum].dname}: ${pd_depth(M, br.end1)}`);
+                    + `${dungeon_display_name(M.dungeons[br.end2.dnum])}: ${pd_depth(M, br.end1)}`);
             }
         }
     };
@@ -1055,10 +1078,10 @@ export function print_dungeon_lines() {
         const nlev = dptr.num_dunlevs;
         let buf;
         if (nlev > 1)
-            buf = `${dptr.dname}: ${makeplural(descr)} ${dptr.depth_start} to `
+            buf = `${dungeon_display_name(dptr)}: ${makeplural(descr)} ${dptr.depth_start} to `
                 + `${dptr.depth_start + nlev - 1}`;
         else
-            buf = `${dptr.dname}: ${descr} ${dptr.depth_start}`;
+            buf = `${dungeon_display_name(dptr)}: ${descr} ${dptr.depth_start}`;
         if (dptr.entry_lev !== 1) {
             if (dptr.entry_lev === nlev) buf += ', entrance from below';
             else buf += `, entrance on ${dptr.depth_start + dptr.entry_lev - 1}`;
@@ -1072,7 +1095,7 @@ export function print_dungeon_lines() {
             // C ref: dungeon.c:2345 — the special-level line keeps
             // chr_u_on_lvl() even in the non-menu form, so the level the hero
             // is standing on is flagged with '*'.
-            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${slev.proto}: ${pd_depth(M, slev.dlevel)}`;
+            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${special_display_name(slev)}: ${pd_depth(M, slev.dlevel)}`;
             if (M.stronghold_level && slev.dlevel.dnum === M.stronghold_level.dnum
                 && slev.dlevel.dlevel === M.stronghold_level.dlevel)
                 lbuf += ` (tune ${(M.tune || []).join('').replace(/\0/g, '')})`;
@@ -1088,7 +1111,7 @@ export function print_dungeon_lines() {
     for (const br of (M.branches || [])) {
         if (br.end1.dnum === M.n_dgns) {
             if (first) { lines.push(''); lines.push('Floating branches'); first = false; }
-            lines.push(`   ${br_string(br.type)} to ${M.dungeons[br.end2.dnum].dname}`);
+            lines.push(`   ${br_string(br.type)} to ${dungeon_display_name(M.dungeons[br.end2.dnum])}`);
         }
     }
 
@@ -1628,7 +1651,7 @@ export async function build_overview_lines(final = 0, how = 0) {
         // sokoban levels visited; when not in it, list any visited Sokoban
         // level which remains unsolved".
         const soko_interest = In_sokoban({ dnum: p.dnum, dlevel: p.dlevel })
-            && (In_sokoban(game.u?.uz) || !cms?.flags?.sokosolved);
+            && (In_sokoban(game.u?.uz) || !levelSolved(p, cms?.flags?.sokosolved));
         // C ref: dungeon.c:2909-2913 interest_mapseen() — "when in the endgame,
         // list all endgame levels visited, whether they have annotations or not".
         const egInterest = inEndgame && In_endgame({ dnum: p.dnum, dlevel: p.dlevel });
@@ -1657,12 +1680,13 @@ export async function build_overview_lines(final = 0, how = 0) {
             // and the endgame print just "<name>:"; a dungeon built upward
             // (Sokoban) counts "levels <entry> up to <reached>".
             const lev = { dnum: p.dnum, dlevel: p.dlevel };
+            const name = dungeon_display_name(dptr);
             const buf = (dunlevUreached === dptr.entry_lev || In_endgame(lev))
-                ? `${dptr.dname}:`
+                ? `${name}:`
                 : builds_up(lev)
-                    ? `${dptr.dname}: levels ${depthstart + dptr.entry_lev - 1} up to `
+                    ? `${name}: levels ${depthstart + dptr.entry_lev - 1} up to `
                       + `${depthstart + dunlevUreached - 1}`
-                    : `${dptr.dname}: levels ${depthstart} to `
+                    : `${name}: levels ${depthstart} to `
                       + `${depthstart + dunlevUreached - 1}`;
             // C ref: windows.c add_menu_heading() — "suppress highlighting
             // during end-of-game disclosure": program_state.gameover forces
@@ -1683,7 +1707,7 @@ export async function build_overview_lines(final = 0, how = 0) {
         // for clarity".  Sits BEFORE the custom annotation.
         if (wizard()) {
             const slev = Is_special({ dnum: p.dnum, dlevel: p.dlevel });
-            if (slev) lbuf += ` [${slev.proto}]`;
+            if (slev) lbuf += ` [${special_display_name(slev)}]`;
         }
         if (custom) lbuf += ` "${custom}"`;
         if (onHere) {
@@ -1750,7 +1774,7 @@ export async function build_overview_lines(final = 0, how = 0) {
         if (ms?.br) {
             const br = ms.br;
             let bbuf = `${OVERVIEW_PREFIX}${br_string2(br)} to `
-                     + `${M.dungeons[br.end2.dnum]?.dname ?? ''}`;
+                     + `${dungeon_display_name(M.dungeons[br.end2.dnum]) ?? ''}`;
             if (br.end1_up && !In_endgame(br.end2)) bbuf += `, level ${depth(br.end2)}`;
             lines.push({ text: `${bbuf}.`, attr: 0 });
         }
@@ -1982,7 +2006,7 @@ function on_level(lev1, lev2) {
 export function ledger_no(lev) {
     return (lev.dlevel | 0) + (game.dungeons?.[lev.dnum]?.ledger_start | 0);
 }
-function maxledgerno() {
+export function maxledgerno() {
     const d = game.dungeons?.[(game.n_dgns | 0) - 1];
     return d ? (d.ledger_start | 0) + (d.num_dunlevs | 0) : 0;
 }
@@ -1997,7 +2021,7 @@ function Sokoban() { return !!game.level?.flags?.sokoban_rules; }
 // C ref: dungeon.h:142 In_tutorial(x) / :127 Is_sanctum(x).  botl.js:315 and
 // cmd.js:7347 hold private In_tutorial copies; Is_sanctum has none yet.
 function In_tutorial(lev) { return !!lev && lev.dnum === game.tutorial_dnum; }
-function Is_sanctum(lev) {
+export function Is_sanctum(lev) {
     const sl = game.sanctum_level;
     return !!sl && !!lev && lev.dnum === sl.dnum && lev.dlevel === sl.dlevel;
 }
@@ -2916,7 +2940,7 @@ export function interest_mapseen(mptr) {
     /* when in Sokoban, list all sokoban levels visited; when not in it,
        list any visited Sokoban level which remains unsolved */
     if (In_sokoban(mptr.lev)
-        && (In_sokoban(game.u?.uz) || !mptr.flags.sokosolved))
+        && (In_sokoban(game.u?.uz) || !levelSolved(mptr.lev, mptr.flags.sokosolved)))
         return true;
     /* when in the endgame, list all endgame levels visited */
     if (In_endgame(game.u?.uz))
@@ -3248,7 +3272,7 @@ async function mapseen_annotations(mptr) {
     if (mptr.flags.oracle) {
         buf = `${PREFIX}Oracle of Delphi.`;
     } else if (In_sokoban(mptr.lev)) {
-        buf = `${PREFIX}${mptr.flags.sokosolved ? 'Solved' : 'Unsolved'}.`;
+        buf = `${PREFIX}${levelSolved(mptr.lev, mptr.flags.sokosolved) ? 'Solved' : 'Unsolved'}.`;
     } else if (mptr.flags.bigroom) {
         buf = `${PREFIX}A very big room.`;
     } else if (mptr.flags.roguelevel) {

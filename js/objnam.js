@@ -35,7 +35,7 @@ import { shop_price_suffix } from './shk.js';
 import { currency, bimanual as inv_bimanual, count_contents } from './invent.js';
 import { body_part } from './polyself.js';
 import { tin_variety, tintxts, vegetarian, SPINACH_TIN, ROTTEN_TIN, HOMEMADE_TIN } from './eat.js';
-import { artifact_name as arti_artifact_name, find_artifact as arti_find_artifact,
+import { artilist, artifact_name as arti_artifact_name, find_artifact as arti_find_artifact,
          bare_artifactname as arti_bare_artifactname,
          glow_color as arti_glow_color, glow_verb as arti_glow_verb,
          permapoisoned as arti_permapoisoned,
@@ -63,7 +63,7 @@ import {
     GEM_CLASS, ROCK_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS,
     GOLD_PIECE,
 } from './mkobj.js';
-import { OBJ_ARMCAT } from './objarmor_data.js';
+import { base_armcat } from './objarmor_data.js';
 import { OBJ_COST } from './objcost_data.js';
 import { MFLAGS2, M2_PNAME } from './monflags_data.js';
 import { monster_by_pmidx } from './makemon.js';
@@ -390,16 +390,13 @@ export function rnd_otyp_by_namedesc(name, oclass, xtra_prob) {
     const minglob = GLOB_OF_GRAY_OOZE;
     const maxglob = GLOB_OF_BLACK_PUDDING;
 
-    let lo, hi;
-    if (oclass) {
-        lo = bases[oclass & 0xff];
-        hi = bases[(oclass & 0xff) + 1] - 1;
-    } else {
-        lo = MAXOCLASSES; // STRANGE_OBJECT + 1
-        hi = NUM_OBJECTS - 1;
-    }
-
-    for (let i = lo; i <= hi; ++i) {
+    const lo = oclass ? bases[oclass & 0xff] : MAXOCLASSES;
+    const hi = oclass ? bases[(oclass & 0xff) + 1] : NUM_OBJECTS;
+    for (let i = lo; i < objects.length; ++i) {
+        // Native classes occupy contiguous ranges. Module rows follow all of them.
+        if (i === hi) i = NUM_OBJECTS;
+        if (i >= objects.length) break;
+        if (oclass && objects[i].oclass !== oclass) continue;
         // C ref: options.c:7341 — SLIME_MOLD is renamed "fruit".
         let zn = i === SLIME_MOLD_ ? 'fruit' : OBJ_NAME(objects[i]);
         // don't match extra descriptions (w/o a real name)
@@ -591,7 +588,7 @@ register_process_static(() => { gd_distantname = 0; });
 // ── objclass field accessors ──────────────────────────────────────────────
 function oc_charged(otyp) { return !!(objects[otyp]?.flags & F_CHARGED); }
 function oc_unique(otyp) { return !!(objects[otyp]?.flags & F_UNIQUE); }
-function oc_armcat(otyp) { return OBJ_ARMCAT[otyp] | 0; }
+function oc_armcat(otyp) { return base_armcat(otyp); }
 
 // ── obj/mon predicates (obj.h, objclass.h, mondata.h) ─────────────────────
 function is_weptool(o) {
@@ -658,7 +655,7 @@ function is_damageable(o) {
     return is_rustprone(o) || is_flammable(o) || is_rottable(o)
         || is_corrodeable(o) || is_crackable(o);
 }
-function Is_box(o) { return o.otyp === LARGE_BOX_ || o.otyp === CHEST_; }
+function Is_box(o) { return o.otyp === LARGE_BOX_ || o.otyp === CHEST_ || !!objects[o.otyp]?.mod_box; }
 /* obj.h Is_container(o) = objects[].oc_container == objects.h F_CONTAINER */
 function Is_container(o) { return !!(objects[o.otyp]?.flags & F_CONTAINER); }
 function Has_contents(o) { return !!(o?.cobj && o.cobj.length); }
@@ -875,7 +872,7 @@ export function simple_typename(otyp) {
 export function safe_typename(otyp) {
     let res;
 
-    if (otyp < STRANGE_OBJECT || otyp >= NUM_OBJECTS
+    if (otyp < STRANGE_OBJECT || otyp >= objects.length
         || !OBJ_NAME(objects[otyp])) {
         const ob = nextobuf();
         res = setobuf(ob, `glorkum[${otyp}]`);
@@ -1022,7 +1019,8 @@ export function obj_is_pname(obj) {
     if (!obj.oartifact || !has_oname(obj))
         return false;
     if (!program_state().gameover && !iflags().override_ID) {
-        if (not_fully_identified(obj))
+        const known = artilist[obj.oartifact]?.identified ? { ...obj, bknown: 1, lknown: 1 } : obj;
+        if (not_fully_identified(known))
             return false;
     }
     return true;
@@ -1470,7 +1468,7 @@ export function xname_flags(obj, cxn_flags) {
             buf = `${dn} wand`;
         break;
     case SPBOOK_CLASS:
-        if (typ === SPE_NOVEL_) { /* 3.6 tribute */
+        if (typ === SPE_NOVEL_ || objects[typ]?.mod_like === SPE_NOVEL_) {
             if (!dknown)
                 buf = 'book';
             else if (nn)
@@ -1724,7 +1722,7 @@ export function doname_base(obj, doname_flags) {
     }
 
     /* "empty" goes at the beginning, but item count goes at the end */
-    if (cknown
+    if (cknown && objects[obj.otyp]?.holds !== false
         && ((obj.otyp === BAG_OF_TRICKS_ || obj.otyp === HORN_OF_PLENTY_)
             ? (obj.spe === 0 && !known)
             : ((Is_container(obj) || obj.otyp === STATUE_)

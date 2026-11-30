@@ -152,7 +152,7 @@ function _def_char_to_objclass(ch) {
    a non-empty ->cobj answers TRUE. */
 function _Has_contents(o) { return !!(o && o.cobj && o.cobj.length); }
 function _Is_container(o) {
-    return !!o && o.otyp >= LARGE_BOX && o.otyp <= BAG_OF_TRICKS;
+    return !!o && ((o.otyp >= LARGE_BOX && o.otyp <= BAG_OF_TRICKS) || !!objects[o.otyp]?.mod_box);
 }
 
 /* C ref: obj.h:264 is_poisonable(otmp) — a weapon in the ammunition oc_skill

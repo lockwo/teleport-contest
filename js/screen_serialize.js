@@ -21,10 +21,17 @@
 // rendered correctly keeps decoding to the exact same grid — see
 // swarm/bin/verify-screen-serialize.mjs for the round-trip proof.
 
+import { game } from './gstate.js';
+
 const DEFAULT_FG = 39;
 
+// C ref: win/tty/termcap.c:981 `hilites[CLR_GRAY] = nilstring` — tty never
+// emits an escape for gray (7) or NO_COLOR (8), so both are the default color.
+// With use_darkgray (on by default) CLR_BLACK prints as bright black
+// (006-nomux-capture.patch nomux_set_fg).
 function colorToFg(color) {
-    if (color === 8 || color < 0 || color > 15) return DEFAULT_FG;
+    if (color === 7 || color === 8 || color < 0 || color > 15) return DEFAULT_FG;
+    if (color === 0 && game.flags?.use_darkgray !== false) return 90;
     return color < 8 ? 30 + color : 90 + (color - 8);
 }
 
@@ -56,15 +63,9 @@ function sgrTransition(curFg, curAttr, wantFg, wantAttr) {
     return codes.length ? `\x1b[${codes.join(';')}m` : '';
 }
 
-// A cell that decodeScreen()'s blank grid already represents with no bytes
-// at all: a space with no attribute. (Its `color` field is irrelevant here
-// — screen-decode.mjs's diffCell()/observableState() only reads color on a
-// space when an attr bit is set, and frozen serialize() likewise never
-// bothered emitting color for an attr===0 space; we match that so a cell
-// nobody ever wrote to keeps decoding to the same {color:8,attr:0} default
-// on both the old and new path.)
+// The recorder retains colored or attributed blanks, including trailing ones.
 function isMeaningful(cell) {
-    return cell.ch !== ' ' || (cell.attr | 0) !== 0;
+    return cell.ch !== ' ' || (cell.attr | 0) !== 0 || colorToFg(cell.color) !== DEFAULT_FG;
 }
 
 function rowLastMeaningfulCol(term, r) {
@@ -81,20 +82,17 @@ function rowFirstMeaningfulCol(term, r, lastCol) {
     return 0;
 }
 
-// The rendition a blank cell's run is keyed on: only an attribute that paints
-// a blank (inverse/underline) makes its colour observable.
+// Compression groups blanks by their full terminal rendition.
 const ANSI_RLE_MIN_RUN = 5;
 function blankStyle(cell) {
     const attr = cell.attr | 0;
-    return attr ? `${attr}/${cell.color}` : '0';
+    return `${attr}/${colorToFg(cell.color)}`;
 }
 
 /**
  * Serialize a Terminal's grid to the same wire format frozen serialize()
  * uses (rows separated by '\n', SGR transitions before runs, ESC[NC to
- * skip default-cell columns), except it never loses attr/color on a blank
- * cell — the emitted span per row is bounded by the first/last column that
- * is EITHER a glyph OR carries a non-zero attr, not glyph-only.
+ * skip default-cell columns), while retaining colored and attributed blanks.
  */
 export function serializeGrid(term) {
     let lastRow = 0;

@@ -8,6 +8,7 @@
 import { Levitation_hero, Swimming_hero, Passes_walls_hero, uteetering_at_seen_pit, uescaped_shaft, Fumbling_hero } from './youprop.js';
 import { worm_cross } from './worm.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
+import { extensionBump, extensionDoorMessage, extensionStep } from './extensions.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import { maybe_adjust_hero_bubble, water_friction } from './mkmaze.js';
 import { newsym, flush_screen, pline, m_at, update_topl, y_n, topl_more, wrap_topl, see_nearby_objects, map_invisible, unmap_object, map_object, canseemon_shared, wall_shows_as_stone, feel_location, stairway_at, stairs_go_down, known_branch_stairs, docrt, docrt_flags, trap_glyph, feel_newsym, covers_objects, show_glyph_cell, hero_glyph, display_nhwindow_message, remember_topl, yn_prompt_history, key2txt, is_cmap_engraving_at, remembered_glyph_sig, displayed_glyph_sig, You_feel, You_hear } from './display.js';
@@ -91,7 +92,7 @@ import { LEG, VIBRATING_SQUARE, HEADSTONE, WT_ELF, PARANOID_TRAP, MIGR_RANDOM, R
 // resolves cmd -> monmove -> uhitm -> allmain -> cmd.
 import { dokick } from './dokick.js';
 import { setuwep } from './wield.js';
-import { is_art, attacks, bare_artifactname, ART_STING, is_magic_key, autokey } from './artifact.js';
+import { is_art, attacks, bare_artifactname, ART_STING, is_magic_key, autokey, touch_artifact } from './artifact.js';
 import { lock_action, reset_pick } from './lock.js';
 import { weapon_descr, is_pick } from './weapon.js';
 import { rloco, dotelecmd } from './teleport.js';
@@ -123,7 +124,7 @@ import { selection_new, selection_getbounds,
 import { carrying, objects_at, inventoryArray,
          cmdq_add_key, cmdq_pop, cmdq_clear, doperminv, useupf, ing_suffix } from './invent.js';
 import { num_spells } from './spell.js';
-import { Deaf_hero, Hallucination_u, vobj_at, msghist, topl_more_ext, useDECgraphics, terrain_glyph } from './display.js';
+import { Deaf_hero, Hallucination_u, vobj_at, msghist, topl_more_ext, useDECgraphics, terrain_glyph, remember_glyph, trap_to_glyph } from './display.js';
 import { dist2 } from './hacklib.js';
 import { M1_HUMANOID, M1_AMORPHOUS, M1_UNSOLID } from './monflags_data.js';
 import { can_saddle } from './makemon.js';
@@ -526,6 +527,7 @@ function Is_qstart(uz) {
 // Water-walking/lava-walking boots and Underwater are never worn/reached by
 // the corpus, so those branches just don't fire.
 async function swim_move_danger(x, y) {
+    if (game.extensions?.branch && (await import('./extensions.js')).waterSupport(x,y)) return false;
     const u = game.u;
     const loc = game.level?.at(x, y);
     const typ = loc ? loc.typ : STONE;
@@ -845,6 +847,7 @@ async function get_count(inkey) {
     let cnt = 0;
     let key = inkey;
     let backspaced = false, showzero = true;
+    let echoed = false;
     for (;;) {
         const ch = String.fromCharCode(key);
         if (ch >= '0' && ch <= '9') {
@@ -869,6 +872,7 @@ async function get_count(inkey) {
         // frame is captured by the next nhgetch() below, so set the message +
         // cursor before reading.
         if (cnt > 9 || backspaced) {
+            echoed = true;
             // C get_count(): custompline(SUPPRESS_HISTORY, "Count: %d") --
             // whatever was on the top line goes to the ^P history, the echo does not.
             if (backspaced && !cnt && !showzero) {
@@ -898,6 +902,8 @@ async function get_count(inkey) {
     // C parse(): clear the count echo from the top line once a command key
     // arrives, then hand the count to the move loop via gm.multi.
     game._pending_message = '';
+    // cmd.c:5192 clears WIN_MESSAGE; wintty.c:1051 homes a nonempty topline.
+    if (echoed) game.nhDisplay?.setCursor?.(0, 0);
     game.command_count = cnt;
     game.multi = cnt;
     if (game.multi) game.multi -= 1;
@@ -1001,6 +1007,9 @@ export async function rhack(key) {
         // of reading fresh input.  do_repeat() itself set up CQ_REPEAT's
         // dispatch-epilogue recording (see the bottom of this function) and
         // already restores the queue afterward so a second ^A repeats again.
+        // C ref: cmd.c parse() reads a fresh command here; a key read after a
+        // g/G/m prefix is that command's continuation, not a new command.
+        if (!replay) game.awaiting_command = !game.context?._prefix_seen && !mPrefixSeen;
         key = replay ? replay.key : await nhgetch();
         // C ref: cmd.c readchar_core() ALTMETA arm — with rc `altmeta` on, a
         // bare ESC read at the START of a fresh top-level command combines
@@ -1150,6 +1159,14 @@ export async function rhack(key) {
     if (!game._modal_screen && key !== 27)
         game.cmd_bind = cmdbind_get(key & 0xff);
     const commandName = live_bind_name(key & 0xff);
+    if (!game._modal_screen && commandName && game.extensions?.listeners.has('cmd_before')) {
+        const answer = await (await import('./extensions.js')).extensionEvent('cmd_before', commandName);
+        if (answer === false || answer === 'handled') {
+            reset_cmd_vars(true);
+            game.context.move = answer === 'handled' ? 1 : 0;
+            return;
+        }
+    }
 
     // C rhack() returns for !key / 0377 / ESC before it ever calls
     // cmdbind_get(); a modal window consumes its keys in the window code.
@@ -2503,7 +2520,7 @@ export async function find_trap(trap) {
         // remembered 'I' is gone: the next search's mfind0() then finds the
         // still-unseen monster again ("You feel an unseen monster!").
         if (game.level?.flags?.hero_memory && loc) {
-            loc.remembered_glyph = { ch: tg.ch, color: tg.color, decgfx: tg.dec };
+            remember_glyph(loc, { ch: tg.ch, color: tg.color, decgfx: tg.dec }, trap_to_glyph(trap));
             loc.mapped_trap_ttyp = trap.ttyp;
             loc.invisMon = false;
         }
@@ -2724,10 +2741,11 @@ export async function wake_nearby(petcall) {
 // so every following move runs confdir()'s rn2(8) redirect.  Leaving all of
 // that out (the old "not modelled here" comment) desynchronises from the very
 // first trapped door a session opens or kicks.
-export async function b_trapped(item, hasBodypart) {
+export async function b_trapped(item, hasBodypart, door) {
     const lvl = level_difficulty();
     const dmg = rnd(5 + (lvl < 5 ? lvl : 2 + Math.trunc(lvl / 2)));
-    await update_topl(`KABOOM!!  The ${item} was booby-trapped!`);
+    const line = `KABOOM!!  The ${item} was booby-trapped!`;
+    await update_topl(door ? await extensionDoorMessage(door.x, door.y, 'trapped', door.command, line) : line);
     await wake_nearby(false);
     const u = game.u;
     const { losehp, Maybe_Half_Phys } = await import('./zap.js');
@@ -2840,6 +2858,8 @@ export async function getdir(s) {
     yn_prompt_history(`${prompt} `, key2txt(key));
     game._pending_message = '';
     game._toplin = 0; // TEST: topl.c:544 clean_up -> TOPLINE_NON_EMPTY
+    // C ref: cmd.c:4028 clear_nhwindow(WIN_MESSAGE) homes the tty cursor.
+    disp?.setCursor(0, 0);
     yn_prompt_history(`${prompt} `, key2txt(key));
     // C ref: cmd.c getdir() `if (!gi.in_doagain) cmdq_add_key(CQ_REPEAT,
     // dirsym);` — queue this answer (valid or not) behind the command key so
@@ -3035,6 +3055,7 @@ export async function stumble_on_door_mimic(x, y) {
 }
 
 export async function doopen_indir(x, y) {
+    const doorLine = async (action, message) => pline(await extensionDoorMessage(cx,cy,action,'open',message));
     const u = game.u;
     // C ref: lock.c:788 — refused BEFORE getdir(), so no direction key is read.
     if (nohands_youmonst()) {
@@ -3111,7 +3132,7 @@ export async function doopen_indir(x, y) {
         else if (door && container_at(cx, cy, true))
             await pline(`${Blind() ? 'Feels' : 'Seems'} like something lootable over there.`);
         else
-            await pline(`You ${Blind() ? 'feel' : 'see'} no door there.`);
+            await doorLine('no_door', `You ${Blind() ? 'feel' : 'see'} no door there.`);
         return res;
     }
 
@@ -3124,7 +3145,8 @@ export async function doopen_indir(x, y) {
         default:       mesg = ' is locked'; locked = true; break; // D_LOCKED
         }
         set_msg_xy(cx, cy); // lock.c:874
-        await pline(`This door${mesg}.`);
+        await doorLine(locked ? 'is_locked' : door.doormask === D_BROKEN ? 'is_broken'
+            : door.doormask === D_NODOOR ? 'is_doorway' : 'is_open', `This door${mesg}.`);
         // C ref: lock.c doopen_indir() — a locked door with flags.autounlock
         // (default AUTOUNLOCK_APPLY_KEY) and a lock pick / key in inventory
         // triggers pick_lock(): "This door is locked." is followed by an
@@ -3135,7 +3157,7 @@ export async function doopen_indir(x, y) {
         const autounlock = game.flags?.autounlock ?? 2;
         if (locked && autounlock) {
             const tool = (autounlock & 2) ? autokey(true) : null; // AUTOUNLOCK_APPLY_KEY
-            if (tool) {
+            if (tool || ((autounlock & 1) && game.extensions?.listeners.has('pick_lock'))) {
                 // C: `res = pick_lock(...) ? ECMD_TIME : ECMD_OK`
                 return (await pick_lock_door(tool, cx, cy, door)) ? ECMD_TIME : ECMD_OK;
             }
@@ -3152,7 +3174,7 @@ export async function doopen_indir(x, y) {
     }
 
     if (hero_verysmall()) {
-        await pline("You're too small to pull the door open.");
+        await doorLine('too_small', "You're too small to pull the door open.");
         return res;
     }
 
@@ -3164,12 +3186,12 @@ export async function doopen_indir(x, y) {
         // the now-open doorway).  NOT a direct vision_recalc: the reveal must
         // happen AFTER this turn's monster moves, matching C.
         set_msg_xy(cx, cy); // lock.c:905
-        await pline('The door opens.');
+        await doorLine('opened', 'The door opens.');
         if (door.doormask & D_TRAPPED) {
             // C ref: lock.c:908 — b_trapped("door", FINGER) BEFORE the doormask
             // is cleared: rnd(level-scaled damage) + two exercise() rn2(2)s +
             // a stun timer, none of which used to be drawn here.
-            await b_trapped('door', true); // FINGER != NO_PART
+            await b_trapped('door', true, {x: cx, y: cy, command: 'open'});
             door.doormask = D_NODOOR;
             if (in_rooms(cx, cy, SHOPBASE)[0])
                 await add_damage(cx, cy, SHOP_DOOR_COST);
@@ -3181,7 +3203,7 @@ export async function doopen_indir(x, y) {
     } else {
         await exercise(A_STR, true); // -> rn2(19)
         set_msg_xy(cx, cy); // lock.c:918
-        await pline('The door resists!');
+        await doorLine('resisted', 'The door resists!');
     }
     return 1; // ECMD_TIME
 }
@@ -3260,6 +3282,7 @@ export async function doclose() {
     if (!dir) return ECMD_CANCEL; // invalid/ESC direction, no turn
 
     const x = u.ux + dir.dx, y = u.uy + dir.dy;
+    const doorLine = async (action, message) => pline(await extensionDoorMessage(x,y,action,'close',message));
     // u_at(x,y) && !Passes_walls: "You are in the way!" (ECMD_TIME).  dx=dy=0
     // ('.'/'s') targets the hero's own square.
     if (x === u.ux && y === u.uy && !hero_passes_walls()) {
@@ -3267,7 +3290,7 @@ export async function doclose() {
         return ECMD_TIME;
     }
     if (!isok(x, y)) {
-        await pline(`You ${Blind() ? 'feel' : 'see'} no door there.`);
+        await doorLine('no_door', `You ${Blind() ? 'feel' : 'see'} no door there.`);
         return res;
     }
     if (await stumble_on_door_mimic(x, y)) return ECMD_TIME;
@@ -3300,11 +3323,11 @@ export async function doclose() {
         else if (door && (portcullis || door.typ === DRAWBRIDGE_DOWN))
             await pline('There is no obvious way to close the drawbridge.');
         else
-            await pline(`You ${Blind() ? 'feel' : 'see'} no door there.`);
+            await doorLine('no_door', `You ${Blind() ? 'feel' : 'see'} no door there.`);
         return res;
     }
     if (door.doormask === D_NODOOR) {
-        await pline('This doorway has no door.'); return res;
+        await doorLine('is_doorway', 'This doorway has no door.'); return res;
     }
     // C ref: lock.c:1023 `else if (obstructed(x, y, FALSE)) return res;` — a
     // monster standing in the doorway refuses the close and spends NO turn.
@@ -3313,14 +3336,14 @@ export async function doclose() {
     // way!", then handing the monsters a free turn the hero never owed.
     if (await obstructed(x, y, false)) return res;
     if (door.doormask === D_BROKEN) {
-        await pline('This door is broken.'); return res;
+        await doorLine('is_broken', 'This door is broken.'); return res;
     }
     if (door.doormask & (D_CLOSED | D_LOCKED)) {
-        await pline('This door is already closed.'); return res;
+        await doorLine('is_closed', 'This door is already closed.'); return res;
     }
     if (door.doormask === D_ISOPEN) {
         if (hero_verysmall() && !u.usteed) {
-            await pline("You're too small to push the door closed.");
+            await doorLine('too_small', "You're too small to push the door closed.");
             return res;
         }
         // C ref: `if (u.usteed || rn2(25) < (ACURRSTR+DEX+CON)/3)` — a MOUNTED
@@ -3328,13 +3351,13 @@ export async function doclose() {
         // drawing rn2(25) while riding put every later draw one out of step.
         if (u.usteed
             || rn2(25) < Math.trunc((acurrstr() + ACURR(A_DEX) + ACURR(A_CON)) / 3)) {
-            await pline('The door closes.');
+            await doorLine('closed', 'The door closes.');
             door.doormask = D_CLOSED;
             feel_newsym(x, y); /* the hero knows she closed it */
             block_point(x, y); /* vision:  no longer see there */
         } else {
             await exercise(A_STR, true); // -> rn2(19)
-            await pline('The door resists!');
+            await doorLine('resisted', 'The door resists!');
         }
     }
     return ECMD_TIME;
@@ -3354,7 +3377,7 @@ const PICKLOCK_DID_NOTHING = 0, PICKLOCK_DID_SOMETHING = 1,
 
 // C ref: obj.h Is_box() — large box and chest only (an ice box has no lock).
 function Is_box_otyp(otyp) {
-    return otyp === LARGE_BOX || otyp === CHEST;
+    return otyp === LARGE_BOX || otyp === CHEST || !!OBJECTS[otyp]?.mod_box;
 }
 function an_obj(otyp) {
     return an(OBJECTS[otyp]?.name || 'object');
@@ -3375,11 +3398,12 @@ function lock_action_str(picktyp, target) {
 // the attempt was resumed or refused, null when this is a fresh attempt.
 export async function pick_lock_resume(pick) {
     const xl = game.xlock;
-    if (!(xl && xl.usedtime && pick.otyp === xl.picktyp)) return null;
+    const picktyp = pick?.otyp ?? 0; // dummypick: STRANGE_OBJECT
+    if (!(xl && xl.usedtime && picktyp === xl.picktyp)) return null;
     const no_longer = (verb, what) => `Unfortunately, you can no longer ${verb} ${what}.`;
     if (nohands_youmonst()) {
-        const what = (pick.otyp === LOCK_PICK) ? 'pick'
-                   : (pick.otyp === CREDIT_CARD) ? 'card' : 'key';
+        const what = (picktyp === LOCK_PICK) ? 'pick'
+                   : (picktyp === CREDIT_CARD) ? 'card' : 'key';
         await pline(no_longer('hold the', what));
         reset_pick();
         return PICKLOCK_LEARNED_SOMETHING;
@@ -3416,13 +3440,18 @@ async function pick_lock_door(pick, cx, cy, door) {
         game._yn_need_more = false; /* the answered prompt is not a pending message */
     }
     /* C ref: lock.c:486 yname(pick) — "your osaku" for a Samurai, "your credit card named Fido" */
-    const toolname = (await import('./invent.js')).yname(pick);
-    const c = await y_n(`Unlock it with ${toolname}?`, 'ynq\x1b', 'q');
+    const { yname, ysimple_name } = await import('./invent.js');
+    const qbuf = pick ? safe_qbuf('Unlock it with ', '?', pick, yname, ysimple_name, 'that')
+                      : 'Unlock it with the strange object?';
+    const c = await y_n(qbuf, 'ynq\x1b', 'q');
     if (c !== 'y') return 0;
+    if (pick?.oartifact && !await touch_artifact(pick, game.u)) return PICKLOCK_DID_SOMETHING;
 
+    if (!await (await import('./extensions.js')).extensionPickLock(pick,null,cx,cy)) return PICKLOCK_DID_NOTHING;
     const isRogue = (game.urole?.mnum === PM_ROGUE);
     let chance;
-    switch (pick.otyp) {
+    const picktyp = pick?.otyp ?? 0;
+    switch (picktyp) {
     case CREDIT_CARD:  chance = 2 * ACURR(A_DEX) + 20 * (isRogue ? 1 : 0); break;
     case LOCK_PICK:    chance = 3 * ACURR(A_DEX) + 30 * (isRogue ? 1 : 0); break;
     case SKELETON_KEY: chance = 70 + ACURR(A_DEX); break;
@@ -3430,7 +3459,7 @@ async function pick_lock_door(pick, cx, cy, door) {
     }
 
     game.xlock = {
-        box: null, door, chance, picktyp: pick.otyp, usedtime: 0, magic_key: is_magic_key(game.u, pick),
+        box: null, door, chance, picktyp, usedtime: 0, magic_key: is_magic_key(game.u, pick),
     };
     // allmain's shared picklock dispatcher is keyed by this occupation marker;
     game._picklock_box = door;
@@ -3536,6 +3565,7 @@ export async function pick_lock(pick) {
                 await pline(`You can't do that with ${an_obj(picktyp)}.`);
                 return PICKLOCK_LEARNED_SOMETHING;
             }
+            if (!await (await import('./extensions.js')).extensionPickLock(pick,otmp,cx,cy)) return PICKLOCK_DID_NOTHING;
             switch (picktyp) {
             case CREDIT_CARD:  ch = ACURR(A_DEX) + 20 * (isRogue ? 1 : 0); break;
             case LOCK_PICK:    ch = 4 * ACURR(A_DEX) + 25 * (isRogue ? 1 : 0); break;
@@ -3576,6 +3606,7 @@ export async function pick_lock(pick) {
             return PICKLOCK_LEARNED_SOMETHING;
         }
         const door = game.level?.at(cx, cy);
+        const doorLine = async (action, text) => pline(await extensionDoorMessage(cx, cy, action, 'lock', text));
         if (!door || !IS_DOOR(door.typ)) {
             // C ref: lock.c:578-592 — only newly learned terrain costs a turn.
             const oldglyph = remembered_glyph_sig(door);
@@ -3587,13 +3618,13 @@ export async function pick_lock(pick) {
             if (is_drawbridge_wall(cx, cy) >= 0)
                 await pline(`You ${Blind() ? 'feel' : 'see'} no lock on the drawbridge.`);
             else
-                await pline(`You ${Blind() ? 'feel' : 'see'} no door there.`);
+                await doorLine('no_door', `You ${Blind() ? 'feel' : 'see'} no door there.`);
             return learned ? PICKLOCK_LEARNED_SOMETHING : PICKLOCK_DID_NOTHING;
         }
         switch (door.doormask) {
-        case D_NODOOR: await pline('This doorway has no door.'); return PICKLOCK_LEARNED_SOMETHING;
-        case D_ISOPEN: await pline('You cannot lock an open door.'); return PICKLOCK_LEARNED_SOMETHING;
-        case D_BROKEN: await pline('This door is broken.'); return PICKLOCK_LEARNED_SOMETHING;
+        case D_NODOOR: await doorLine('is_doorway', 'This doorway has no door.'); return PICKLOCK_LEARNED_SOMETHING;
+        case D_ISOPEN: await doorLine('is_open', 'You cannot lock an open door.'); return PICKLOCK_LEARNED_SOMETHING;
+        case D_BROKEN: await doorLine('is_broken', 'This door is broken.'); return PICKLOCK_LEARNED_SOMETHING;
         default: break;
         }
         // C ref: lock.c:605 — AUTOUNLOCK_UNTRAP applies to #apply on a door too:
@@ -3608,12 +3639,13 @@ export async function pick_lock(pick) {
             }
         }
         if (picktyp === CREDIT_CARD && !(door.doormask & D_LOCKED)) {
-            await pline("You can't lock a door with a credit card.");
+            await doorLine('card_refused', "You can't lock a door with a credit card.");
             return PICKLOCK_LEARNED_SOMETHING;
         }
         game._yn_need_more = (game._toplin === 1);
         const c = await y_n(`${(door.doormask & D_LOCKED) ? 'Unlock' : 'Lock'} it?`, 'ynq\x1b', 'q');
         if (c !== 'y') return PICKLOCK_DID_NOTHING;
+        if (!await (await import('./extensions.js')).extensionPickLock(pick,null,cx,cy)) return PICKLOCK_DID_NOTHING;
         switch (picktyp) {
         case CREDIT_CARD:  ch = 2 * ACURR(A_DEX) + 20 * (isRogue ? 1 : 0); break;
         case LOCK_PICK:    ch = 3 * ACURR(A_DEX) + 30 * (isRogue ? 1 : 0); break;
@@ -3882,6 +3914,14 @@ export async function domove(dx, dy, attemptTracked = true) {
     await run_canned_kick();
 }
 
+// test_move's own messages precede the observation. A level transfer
+// requested by a bump listener still takes a turn on the arrival level.
+async function refused_step(x, y) {
+    await extensionBump(x, y);
+    game.context.move = game.context.extensionTransfer ? 1 : 0;
+    nomul(0);
+}
+
 async function domove_core(dx, dy, attemptTracked) {
     const u = game.u;
     // C ref: hack.c rhack() sets u.dx/u.dy from the pressed direction key
@@ -3916,6 +3956,7 @@ async function domove_core(dx, dy, attemptTracked) {
     if (u.uswallow && u.ustuck) {
         u.dx = 0; u.dy = 0;
         u.ux0 = u.ux; u.uy0 = u.uy;
+        game.bhitpos = { x: u.ustuck.mx, y: u.ustuck.my }; // hack.c:2782
         const held = u.ustuck;
         // C: `if (!is_safemon(mtmp) || context.forcefight) nomul(0);` then
         // domove_bump_mon() (no-op for a hostile) then domove_attackmon_at().
@@ -4032,6 +4073,7 @@ async function domove_core(dx, dy, attemptTracked) {
     if (!offedge) {
         u.ux0 = u.ux;
         u.uy0 = u.uy;
+        game.bhitpos = { x: newx, y: newy }; // hack.c:2782
     }
 
     // ── bump into a monster ──  C ref: hack.c domove_core mtmp handling.
@@ -4125,9 +4167,7 @@ async function domove_core(dx, dy, attemptTracked) {
             if (_bd.shkp) await block_door_feedback(_bd.shkp);
             if (_blockedDiag)
                 await mention_diagonal_door(newx, newy, !!_bd.into);
-            game.context.move = 0;
-            nomul(0); // C ref: hack.c:2843-2847 `if (!door_opened) { move = 0; nomul(0); }`
-            return;
+            return refused_step(newx, newy);
         }
         // C ref: hack.c:2843 test_move(DO_MOVE) also runs when a safe pet
         // stands on the destination: the tight-diagonal squeeze test applies.
@@ -4138,21 +4178,18 @@ async function domove_core(dx, dy, attemptTracked) {
                 await pline(why === 3 ? 'You cannot pass that way.'
                     : why === 2 ? 'You are carrying too much to get through.'
                     : 'Your body is too large to fit through.');
-                game.context.move = 0;
-                nomul(0);
-                return;
+                return refused_step(newx, newy);
             }
         } else if (!displaceu && u.dx && u.dy && !blocksMove(newx, newy)
                    && worm_cross(u.ux, u.uy, newx, newy)) {
             await pline(`${YMonnam(m_at(u.ux, newy))} is in your way.`);
-            game.context.move = 0;
-            nomul(0);
-            return;
+            return refused_step(newx, newy);
         }
         // C ref: hack.c:2843 test_move(DO_MOVE) -> moverock(): a boulder on the
         // peaceful/pet's square (giants share squares with boulders) is pushed or
         // refuses the step BEFORE domove_swap_with_pet().
         if (!displaceu && await test_move_boulder(newx, newy)) return;
+        if (!displaceu && !await extensionStep(newx, newy)) return;
         // C ref: hack.c:2852 — swim_move_danger() follows test_move() on every
         // !displaceu step, so a pet standing in water/lava is no way around it:
         // "You avoid stepping into the shallow sea." and no swap.
@@ -4200,6 +4237,7 @@ async function domove_core(dx, dy, attemptTracked) {
                 u.ux = u.ux0;
                 u.uy = u.uy0;
                 if (u.usteed) { u.usteed.mx = u.ux; u.usteed.my = u.uy; }   // hack.c:2925
+                nomul(0); // C ref: hack.c:2927 stops a refused pet swap.
             }
         }
         // C ref: hack.c domove_core():2934 u_on_newpos(u.ux, u.uy) runs for this
@@ -4471,15 +4509,11 @@ async function domove_core(dx, dy, attemptTracked) {
                 _oozeDoor = true;
             } else if (game.u.uinwater) {
                 await pline('There is an obstacle there.');
-                game.context.move = 0;
-                nomul(0);
-                return;
+                return refused_step(newx, newy);
             } else if ((mflags1_of(_df) & M1_TUNNEL) !== 0
                        && (mflags1_of(_df) & 0x40 /* M1_NEEDPICK */) === 0) {
                 if (await still_chewing(newx, newy)) {
-                    game.context.move = 0;
-                    nomul(0);
-                    return;
+                    return refused_step(newx, newy);
                 }
             } else if ((mflags1_of(_df) & 0x4 /* M1_AMORPHOUS */) !== 0) {
                 await pline("You try to ooze under the door, but can't squeeze your possessions through.");
@@ -4506,11 +4540,13 @@ async function domove_core(dx, dy, attemptTracked) {
                 // leaves the door closed and cancels a counted movement.
                 // C ref: hack.c:1104-1108 — a canned kick queued by autounlock's
                 // "Kick it?" fakes door_opened so it runs as the next command.
-                const kickQueued = canned_kick_queued();
-                if ((tgt.doormask & (D_CLOSED | D_LOCKED)) && !kickQueued) {
+                const doorOpened = !(tgt.doormask & (D_CLOSED | D_LOCKED)) || canned_kick_queued();
+                await extensionBump(newx, newy);
+                if (!doorOpened) {
                     game.context.move = 0;
                     nomul(0);
                 }
+                if (game.context.extensionTransfer) game.context.move = 1;
                 // the queued kick itself runs from domove() once its own
                 // kickedloc clear is done (C: next rhack() after domove()).
                 return;
@@ -4535,6 +4571,7 @@ async function domove_core(dx, dy, attemptTracked) {
                     }
                     nomul(0);
                     game.context.move = 1; // C: context.door_opened = context.move = TRUE
+                    await extensionBump(newx, newy);
                     return;
                 }
                 // C ref: hack.c:1132 pline("That door is closed.").  pline()
@@ -4549,9 +4586,7 @@ async function domove_core(dx, dy, attemptTracked) {
             // C ref: hack.c domove_core() — a failed test_move() without
             // context.door_opened does `context.move = 0; nomul(0);`, which
             // ends a travel/run so the refusal is printed only once.
-            { const { nomul } = await import('./hack.js'); nomul(0); }
-            game.context.move = 0;
-            return;
+            return refused_step(newx, newy);
             }
         }
     }
@@ -4584,9 +4619,7 @@ async function domove_core(dx, dy, attemptTracked) {
         // destination, so a blind hero may feel a wall there.
         feel_refused_step(newx, newy, u.dx, u.dy);
         await mention_diagonal_door(newx, newy, !!_bdm.into);
-        game.context.move = 0;
-        nomul(0); // C ref: hack.c domove_core() — a failed test_move() ends a run
-        return;
+        return refused_step(newx, newy);
     }
 
     // ── tight diagonal ──  C ref: hack.c:1153-1172, which runs BEFORE the
@@ -4602,17 +4635,13 @@ async function domove_core(dx, dy, attemptTracked) {
             await pline(why === 3 ? 'You cannot pass that way.'
                 : why === 2 ? 'You are carrying too much to get through.'
                 : 'Your body is too large to fit through.');
-            game.context.move = 0;
-            nomul(0); // C ref: hack.c:2844-2847 failed test_move() ends a run
-            return;
+            return refused_step(newx, newy);
         }
     } else if (u.dx && u.dy && !blocksMove(newx, newy)
                && worm_cross(u.ux, u.uy, newx, newy)) {
         /* C ref: hack.c:1175 — consecutive long worm segments at <ux,y> and <x,uy> */
         await pline(`${YMonnam(m_at(u.ux, newy))} is in your way.`);
-        game.context.move = 0;
-        nomul(0);
-        return;
+        return refused_step(newx, newy);
     }
 
     // C ref: hack.c test_move() obstacle arm (DO_MOVE): an iron-bars square is
@@ -4629,9 +4658,7 @@ async function domove_core(dx, dy, attemptTracked) {
             if ((dmgtype(_hf, AD_RUST) || dmgtype(_hf, AD_CORR)
                  || (mflags1_of(_hf) & M1_METALLIVORE) !== 0)
                 && await still_chewing(newx, newy)) {
-                game.context.move = 0;
-                nomul(0);
-                return;
+                return refused_step(newx, newy);
             }
             if (passes_bars(_hf)) _blocked = false;
         } else if (_ol && IS_OBSTRUCTED(_ol.typ)
@@ -4639,9 +4666,7 @@ async function domove_core(dx, dy, attemptTracked) {
                    && (mflags1_of(_hf) & 0x40 /* M1_NEEDPICK */) === 0) {
             if (Blind()) feel_location(newx, newy);
             if (await still_chewing(newx, newy)) {
-                game.context.move = 0;
-                nomul(0);
-                return;
+                return refused_step(newx, newy);
             }
             _blocked = blocksMove(newx, newy);
         }
@@ -4681,7 +4706,8 @@ async function domove_core(dx, dy, attemptTracked) {
             await pline('That drawbridge is up!');
         } else if (hero_passes_walls() && In_sokoban(u.uz)) {
             /* soko restriction stays even after puzzle is solved */
-            await pline('The Sokoban walls resist your ability.');
+            const name = game.extensions?.branch?.definition.displayName ?? 'Sokoban';
+            await pline(`The ${name.replace(/^The /i, '')} walls resist your ability.`);
         } else if (game.flags?.mention_walls) {
             const tgt = game.level?.at(newx, newy);
             // C ref: hack.c test_move(): sym = glyph_to_cmap(back_to_glyph(x, y));
@@ -4697,15 +4723,14 @@ async function domove_core(dx, dy, attemptTracked) {
             // swap message and lose the first divergence's text.
             if (buf) { set_msg_xy(newx, newy); await update_topl(`It's ${buf}.`); }
         }
-        game.context.move = 0;
-        nomul(0); // C ref: hack.c:2846
-        return;
+        return refused_step(newx, newy);
     }
 
     // C ref: hack.c test_move(): push only after the terrain checks succeed.
     // A boulder can share an impassable square (for example, wished iron bars).
     // A refused step must leave that boulder untouched.
     if (await test_move_boulder(newx, newy)) return;
+    if (!await extensionStep(newx, newy)) return;
 
     // ── avoid stepping into water/lava (paranoid_confirm:swim) ──  C ref:
     // hack.c domove() -> swim_move_danger(x,y), checked right after test_move()
@@ -5484,8 +5509,7 @@ async function test_move_boulder(newx, newy) {
     if (bobj && (game.context.run || 0) >= 2
         && !Blind() && !Hallucination() && !could_move_onto_boulder(newx, newy)) {
         if (game.flags?.mention_walls) { set_msg_xy(newx, newy); await pline('A boulder blocks your path.'); }
-        game.context.move = 0;
-        nomul(0);
+        await refused_step(newx, newy);
         return true;
     }
     if (bobj) {
@@ -5495,8 +5519,7 @@ async function test_move_boulder(newx, newy) {
             && (mflags1_of(form) & 0x40 /* M1_NEEDPICK */) === 0
             && !In_sokoban(u.uz)) {
             if (!await still_chewing(newx, newy)) return false;
-            game.context.move = 0;
-            nomul(0);
+            await refused_step(newx, newy);
             return true;
         }
         // C ref: hack.c:1001 test_move() starts with context.door_opened = FALSE;
@@ -5505,9 +5528,9 @@ async function test_move_boulder(newx, newy) {
         game.context.door_opened = false;
         const pushed = await moverock(bobj, newx, newy, u.dx, u.dy);
         if (pushed < 0) {
-            // Boulder couldn't be pushed: hero stays put, no turn elapses
-            // unless door_opened kept the move.
-            if (!game.context.door_opened) game.context.move = 0;
+            await extensionBump(newx, newy);
+            if (game.context.extensionTransfer) game.context.move = 1;
+            else if (!game.context.door_opened) game.context.move = 0;
             return true;
         }
         // Boulder rolled away -> the move onto its old square proceeds.

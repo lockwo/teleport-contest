@@ -565,6 +565,23 @@ async function bones_getlev(blob) {
 // not on the hot path.
 export function can_make_bones() {
     if (!bones_enabled()) return false;       // C: if (!flags.bones) return FALSE;
+    const ext = game.extensions;
+    if (ext?.objects.length || ext?.monsters.length) {
+        const objectTypes = new Set(ext.objects.map(type => type.otyp));
+        const species = new Set(ext.monsters.map(type => type.pmidx));
+        const customMonster = m => m && (species.has(m.mnum) || species.has(m.data?.pmidx)
+            || species.has(m.cham) || customItems(m.minvent));
+        const customItem = o => o && (objectTypes.has(o.otyp) || species.has(o.corpsenm)
+            || customMonster(o.oextra?.omonst) || customItems(o.cobj));
+        function customItems(items) {
+            if (Array.isArray(items)) return items.some(customItem);
+            for (let o = items; o; o = o.nobj) if (customItem(o)) return true;
+            return false;
+        }
+        if (customItems(game.invent ?? game.gi?.invent ?? game.u?.invent) || customItems(game.level?.objects)
+            || customItems(game.level?.buriedobjlist) || game.level?.monsters?.some(m =>
+                !DEADMONSTER(m) && customMonster(m))) return false;
+    }
     const uz = game.u?.uz;
 
     // C: if (ledger_no(&u.uz) <= 0 || ledger_no(&u.uz) > maxledgerno())
@@ -980,7 +997,7 @@ export async function savebones(how = 0, corpse = null) {
                     loc.seenv = 0;
                     loc.waslit = 0;
                     loc.glyph_symidx = -1;
-                    loc.remembered_glyph = undefined;
+                    loc.remembered_glyph = loc.glyph = undefined;
                     loc.disp_ch = ' ';
                     loc.disp_warning = false;
                     loc.disp_monster = false;

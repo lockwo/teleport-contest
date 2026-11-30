@@ -36,7 +36,7 @@ import { resist, cancel_monst, destroy_items, ignite_items, Antimagic as Antimag
          probe_monster, flashburn, lightdamage } from './zap.js';
 import { worn_extrinsic, worn_blocked, xname, yname, otense, killer_xname, Hate_silver, getobj, throwit,
          hold_another_object, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, GETOBJ_PROMPT,
-         GETOBJ_ALLOWCNT, dropx, carried, Tobjnam, obj_extract_self, obfree } from './invent.js';
+         GETOBJ_ALLOWCNT, dropx, carried, Tobjnam, obj_extract_self, obfree, fully_identify_obj } from './invent.js';
 import { healmon, is_vampshifter, fmonOrder, migrate_mon, set_ustuck, DEADMONSTER } from './mon.js';
 import { menuHeadStyle } from './menuattr.js';
 import { mon_aligntyp } from './minion.js';
@@ -251,7 +251,7 @@ export const ART_NONARTIFACT = 0, ART_EXCALIBUR = 1, ART_STORMBRINGER = 2,
     ART_TSURUGI_OF_MURAMASA = 30, ART_YENDORIAN_EXPRESS_CARD = 31,
     ART_ORB_OF_FATE = 32, ART_EYE_OF_THE_AETHIOPICA = 33,
     AFTER_LAST_ARTIFACT = 34;
-export const NROFARTIFACTS = AFTER_LAST_ARTIFACT - 1;
+export let NROFARTIFACTS = AFTER_LAST_ARTIFACT - 1;
 
 // artilist.h attack macros expand to {aatyp, adtyp, damn, damd}; aatyp is 0
 // for every artifact row, so only [adtyp, damn, damd] is stored.
@@ -457,6 +457,21 @@ export const artilist = [
       0, 0, 0, NO_COLOR),
 ];
 
+export function reset_module_artifacts() {
+    artilist.splice(AFTER_LAST_ARTIFACT, artilist.length - AFTER_LAST_ARTIFACT - 1);
+    NROFARTIFACTS = AFTER_LAST_ARTIFACT - 1;
+}
+
+export function add_module_artifact(spec, otyp) {
+    const artifact = A(spec.name, otyp, SPFX_NOGEN | SPFX_RESTR, 0, 0,
+        NO_ATTK, NO_ATTK, NO_ATTK, 0, A_NONE, NON_PM, NON_PM, 0, 0, spec.cost ?? 0, NO_COLOR);
+    artifact.mod_id = spec.id;
+    artifact.identified = !!spec.identified;
+    artilist.splice(artilist.length - 1, 0, artifact);
+    NROFARTIFACTS++;
+    return NROFARTIFACTS;
+}
+
 
 // ─────────────────────────────────────────────────────────────────────────
 // hero / monster state accessors.  This port has no `struct you`, so each C
@@ -582,15 +597,15 @@ function existSet() {
     return game.artiexist;
 }
 function artiinfo() {
-    if (!Array.isArray(game.artiinfo) || game.artiinfo.length !== AFTER_LAST_ARTIFACT) {
-        game.artiinfo = [];
-        for (let i = 0; i < AFTER_LAST_ARTIFACT; i++) game.artiinfo.push(zero_artiexist());
-    }
+    if (!Array.isArray(game.artiinfo)) game.artiinfo = [];
+    while (game.artiinfo.length <= NROFARTIFACTS) game.artiinfo.push(zero_artiexist());
+    game.artiinfo.length = NROFARTIFACTS + 1;
     return game.artiinfo;
 }
 function artidisco() {
-    if (!Array.isArray(game.artidisco) || game.artidisco.length !== NROFARTIFACTS)
-        game.artidisco = new Array(NROFARTIFACTS).fill(0);
+    if (!Array.isArray(game.artidisco)) game.artidisco = [];
+    while (game.artidisco.length < NROFARTIFACTS) game.artidisco.push(0);
+    game.artidisco.length = NROFARTIFACTS;
     return game.artidisco;
 }
 /* artiexist[m].exists */
@@ -656,7 +671,7 @@ export function restore_artifacts(blob) {
     const info = artiinfo(), disco = artidisco();
     const set = existSet();
     set.clear();
-    for (let i = 0; i < AFTER_LAST_ARTIFACT; i++) {
+    for (let i = 0; i <= NROFARTIFACTS; i++) {
         Object.assign(info[i], zero_artiexist(), blob?.artiexist?.[i] || {});
         if (info[i].exists) set.add(i);
     }
@@ -849,8 +864,14 @@ export function oname_assign(obj, name, oflgs = 0) {
     if (obj.oartifact || (name && exist_artifact(obj.otyp, name)))
         return false;
     setONAME(obj, name); /* new_oname() removes the old name if one is present */
-    if (name)
+    if (name) {
         artifact_exists(obj, name, true, oflgs);
+        if (artilist[obj.oartifact]?.identified) {
+            const bknown = obj.bknown;
+            fully_identify_obj(obj);
+            obj.bknown = bknown;
+        }
+    }
     return true;
 }
 // makemon.js m_initweap() reaches oname_assign through a gstate hook (no static
@@ -1836,6 +1857,7 @@ export async function artifact_hit(magr, mdef, otmp, mdmg, dieroll) {
 // C ref: artifact.c invoke_ok() — the getobj() filter for #invoke.
 export function invoke_ok(obj) {
     if (!obj) return GETOBJ_EXCLUDE;
+    if (objects[obj.otyp]?.invokable) return GETOBJ_SUGGEST;
 
     /* artifacts and other special items */
     if (obj.oartifact || (objects[obj.otyp]?.flags & F_UNIQUE)
@@ -2197,6 +2219,11 @@ export async function arti_invoke_cost(obj) {
 // invoke_* helpers, each of which calls the real port in its own module.
 export async function arti_invoke(obj) {
     if (!obj) return ECMD_OK;                    /* C: impossible() */
+    if (objects[obj.otyp]?.mod_id && objects[obj.otyp].invokable) {
+        if (!await (await import('./extensions.js')).extensionObjectEvent(obj,'invoke'))
+            await pline('Nothing happens.');
+        return ECMD_TIME;
+    }
     const oart = get_artifact(obj);
     if (oart === NONART() || !oart.inv_prop) {
         /* a plain crystal ball goes to apply.c use_crystal_ball() */
@@ -2580,7 +2607,7 @@ function trap_at(x, y) {
     return null;
 }
 // C ref: obj.h Is_container(o) — otyp between LARGE_BOX and BAG_OF_TRICKS.
-function is_container(o) { return o.otyp >= LARGE_BOX && o.otyp <= BAG_OF_TRICKS; }
+function is_container(o) { return (o.otyp >= LARGE_BOX && o.otyp <= BAG_OF_TRICKS) || !!objects[o.otyp]?.mod_box; }
 
 // C ref: artifact.c mkot_trap_warn() — sense adjacent traps while wielding the
 // Master Key bare-handed.

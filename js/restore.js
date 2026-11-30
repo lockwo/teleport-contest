@@ -60,7 +60,10 @@ import {
 // through cycles, then fill each shell.  Value slots are primitives, {$r:id}
 // back-references, or {$m:pmidx} permonst rebindings.
 export function deserializeGameState(str) {
-    const { root, nodes } = JSON.parse(str);
+    return decodeGameState(JSON.parse(str));
+}
+
+function decodeGameState({ root, nodes, extensionModules, moduleState }) {
     const built = new Array(nodes.length);
 
     // Pass 1: allocate shells.
@@ -100,7 +103,9 @@ export function deserializeGameState(str) {
         }
     }
 
-    return resolve(root);
+    const result = resolve(root);
+    if (extensionModules !== undefined) Object.assign(result, { extensionModules, moduleState });
+    return result;
 }
 
 const TYPED_ARRAY_CTORS = {
@@ -336,10 +341,8 @@ const UNSAVED_GLOBALS = [
     '_pickup_encumbrance', '_helpless_at_timeout', '_end_turn_cb_ran',
     '_parse_cleared_topl', '_picklock_box', '_travel_unsure', '_travel_leftover',
     '_touch_blasted', '_ext_tlist', '_goto_familiar', '_dowhatdoes_once',
-    /* decl.c gs.simple_options_help: process global, starts FALSE.
-       gl.lua_ver (nhlua.c get_lua_version()): empty in a fresh process, so
-       the next #version reloads nhlib.lua and redraws its shuffle(align) */
-    '_simple_options_help', 'luaVersionCached',
+    /* decl.c gs.simple_options_help: process global, starts FALSE */
+    '_simple_options_help',
     '_search_occupation', '_engrave_occupation', '_wait_occupation',
     '_takeoff_occupation', '_eat_occupation', '_study_occupation',
     '_dig_occupation', 'occupation', 'occupation_txt', '_prayer', '_already_found_flag',
@@ -398,6 +401,44 @@ function reset_iflags_type_options(fresh) {
     }
 }
 
+// Compare against the configured files before importing any code. A save
+// records a subsequence of the installed modules, never a new source of code.
+async function loadSavedModules(records = [], state = {}) {
+    const { configureExtensions, loadExtensions } = await import('./extensions.js');
+    const { checkExtensionState } = await import('./extension-validate.js');
+    const configured = game.extensions?.choices || [];
+    const modsSetInConfig = game.extensions?.modsSetInConfig;
+    if (!Array.isArray(records) || !state || typeof state !== 'object' || Array.isArray(state))
+        throw new TypeError('Invalid saved extension records or state');
+    let pos = 0;
+    const enabled = new Set();
+    for (const rec of records) {
+        const id = rec?.id;
+        const fail = rule => { throw new TypeError(`Extension ${id}: ${rule}`); };
+        while (pos < configured.length && configured[pos].id !== id) pos++;
+        const choice = configured[pos++];
+        if (!choice) fail('not configured in saved module order');
+        const files = choice.record.files;
+        const entry = state[id];
+        if (!Object.hasOwn(state, id) || !entry || typeof entry !== 'object' || Array.isArray(entry)
+            || entry.__host_enabled !== true) fail('missing or invalid saved state');
+        if (Object.hasOwn(entry, 'schema_version') && entry.schema_version !== choice.version)
+            fail(`saved schema_version ${entry.schema_version} differs from version ${choice.version}`);
+        if (!rec.files || typeof rec.files !== 'object' || Array.isArray(rec.files)
+            || Object.keys(rec).length !== 3 || rec.entry !== choice.entry
+            || Object.keys(rec.files).length !== Object.keys(files).length
+            || Object.keys(files).some(k => !Object.hasOwn(rec.files, k) || rec.files[k] !== files[k]))
+            fail('saved module files differ from configuration');
+        for (const [key, value] of Object.entries(entry)) checkExtensionState(key, value);
+        enabled.add(id);
+    }
+    if (Object.keys(state).some(id => !enabled.has(id))) throw new TypeError('Unexpected module in saved state');
+    configureExtensions(configured.map(choice => choice.record));
+    game.extensions.modsSetInConfig = modsSetInConfig;
+    for (const choice of game.extensions.choices) choice.enabled = enabled.has(choice.id);
+    await loadExtensions();
+}
+
 // C ref: restore.c dorecover() + unixmain.c restore_saved_game(), followed by
 // allmain.c moveloop_preamble(resuming=TRUE).  Returns true when a game was
 // restored (so start() skips newgame()).
@@ -416,7 +457,13 @@ export async function dorestore() {
     else
         note_topl('Restoring save file...');
 
-    const saved = deserializeGameState(blob);
+    const graph = JSON.parse(blob);
+    // Older native saves placed these two fields in the pointer graph.
+    const legacy = graph.nodes[graph.root.$r]?.$o;
+    const meta = graph.extensionModules === undefined && (legacy?.extensionModules || legacy?.moduleState)
+        ? decodeGameState(graph) : graph;
+    await loadSavedModules(meta.extensionModules, meta.moduleState);
+    const saved = decodeGameState(graph); // canonical permonst types are installed now
 
     // Splice the restored state into the live game object, but preserve the
     // restoring segment's runtime environment (these were set up by
@@ -431,7 +478,9 @@ export async function dorestore() {
     const keepDisplay = game.nhDisplay;
     const keepHook = game._preNhgetchHook;
     const keepAnimHook = game._animationFrameHook;
+    const keepExtensions = game.extensions;
     const keepDatetime = game.datetime;
+    const keepTzOffset = game.tzOffset;
     const keepStorage = game.storage;
     const keepMock = game.mockStorage;
     const keepCoreCtx = game.coreCtx;
@@ -442,12 +491,15 @@ export async function dorestore() {
     const saved_symoverride = saved.symoverride || {}, saved_roguesymoverride = saved.roguesymoverride || {};
     const saved_customcolors = saved.flags?.customcolors;
     Object.assign(game, saved);
+    game.extensions = keepExtensions;
+    if (keepExtensions?.modules.length) (await import('./extensions.js')).restoreExtensionReflections();
     reset_unsaved_globals(fresh);
     reset_iflags_type_options(fresh);
     game.nhDisplay = keepDisplay;
     game._preNhgetchHook = keepHook;
     game._animationFrameHook = keepAnimHook;
     game.datetime = keepDatetime;
+    game.tzOffset = keepTzOffset;
     game.storage = keepStorage;
     game.mockStorage = keepMock;
     game.coreCtx = keepCoreCtx;
