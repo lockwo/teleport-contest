@@ -256,7 +256,10 @@ export function flash_obj_glyph(otmp) {
     if (!otmp) return null;
     if (Hallucination_u())
         return (otmp.otyp === STATUE_OTYP) ? halluc_statue_glyph() : random_obj_glyph();
-    return object_glyph(otmp);
+    const cell = object_glyph(otmp);
+    cell.objotyp = otmp.otyp;
+    cell.glyph = seen_obj_to_glyph(otmp);
+    return cell;
 }
 
 // C ref: display.c tmp_at(DISP_FLASH | DISP_TETHER, glyph) / tmp_at(x, y) /
@@ -268,6 +271,22 @@ export function flash_obj_glyph(otmp) {
 //   new square only when the hero can see it.  end(): restore the last cell.
 // DISP_TETHER keeps visible tether cells until end(); BACKTRACK only draws
 // and delays at visible locations, matching C's shown_on_map bookkeeping.
+async function backtrack_tether(saved, count, draw) {
+    for (let i = count - 1; i > 0; i--) {
+        const p = saved[i], prev = saved[i - 1];
+        if (p.shown) {
+            newsym(p.x, p.y);
+            p.shown = false;
+        }
+        if (cansee(prev.x, prev.y)) {
+            prev.shown = true;
+            draw(prev.x, prev.y);
+            await flush_screen(0);
+            await nh_delay_output();
+        }
+    }
+}
+
 export function tmp_at_flash(obj, tethered = false) {
     return tmp_at_flash_cell(flash_obj_glyph(obj), tethered);
 }
@@ -279,7 +298,7 @@ export function tmp_at_flash_cell(glyph, tethered = false, always = false) {
     let fx = -1, fy = -1;
     const saved = [];
     const draw = (x, y) => {
-        if (glyph) show_glyph_cell(x, y, glyph.ch, glyph.color, glyph.dec, glyph.attr | 0);
+        if (glyph) show_bg_glyph(x, y, glyph);
     };
     return {
         change(cell) { glyph = cell; },
@@ -312,19 +331,7 @@ export function tmp_at_flash_cell(glyph, tethered = false, always = false) {
         async end(backtrack = false) {
             if (tethered) {
                 if (backtrack && saved.length > 1) {
-                    for (let i = saved.length - 1; i > 0; i--) {
-                        const p = saved[i], prev = saved[i - 1];
-                        if (p.shown) {
-                            newsym(p.x, p.y);
-                            p.shown = false;
-                        }
-                        if (cansee(prev.x, prev.y)) {
-                            prev.shown = true;
-                            draw(prev.x, prev.y);
-                            await flush_screen(0);
-                            await nh_delay_output();
-                        }
-                    }
+                    await backtrack_tether(saved, saved.length, draw);
                     saved.length = 1;
                 }
                 for (const p of saved) if (p.shown) newsym(p.x, p.y);
@@ -496,19 +503,19 @@ export function bg_attr(bg) {
 // as a random MONSTER glyph (display.h statue_to_glyph), which C's glyph_at()
 // then reports as glyph_is_monster() although no monster stands there (getpos
 // 'm' jumps to it, farlook names it with rndmonnam()): disp_hstatue records it.
-function show_bg_glyph(x, y, bg) {
-    show_glyph_cell(x, y, bg.ch, bg.color, bg.dec, bg_attr(bg), false, false, !!bg.pile);
+export function show_bg_glyph(x, y, bg) {
     const loc = game.level?.at(x, y);
-    if (loc) {
-        loc.disp_hstatue = !!bg.hstatue;
-        loc.disp_trap = !!bg.trap;
-        /* the DISPLAYED glyph is an object glyph (gbuf), whether or not the
-           level keeps hero memory (Plane of Water: hero_memory off) */
-        loc.disp_objotyp = bg.objotyp || 0;
-        /* a hallucinated object is drawn with a random object glyph
-           (random_obj_to_glyph), still glyph_is_object() in gbuf: its otyp */
-        loc.disp_hallucobj = bg.hallucotyp ?? 0;
-    }
+    if (!loc) return;
+    const glyph = (bg.objotyp || bg.hallucotyp || bg.hstatue) ? bg.glyph : undefined;
+    // display.c:2072: distinct object glyphs repaint even if the cells match.
+    if (glyph !== undefined && loc.disp_objglyph !== undefined && loc.disp_objglyph !== glyph)
+        loc._gchg = true;
+    show_glyph_cell(x, y, bg.ch, bg.color, bg.dec, bg.attr ?? bg_attr(bg), false, false, !!bg.pile);
+    loc.disp_objglyph = glyph;
+    loc.disp_hstatue = !!bg.hstatue;
+    loc.disp_trap = !!bg.trap;
+    loc.disp_objotyp = bg.objotyp || 0;
+    loc.disp_hallucobj = bg.hallucotyp ?? 0;
 }
 
 // The long worm whose TAIL segment stands on (x,y), if any.  C ref: worm.c
@@ -1688,6 +1695,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_hstatue = false;
     loc.disp_trap = false;
     loc.disp_objotyp = 0;
+    loc.disp_objglyph = undefined;
     loc.disp_hallucobj = 0;
     loc.disp_region = false;
     loc.disp_glyph_color = newColor;
@@ -2634,7 +2642,7 @@ function feel_location_terrain(x, y) {
                     remember_glyph(loc, { ch: ' ', color: NO_COLOR, decgfx: false }, cmap_to_glyph(S_stone));
                 }
                 const m = loc.remembered_glyph;
-                show_glyph_cell(x, y, m.ch, m.color, m.decgfx);
+                show_glyph_cell(x, y, m.ch, m.color, m.decgfx, 0, false, !!m.darkroom);
             }
             return true;
         }
@@ -2763,7 +2771,7 @@ function display_sensed_monster(x, y, mon, see_it) {
 // queue drains before the next topline message or key read, as notice_mon's).
 const DISP_FIELDS = ['disp_ch', 'disp_color', 'disp_decgfx', 'disp_attr', 'disp_dark',
                      'disp_monster', 'disp_warning', 'disp_hstatue', 'disp_trap', 'disp_objotyp',
-                     'disp_hallucobj', 'disp_region'];
+                     'disp_hallucobj', 'disp_region', 'disp_objglyph'];
 function snapDisp(loc) {
     const s = {};
     for (const f of DISP_FIELDS) s[f] = loc[f];
@@ -3027,10 +3035,12 @@ function newsym_core(x, y) {
                 // C ref: display_monster() M_AP_FURNITURE: `levl[x][y].glyph = glyph` is a
                 // cmap glyph, so the disguise is NOT an object memory (objotyp unset):
                 // magic_map_background() overwrites it (glyph_is_cmap) with the real terrain.
-                remember_glyph(loc, { ch: mm.ch, color: mm.color, decgfx: mm.dec,
+                const glyph = mimic_glyph(mon, mg);
+                loc.remembered_glyph = { ch: mm.ch, color: mm.color, decgfx: mm.dec,
                     objotyp: M_AP_TYPE(mon) !== M_AP_OBJECT ? undefined
                         : ((mg.mem || mm.hallucotyp != null) ? 0 : (mon.mappearance | 0)),
-                    hallucotyp: mm.hallucotyp, corpsenm: mm.corpsenm }, mimic_glyph(mon, mg));
+                    hallucotyp: mm.hallucotyp, corpsenm: mm.corpsenm };
+                loc.glyph = glyph;
             }
             // Detection reveals a mimic but preserves its visible disguise in map memory.
             if (detected && see_it && M_AP_TYPE(mon) !== M_AP_NOTHING)
@@ -3154,10 +3164,7 @@ function newsym_core(x, y) {
             // Out of sight but remembered — show remembered background.  A
             // remembered pile-top keeps its MG_OBJPILE highlight (drawn via the
             // current hilite_pile setting), matching C's stored pile-top glyph.
-            show_glyph_cell(x, y, loc.remembered_glyph.ch,
-                loc.remembered_glyph.color, loc.remembered_glyph.decgfx,
-                bg_attr(loc.remembered_glyph), false, !!loc.remembered_glyph.darkroom,
-                !!loc.remembered_glyph.pile);
+            draw_remembered_cell(x, y, loc.remembered_glyph);
         } else {
             // C ref: display.c newsym show_mem — an out-of-sight cell with
             // nothing remembered shows lev->glyph, which for an unmapped square
@@ -3229,7 +3236,8 @@ export function unmap_object(x, y) {
         g = { ch: ' ', color: NO_COLOR, dec: false };
     }
     loc.invisMon = false;
-    remember_glyph(loc, { ch: g.ch, color: g.color, decgfx: g.dec, pile: false, bwEngr: !!g.bwEngr, wall: !!g.wall, bars: !!g.bars }, glyph);
+    loc.remembered_glyph = { ch: g.ch, color: g.color, decgfx: g.dec, pile: false, bwEngr: !!g.bwEngr, wall: !!g.wall, bars: !!g.bars };
+    loc.glyph = glyph;
 }
 
 // ── docrt ──
@@ -5425,13 +5433,13 @@ export function msghist() {
 // prompt or putmsghistory() places has none.
 export function remember_topl() {
     const h = msghist();
-    if (!h.locked && game._toplines) {
-        h.data[h.maxrow] = game._toplines;
-        (h.moves ??= [])[h.maxrow] = game._toplines_move ?? null;
-        game._toplines = '';
-        h.maxcol = h.maxrow = (h.maxrow + 1) % h.rows;
-    }
+    const move = game._toplines_move ?? null;
     game._toplines_move = game.moves;
+    if (h.locked || !game._toplines) return;
+    h.data[h.maxrow] = game._toplines;
+    (h.moves ??= [])[h.maxrow] = move;
+    game._toplines = '';
+    h.maxcol = h.maxrow = (h.maxrow + 1) % h.rows;
 }
 
 // C ref: topl.c:553 `static char **snapshot_mesgs` and msghistory_snapshot() —
@@ -5652,7 +5660,7 @@ async function pline_core(msg, opts, ctx) {
         game._toplinSoft = game._pending_message;
         game._yn_need_more = true;
         if (!suppressHistory) game._toplines = wrap_topl(game._pending_message).join('\n');
-        game.nhDisplay?.setCursor(...topl_cursor_after(game._pending_message));
+        set_topl_cursor(game._pending_message);
         return;
     }
     if (needsMore) await topl_more();
@@ -5676,7 +5684,7 @@ async function pline_core(msg, opts, ctx) {
     game._toplinSoft = msg;
     game._yn_need_more = true;
     // C ref: topl.c redotoplin()/addtopl() leave the tty cursor after the text.
-    game.nhDisplay?.setCursor(...topl_cursor_after(msg));
+    set_topl_cursor(msg);
     // C ref: win/tty/topl.c redotoplin():139 — a message that word-wraps onto
     // a second display row blocks on --More-- IMMEDIATELY, no second logical
     // message required (e.g. a long welcome greeting).
@@ -6224,7 +6232,7 @@ async function update_topl_core(bp, ctx) {
         // Norep dedup), which is NOT blanked when the command prompt clears the
         // displayed message line.
         game._toplines = wrap_topl(game._pending_message).join('\n');
-        game.nhDisplay?.setCursor(...topl_cursor_after(game._pending_message));
+        set_topl_cursor(game._pending_message);
         return;
     }
     // C ref: topl.c update_topl():273 — `notdied` is ASSIGNED INSIDE the append
@@ -6270,7 +6278,7 @@ async function update_topl_core(bp, ctx) {
     // is allowed to redisplay.
     game._toplinSoft = bp;
     game._yn_need_more = true;
-    game.nhDisplay?.setCursor(...topl_cursor_after(bp));
+    set_topl_cursor(bp);
     // C ref: win/tty/topl.c redotoplin():139 — `if (ttyDisplay->cury && otoplin
     // != TOPLINE_SPECIAL_PROMPT) more()`.  A message that word-wrapped onto a
     // second row blocks on --More-- IMMEDIATELY; more() then blanks rows 0..cury
@@ -6308,17 +6316,13 @@ export async function You_hear(line, transform) {
     if ((Deaf_hero() && !unaware) || game.flags?.acoustics === false) return;
     const prefix = game.u?.uinwater ? 'You barely hear '
         : unaware ? 'You dream that you hear ' : 'You hear ';
-    const message = transform ? await transform(prefix + line) : prefix + line;
-    await pline_flush();
-    await update_topl(message);
+    await transformed_topl(prefix + line, transform);
 }
 
 // C ref: pline.c:388 You_feel() — "You dream that you feel " while Unaware.
 export async function You_feel(line, transform) {
     const message = (Unaware() ? 'You dream that you feel ' : 'You feel ') + line;
-    const text = transform ? await transform(message) : message;
-    await pline_flush();
-    await update_topl(text);
+    await transformed_topl(message, transform);
 }
 
 // C ref: pline.c:455 You_see() — "You dream that you see " while Unaware,
@@ -6326,6 +6330,10 @@ export async function You_feel(line, transform) {
 export async function You_see(line, transform) {
     const message = (Unaware() ? 'You dream that you see '
         : Blind() ? 'You sense ' : 'You see ') + line;
+    await transformed_topl(message, transform);
+}
+
+async function transformed_topl(message, transform) {
     const text = transform ? await transform(message) : message;
     await pline_flush();
     await update_topl(text);
@@ -6358,6 +6366,10 @@ export async function urgent_topl(bp) {
 // physical cursor position right after printing a string that is an exact
 // multiple of the screen width.  redotoplin()/more() always reset curx/cury
 // to (0,0) before printing a fresh topline, so callers start there.
+function set_topl_cursor(text) {
+    game.nhDisplay?.setCursor(...topl_cursor_after(text));
+}
+
 function topl_cursor_after(str) {
     let curx = 0, cury = 0;
     for (let i = 0; i < str.length; i++) {
@@ -6791,9 +6803,10 @@ const GLYPH_STATUE_FEM_PILETOP_OFF = NUMMONS + GLYPH_STATUE_MALE_PILETOP_OFF;
 const GLYPH_UNEXPLORED_OFF = NUMMONS + GLYPH_STATUE_FEM_PILETOP_OFF;
 const GLYPH_NOTHING_OFF = GLYPH_UNEXPLORED_OFF + 1;
 const MAX_GLYPH = GLYPH_NOTHING_OFF + 1;
-export const GLYPH_INVISIBLE = GLYPH_INVIS_OFF;
-export const GLYPH_UNEXPLORED = GLYPH_UNEXPLORED_OFF;
-export const GLYPH_NOTHING = GLYPH_NOTHING_OFF;
+const GLYPH_INVISIBLE = GLYPH_INVIS_OFF;
+const GLYPH_UNEXPLORED = GLYPH_UNEXPLORED_OFF;
+const GLYPH_NOTHING = GLYPH_NOTHING_OFF;
+export { GLYPH_INVISIBLE, GLYPH_UNEXPLORED, GLYPH_NOTHING };
 const NO_GLYPH = MAX_GLYPH;
 // C ref: display.h:970 GLYPH_TRAP_OFF.
 const GLYPH_TRAP_OFF = GLYPH_CMAP_B_OFF + (S_arrow_trap - S_grave);
@@ -6837,13 +6850,14 @@ export function cmap_to_glyph(cmap_idx) {
 }
 // C ref: rm.h:497 trap_to_defsym(t) + display.h:632 trap_to_glyph(trap).
 function trap_to_defsym(t) { return S_arrow_trap + t - 1; }
-export function trap_to_glyph(trap) { return cmap_to_glyph(trap_to_defsym(trap.ttyp | 0)); }
+function trap_to_glyph(trap) { return cmap_to_glyph(trap_to_defsym(trap.ttyp | 0)); }
 // C ref: engrave.h:47 engraving_to_defsym(ep) + display.h:635.
 function engraving_to_defsym(ep) {
     return (game.level?.at(ep.engr_x ?? ep.x, ep.engr_y ?? ep.y)?.typ === CORR)
         ? S_engrcorr : S_engroom;
 }
-export function engraving_to_glyph(ep) { return cmap_to_glyph(engraving_to_defsym(ep)); }
+function engraving_to_glyph(ep) { return cmap_to_glyph(engraving_to_defsym(ep)); }
+export { trap_to_glyph, engraving_to_glyph };
 // C ref: display.h:640..659 objnum_to_glyph / *num_to_glyph(mnum, gnd).
 function objnum_to_glyph(onum) { return (objects[onum]?.mod_like ?? onum) + GLYPH_OBJ_OFF; }
 function monnum_to_glyph(mnum, gnd) {
@@ -6920,20 +6934,19 @@ function statue_to_glyph(obj) {
     if (Hallucination_u())
         return random_monster()
             + ((!rn2_on_display_rng(2)) ? GLYPH_MON_MALE_OFF : GLYPH_MON_FEM_OFF);
-    return (monster_by_pmidx(obj.corpsenm)?.mod_like ?? obj.corpsenm)
-        + (((obj.spe & CORPSTAT_GENDER) === CORPSTAT_FEMALE)
-           ? (obj_is_piletop(obj) ? GLYPH_STATUE_FEM_PILETOP_OFF : GLYPH_STATUE_FEM_OFF)
-           : (obj_is_piletop(obj) ? GLYPH_STATUE_MALE_PILETOP_OFF : GLYPH_STATUE_MALE_OFF));
+    const pm = monster_by_pmidx(obj.corpsenm)?.mod_like ?? obj.corpsenm;
+    return pm + statue_glyph_offset(obj);
+}
+function statue_glyph_offset(obj) {
+    const pile = obj_is_piletop(obj);
+    return (obj.spe & CORPSTAT_GENDER) === CORPSTAT_FEMALE
+        ? (pile ? GLYPH_STATUE_FEM_PILETOP_OFF : GLYPH_STATUE_FEM_OFF)
+        : (pile ? GLYPH_STATUE_MALE_PILETOP_OFF : GLYPH_STATUE_MALE_OFF);
 }
 // obj_to_glyph() for an object the hero sees as it is (no Hallucination draw).
 export function seen_obj_to_glyph(obj) {
-    return (obj.otyp === STATUE_OTYP)
-        ? obj.corpsenm + (((obj.spe & CORPSTAT_GENDER) === CORPSTAT_FEMALE)
-            ? (obj_is_piletop(obj) ? GLYPH_STATUE_FEM_PILETOP_OFF : GLYPH_STATUE_FEM_OFF)
-            : (obj_is_piletop(obj) ? GLYPH_STATUE_MALE_PILETOP_OFF : GLYPH_STATUE_MALE_OFF))
-        : (obj.otyp === CORPSE_OTYP) ? corpse_to_glyph(obj)
-          : obj_is_generic(obj) ? generic_obj_to_glyph(obj)
-            : normal_obj_to_glyph(obj);
+    return obj.otyp === STATUE_OTYP ? obj.corpsenm + statue_glyph_offset(obj)
+        : ordinary_obj_to_glyph(obj);
 }
 // C ref: display.c display_monster() — a mimic's disguise is remembered as the
 // object (map_object) or furniture (cmap) glyph it shows.
@@ -6947,33 +6960,33 @@ function mimic_glyph(mon, mg) {
 }
 export function obj_to_glyph(obj) {
     return (obj.otyp === STATUE_OTYP) ? statue_to_glyph(obj)
-        : Hallucination_u() ? random_obj_to_glyph()
-          : (obj.otyp === CORPSE_OTYP) ? corpse_to_glyph(obj)
-            : obj_is_generic(obj) ? generic_obj_to_glyph(obj)
-              : normal_obj_to_glyph(obj);
+        : Hallucination_u() ? random_obj_to_glyph() : ordinary_obj_to_glyph(obj);
 }
-// C ref: display.h glyph_is_*() / glyph_to_*() — the parts a glyph number
-// names, as js/livesnap.js saves them: each range is [first glyph, count,
-// the parts it shares, the part its offset counts].
+function ordinary_obj_to_glyph(obj) {
+    return (obj.otyp === CORPSE_OTYP) ? corpse_to_glyph(obj)
+        : obj_is_generic(obj) ? generic_obj_to_glyph(obj) : normal_obj_to_glyph(obj);
+}
+// C ref: display.h glyph_is_*() / glyph_to_*(). Each entry is
+// [first glyph, count, shared parts, property holding the offset].
+function gendered_glyph_ranges(male, kind, extra) {
+    return [male, male + NUMMONS].map((off, i) => [off, NUMMONS, { kind, female: !!i, ...extra }, 'pm']);
+}
+function pile_glyph_ranges(single, stacked, kind, count, index) {
+    return [single, stacked].map((off, i) => [off, count, { kind, pile: !!i }, index]);
+}
 const GLYPH_RANGES = [
-    [GLYPH_MON_MALE_OFF, NUMMONS, { kind: 'monster', female: false, presentation: 'normal' }, 'pm'],
-    [GLYPH_MON_FEM_OFF, NUMMONS, { kind: 'monster', female: true, presentation: 'normal' }, 'pm'],
-    [GLYPH_PET_MALE_OFF, NUMMONS, { kind: 'monster', female: false, presentation: 'pet' }, 'pm'],
-    [GLYPH_PET_FEM_OFF, NUMMONS, { kind: 'monster', female: true, presentation: 'pet' }, 'pm'],
+    ...[
+        [GLYPH_MON_MALE_OFF, 'normal'],
+        [GLYPH_PET_MALE_OFF, 'pet'],
+        [GLYPH_DETECT_MALE_OFF, 'detected'],
+        [GLYPH_RIDDEN_MALE_OFF, 'ridden'],
+    ].flatMap(([male, presentation]) => gendered_glyph_ranges(male, 'monster', { presentation })),
+    ...gendered_glyph_ranges(GLYPH_STATUE_MALE_OFF, 'statue', { pile: false }),
+    ...gendered_glyph_ranges(GLYPH_STATUE_MALE_PILETOP_OFF, 'statue', { pile: true }),
+    ...pile_glyph_ranges(GLYPH_BODY_OFF, GLYPH_BODY_PILETOP_OFF, 'corpse', NUMMONS, 'pm'),
+    ...pile_glyph_ranges(GLYPH_OBJ_OFF, GLYPH_OBJ_PILETOP_OFF, 'object', NUM_OBJECTS_D, 'otyp'),
     [GLYPH_INVISIBLE, 1, { kind: 'invisible' }],
-    [GLYPH_DETECT_MALE_OFF, NUMMONS, { kind: 'monster', female: false, presentation: 'detected' }, 'pm'],
-    [GLYPH_DETECT_FEM_OFF, NUMMONS, { kind: 'monster', female: true, presentation: 'detected' }, 'pm'],
-    [GLYPH_BODY_OFF, NUMMONS, { kind: 'corpse', pile: false }, 'pm'],
-    [GLYPH_RIDDEN_MALE_OFF, NUMMONS, { kind: 'monster', female: false, presentation: 'ridden' }, 'pm'],
-    [GLYPH_RIDDEN_FEM_OFF, NUMMONS, { kind: 'monster', female: true, presentation: 'ridden' }, 'pm'],
-    [GLYPH_OBJ_OFF, NUM_OBJECTS_D, { kind: 'object', pile: false }, 'otyp'],
     [GLYPH_WARNING_OFF, WARNCOUNT, { kind: 'warning' }, 'level'],
-    [GLYPH_STATUE_MALE_OFF, NUMMONS, { kind: 'statue', female: false, pile: false }, 'pm'],
-    [GLYPH_STATUE_FEM_OFF, NUMMONS, { kind: 'statue', female: true, pile: false }, 'pm'],
-    [GLYPH_OBJ_PILETOP_OFF, NUM_OBJECTS_D, { kind: 'object', pile: true }, 'otyp'],
-    [GLYPH_BODY_PILETOP_OFF, NUMMONS, { kind: 'corpse', pile: true }, 'pm'],
-    [GLYPH_STATUE_MALE_PILETOP_OFF, NUMMONS, { kind: 'statue', female: false, pile: true }, 'pm'],
-    [GLYPH_STATUE_FEM_PILETOP_OFF, NUMMONS, { kind: 'statue', female: true, pile: true }, 'pm'],
     [GLYPH_NOTHING, 1, { kind: 'nothing' }],
 ];
 // Wall glyphs come in one set per branch look (display.h cmap_walls_to_glyph).
@@ -6982,10 +6995,7 @@ const WALL_SETS = [GLYPH_CMAP_MAIN_OFF, GLYPH_CMAP_MINES_OFF, GLYPH_CMAP_GEH_OFF
 export function glyph_parts(glyph) {
     if (glyph == null || glyph === GLYPH_UNEXPLORED) return { kind: 'unexplored' };
     if (glyph >= GLYPH_CMAP_STONE_OFF && glyph < GLYPH_ZAP_OFF) {
-        const cmap = glyph === GLYPH_CMAP_STONE_OFF ? S_stone
-            : glyph < GLYPH_CMAP_A_OFF ? S_vwall + (glyph - GLYPH_CMAP_MAIN_OFF) % (S_trwall - S_vwall + 1)
-              : glyph < GLYPH_ALTAR_OFF ? S_ndoor + glyph - GLYPH_CMAP_A_OFF
-                : glyph < GLYPH_CMAP_B_OFF ? S_altar : S_grave + glyph - GLYPH_CMAP_B_OFF;
+        const cmap = glyph_to_cmap(glyph);
         const wallSet = is_cmap_wall(cmap) && cmap !== S_stone
             ? WALL_SETS.findLastIndex((off) => glyph >= off) : null;
         const altar = cmap === S_altar ? glyph - GLYPH_ALTAR_OFF : null;
@@ -7008,15 +7018,11 @@ export function glyph_from_parts(p) {
 
 // The cell this port remembers for a glyph at <x,y>: what the live path
 // would have stored when it mapped that glyph there (Livesnap import).
-const CMAP_TERRAIN = {
-    [S_ndoor]: { typ: DOOR, doormask: D_NODOOR }, [S_vodoor]: { typ: DOOR, doormask: D_ISOPEN },
-    [S_hodoor]: { typ: DOOR, doormask: D_ISOPEN, horizontal: true }, [S_vcdoor]: { typ: DOOR, doormask: D_CLOSED },
-    [S_hcdoor]: { typ: DOOR, doormask: D_CLOSED, horizontal: true }, [S_bars]: { typ: IRONBARS },
-    [S_tree]: { typ: TREE }, [S_room]: { typ: ROOM }, [S_darkroom]: { typ: ROOM }, [S_upstair]: { typ: STAIRS },
-    [S_dnstair]: { typ: STAIRS }, [S_upladder]: { typ: LADDER, ladder: 1 }, [S_dnladder]: { typ: LADDER, ladder: LA_DOWN },
-    [S_altar]: { typ: ALTAR }, [S_grave]: { typ: GRAVE }, [S_throne]: { typ: THRONE }, [S_sink]: { typ: SINK },
-    [S_fountain]: { typ: FOUNTAIN }, [S_pool]: { typ: POOL }, [S_ice]: { typ: ICE }, [S_lava]: { typ: LAVAPOOL },
-    [S_lavawall]: { typ: LAVAWALL }, [S_air]: { typ: AIR }, [S_cloud]: { typ: CLOUD }, [S_water]: { typ: WATER },
+const CMAP_TERRAIN_FLAGS = {
+    [S_ndoor]: { doormask: D_NODOOR }, [S_vodoor]: { doormask: D_ISOPEN },
+    [S_hodoor]: { doormask: D_ISOPEN, horizontal: true },
+    [S_vcdoor]: { doormask: D_CLOSED }, [S_hcdoor]: { doormask: D_CLOSED, horizontal: true },
+    [S_upladder]: { ladder: 1 }, [S_dnladder]: { ladder: LA_DOWN },
 };
 export function remembered_cell(glyph, x, y) {
     const p = glyph_parts(glyph);
@@ -7049,7 +7055,10 @@ export function remembered_cell(glyph, x, y) {
         return game.flags?.dark_room && game.iflags?.use_color
             ? cell(terrain_glyph({ typ: ROOM }, x, y), { color: CLR_BLACK, darkroom: true })
             : { ch: ' ', color: NO_COLOR, decgfx: false, darkroom: true };
-    return cell(terrain_glyph({ ...CMAP_TERRAIN[idx], seenv: 0xff }, x, y));
+    const typ = _CMAP_TO_TYPE[idx];
+    // The fallback has no drawbridge topology to reconstruct from memory.
+    const terrain = typ === DRAWBRIDGE_DOWN || typ === DBWALL ? {} : { typ, ...CMAP_TERRAIN_FLAGS[idx] };
+    return cell(terrain_glyph({ ...terrain, seenv: 0xff }, x, y));
 }
 
 // C ref: you.h:555 Ugender — the poly'd form's gender while Upolyd.
@@ -7578,20 +7587,8 @@ export async function tmp_at(x, y) {
                     newsym(_tglyph.saved[i].x, _tglyph.saved[i].y);
             } else if (_tglyph.style === DISP_TETHER) {
                 if (y === BACKTRACK && _tglyph.sidx > 1) {
-                    /* backtrack */
-                    for (let i = _tglyph.sidx - 1; i > 0; i--) {
-                        const p = _tglyph.saved[i], prev = _tglyph.saved[i - 1];
-                        if (p.shown) {
-                            newsym(p.x, p.y);
-                            p.shown = false;
-                        }
-                        if (cansee(prev.x, prev.y)) {
-                            prev.shown = true;
-                            show_glyph(prev.x, prev.y, _tglyph.glyph);
-                            await flush_screen(0); /* make sure it shows up */
-                            await nh_delay_output();
-                        }
-                    }
+                    await backtrack_tether(_tglyph.saved, _tglyph.sidx,
+                        (px, py) => show_glyph(px, py, _tglyph.glyph));
                     _tglyph.sidx = 1;
                 }
                 for (let i = 0; i < _tglyph.sidx; i++) {
@@ -7674,12 +7671,16 @@ export async function flash_glyph_at(x, y, tg, rpt) {
 // port paints the live cell buffer directly; the frames in between are
 // display-only.  Used by flash_mon(), where the remembered glyph overwrites
 // whatever sat on the cell (e.g. a swallow-boundary glyph while engulfed).
+function draw_remembered_cell(x, y, rg) {
+    show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg), false, !!rg.darkroom, !!rg.pile);
+}
+
 export function show_remembered_glyph_at(x, y) {
     const loc = game.level?.at(x, y);
     if (!loc) return;
     const rg = loc.remembered_glyph;
     if (game.level?.flags?.hero_memory && rg) {
-        show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg), false, !!rg.darkroom, !!rg.pile);
+        draw_remembered_cell(x, y, rg);
     } else if (game.level?.flags?.hero_memory) {
         show_glyph_cell(x, y, unexplored_ch(), NO_COLOR, false);
     } else {
@@ -7999,8 +8000,8 @@ export function reglyph_remembered_darkroom() {
                 if (rg && rg.nothing && rg.ch === ' ' && rg.objotyp == null && !rg.pile && !rg.bwEngr
                     && rg.hallucotyp == null && loc.typ === ROOM && loc.seenv && !cansee(x, y)) {
                     const f = terrain_glyph(loc, x, y);
-                    remember_glyph(loc, { ch: f.ch, color: f.color, decgfx: f.dec, wall: false, bars: false, darkroom: true },
-                        cmap_to_glyph(S_darkroom));
+                    loc.remembered_glyph = { ch: f.ch, color: f.color, decgfx: f.dec, wall: false, bars: false, darkroom: true };
+                    loc.glyph = cmap_to_glyph(S_darkroom);
                     continue;
                 }
                 if (!rg || rg.darkroom || rg.objotyp != null || rg.pile || rg.bwEngr
@@ -8021,7 +8022,8 @@ export function reglyph_remembered_darkroom() {
             if (!loc?.remembered_glyph?.darkroom) continue;
             if (loc.waslit) {
                 const floor = terrain_glyph({ typ: ROOM }, x, y);
-                remember_glyph(loc, { ch: floor.ch, color: floor.color, decgfx: floor.dec }, cmap_to_glyph(S_room));
+                loc.remembered_glyph = { ch: floor.ch, color: floor.color, decgfx: floor.dec };
+                loc.glyph = cmap_to_glyph(S_room);
             }
             else remember_glyph(loc, { ch: ' ', color: NO_COLOR, decgfx: false, nothing: true }, GLYPH_NOTHING);
         }

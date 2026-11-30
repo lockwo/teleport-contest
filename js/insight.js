@@ -3760,7 +3760,7 @@ export async function doborn() {
     const fmt = (died, born, ch, name) =>
         `${String(died).padStart(4)} ${String(born).padStart(4)} ${ch} ${
             String(name).padEnd(30)}`;
-    let i;
+    let i, nborn = 0, ndied = 0;
     const datawin = [];
     let buf;
 
@@ -3775,10 +3775,13 @@ export async function doborn() {
                           : ' ',
                       monster_by_pmidx(i)?.name || '');
             putstr(datawin, 0, buf);
+            nborn += mv.born | 0;
+            ndied += mv.died | 0;
         }
     }
 
     putstr(datawin, 0, '');
+    putstr(datawin, 0, fmt(ndied, nborn, ' ', ''));
     const { display_text_window } = await import('./pager.js');
     await display_text_window(datawin);
 

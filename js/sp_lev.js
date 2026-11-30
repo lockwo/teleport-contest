@@ -775,16 +775,7 @@ function create_light_source(croom) {
 //   if (nh.level_difficulty() > 8 and percent(75)) then
 //      des.monster({ id = "flesh golem", waiting = true });
 //   end
-const THEMEROOM_MEATS = [MEATBALL, MEATBALL, MEAT_RING, MEAT_STICK, ENORMOUS_MEATBALL];
-function create_meat(croom) {
-    for (let i = lua_d(5, 5); i > 0; ) {
-        const meatidx = 1 + rn2(THEMEROOM_MEATS.length); /* math.random(#meats) */
-        splev_create_object_id(THEMEROOM_MEATS[meatidx - 1], croom);
-        i -= meatidx;
-    }
-    if (level_difficulty() > 8 && percent(75))
-        splev_create_monster({ name: 'flesh golem', croom, waiting: true });
-}
+const MEATS = [MEATBALL, MEATBALL, MEAT_RING, MEAT_STICK, ENORMOUS_MEATBALL];
 
 export function themeroom_fill(croom) {
     const fills = [
@@ -864,7 +855,13 @@ export function themeroom_fill(croom) {
     } else if (pick?.name === 'Garden') {
         create_garden(croom);
     } else if (pick?.name === 'Meat') {
-        create_meat(croom);
+        for (let budget = lua_d(5, 5); budget > 0; ) {
+            const index = rn2(MEATS.length);
+            splev_create_object_id(MEATS[index], croom);
+            budget -= index + 1;
+        }
+        if (level_difficulty() > 8 && percent(75))
+            splev_create_monster({ name: 'flesh golem', croom, waiting: true });
     }
 }
 
@@ -3406,6 +3403,18 @@ export function flip_level(flp, extras = false) {
     // timed effects — C ref: sp_lev.c:862-874, MELT_ICE_AWAY timers flip with
     // the map (arg is the packed (x << 16 | y) location).
     hooks.flip_melt_ice_timers?.(flp, FlipX, FlipY);
+
+    // sp_lev.c:893: mirror the exclusion rectangles with the terrain.
+    for (const ez of g.exclusion_zones || []) {
+        if (flp & 1) {
+            const a = FlipY(ez.ly), b = FlipY(ez.hy);
+            [ez.ly, ez.hy] = [Math.min(a, b), Math.max(a, b)];
+        }
+        if (flp & 2) {
+            const a = FlipX(ez.lx), b = FlipX(ez.hx);
+            [ez.lx, ez.hx] = [Math.min(a, b), Math.max(a, b)];
+        }
+    }
 
     // C ref: sp_lev.c:898-912, active-level flips move the hero too.
     if (extras) {
@@ -6255,19 +6264,12 @@ export async function lspo_object(...args) {
                        -- see [[mons-table-missing-mail-daemon]]). */
                     const p = monster_by_pmidx(i);
                     if (!p) break;
-                    if (p.name?.toLowerCase() === ml) {
-                        pm = p;
-                        tmpobj.spe = 0;
-                        break;
-                    } else if (p.mname_male?.toLowerCase() === ml) {
-                        lflags |= CORPSTAT_MALE;
-                        pm = p;
-                        break;
-                    } else if (p.mname_female?.toLowerCase() === ml) {
-                        lflags |= CORPSTAT_FEMALE;
-                        pm = p;
-                        break;
-                    }
+                    if (p.name?.toLowerCase() === ml) tmpobj.spe = 0;
+                    else if (p.mname_male?.toLowerCase() === ml) lflags |= CORPSTAT_MALE;
+                    else if (p.mname_female?.toLowerCase() === ml) lflags |= CORPSTAT_FEMALE;
+                    else continue;
+                    pm = p;
+                    break;
                 }
             }
             if (pm) tmpobj.corpsenm = pm.pmidx;
@@ -7951,19 +7953,15 @@ export async function load_special(name) {
 
     sp_level_coder_init();
     const extension = game.extensions?.builders.get(name.replace(/\.lua$/, ''));
-    let loaded;
     if (extension) {
         shuffle(['law', 'neutral', 'chaos']);
         game.extensions.building = true;
         try { await extension.build(extension.module.api); }
         finally { game.extensions.building = false; }
-        loaded = true;
-    } else {
-        loaded = EXT.load_lua(name, { mode: 0, memlimit: 1024 * 1024, steps: 0,
-            stackdepth: 1024 * 1024 });
     }
 
-    if (loaded) {
+    if (extension || EXT.load_lua(name, { mode: 0, memlimit: 1024 * 1024, steps: 0,
+                             stackdepth: 1024 * 1024 })) {
         link_doors_rooms();
         remove_boundary_syms();
 

@@ -37,7 +37,9 @@ import * as OPTS from './options.js';
 import { OPT_MENU_DRIVER, handler_number_pad,
          handler_autounlock, autounlock_val, handler_autopickup_exception,
          handler_menu_colors, handler_statuslines, paranoid_confirmation_val, scores_val } from './options.js';
-import { count_status_hilites, count_cond, status_version_str } from './botl.js';
+import { count_status_hilites, count_cond } from './botl.js';
+import { status_version_str } from './botl.js';
+import { PERMINV_MODE_DESCR } from './options.js';
 import { mungspaces } from './hacklib.js';
 import { get_sortdisco } from './o_init.js';
 
@@ -579,9 +581,7 @@ const OPT_VALUE = {
     fruit: () => fruitStr(),
     perminv_mode: () => {
         const mode = game.iflags?.perminv_mode ?? 0;
-        let text = ['no permanent inventory window', 'all inventory except for gold',
-                    'full inventory including gold', null, null, null, null, null,
-                    'subset: items currently in use'][mode] || 'no permanent inventory window';
+        let text = PERMINV_MODE_DESCR[mode] || PERMINV_MODE_DESCR[0];
         if (mode && !game.iflags?.perm_invent)
             text = mode === 8 ? text.replace(' currently', '') + ' (Off)'
                               : text.replace(' inventory', ' invent') + " ('perm_invent' is Off)";

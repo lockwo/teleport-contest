@@ -283,6 +283,7 @@ export async function getbones() {
             const was_mklev = game.in_mklev;
             game.in_mklev = true;
             for (const m of [...(game.level.monsters || [])].reverse()) {
+                m.movement = 0; // restore.c getlev() ghostly
                 const ptr = m.data || monster_by_pmidx(m.mnum);
                 if (!ptr) continue;
                 if (!m.isshk) {

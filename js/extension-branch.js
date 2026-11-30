@@ -1,8 +1,17 @@
+// Sokoban branch projections (phase2/extensions/API.md §2 "definition").
+// extensionLevel resolves a native Sokoban level to its registered builder
+// declaration. branchState reads game.moduleState for completion and other
+// level-keyed rules. Display names leave the native dungeon identity intact.
+// Stash helpers resolve saved object IDs even on parked levels and keep stashes
+// reachable when the endgame discards those levels.
+
 import { game } from './gstate.js';
 import { Is_container } from './mkobj.js';
 
 // These queries only read the installed declaration and saved module state.
 // Rendering a saved floor's overview must never enter a builder or callback.
+// API.md "Replacing Sokoban during dungeon setup": entry first, dlevel N;
+// last declaration is the top floor at dlevel 1.
 export function extensionLevel(lev = game.u?.uz) {
     const branch = game.extensions?.branch;
     return branch && lev?.dnum === game.sokoban_dnum
@@ -19,14 +28,14 @@ export function levelSolved(lev, native) {
 }
 
 export function dungeon_display_name(dungeon) {
-    return dungeon?.dname === 'Sokoban' && game.extensions?.branch
-        ? game.extensions.branch.definition.displayName : dungeon?.dname;
+    return dungeon?.dname === 'Sokoban' ? sokoName() : dungeon?.dname;
 }
 
 export function sokoName() {
     return game.extensions?.branch?.definition.displayName ?? 'Sokoban';
 }
 
+// API.md §2 "definition": stashState names the state key holding a box's oid.
 // A stash belongs to its declared floor, even while that floor is inactive.
 // After entering the endgame only its migrating object remains.
 function* stashRecords() {
@@ -57,6 +66,8 @@ export function* contentsTree(items) {
     }
 }
 
+// Preserve the container and contents on the migration chain at endgame entry.
+// Stop their timers before removing the box from its level chain.
 export async function retainStashes() {
     const { add_to_migration } = await import('./mkobj.js');
     const { obj_stop_timers } = await import('./timeout.js');

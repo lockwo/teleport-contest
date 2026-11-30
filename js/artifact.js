@@ -21,6 +21,7 @@ import { Hallucination_u } from './display.js';
 import { hcolor } from './do_name.js';
 import { rn2, rnd, d, rnz } from './rng.js';
 import { objects, mksobj, weight, base_oc_cost, stamp_fobj, uncurse } from './mkobj.js';
+import { Is_container as is_container_otyp } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { obj_shuffle_range } from './o_init.js';
 import { fuzzymatch, simple_typename, cxname, The, the } from './objnam.js';
@@ -2607,7 +2608,7 @@ function trap_at(x, y) {
     return null;
 }
 // C ref: obj.h Is_container(o) — otyp between LARGE_BOX and BAG_OF_TRICKS.
-function is_container(o) { return (o.otyp >= LARGE_BOX && o.otyp <= BAG_OF_TRICKS) || !!objects[o.otyp]?.mod_box; }
+function is_container(o) { return is_container_otyp(o.otyp); }
 
 // C ref: artifact.c mkot_trap_warn() — sense adjacent traps while wielding the
 // Master Key bare-handed.

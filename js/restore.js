@@ -21,6 +21,8 @@
 
 import { ledger_no } from './dungeon.js';
 import { game } from './gstate.js';
+import { configureExtensions, loadExtensions, restoreExtensionReflections } from './extensions.js';
+import { checkExtensionState, isRecord, extensionError } from './extension-validate.js';
 import { GameMap } from './game.js';
 import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
@@ -404,27 +406,25 @@ function reset_iflags_type_options(fresh) {
 // Compare against the configured files before importing any code. A save
 // records a subsequence of the installed modules, never a new source of code.
 async function loadSavedModules(records = [], state = {}) {
-    const { configureExtensions, loadExtensions } = await import('./extensions.js');
-    const { checkExtensionState } = await import('./extension-validate.js');
     const configured = game.extensions?.choices || [];
     const modsSetInConfig = game.extensions?.modsSetInConfig;
-    if (!Array.isArray(records) || !state || typeof state !== 'object' || Array.isArray(state))
+    if (!Array.isArray(records) || !isRecord(state))
         throw new TypeError('Invalid saved extension records or state');
     let pos = 0;
     const enabled = new Set();
     for (const rec of records) {
         const id = rec?.id;
-        const fail = rule => { throw new TypeError(`Extension ${id}: ${rule}`); };
+        const fail = extensionError(id);
         while (pos < configured.length && configured[pos].id !== id) pos++;
         const choice = configured[pos++];
         if (!choice) fail('not configured in saved module order');
         const files = choice.record.files;
         const entry = state[id];
-        if (!Object.hasOwn(state, id) || !entry || typeof entry !== 'object' || Array.isArray(entry)
-            || entry.__host_enabled !== true) fail('missing or invalid saved state');
+        if (!Object.hasOwn(state, id) || !isRecord(entry) || entry.__host_enabled !== true)
+            fail('missing or invalid saved state');
         if (Object.hasOwn(entry, 'schema_version') && entry.schema_version !== choice.version)
             fail(`saved schema_version ${entry.schema_version} differs from version ${choice.version}`);
-        if (!rec.files || typeof rec.files !== 'object' || Array.isArray(rec.files)
+        if (!isRecord(rec.files)
             || Object.keys(rec).length !== 3 || rec.entry !== choice.entry
             || Object.keys(rec.files).length !== Object.keys(files).length
             || Object.keys(files).some(k => !Object.hasOwn(rec.files, k) || rec.files[k] !== files[k]))
@@ -492,7 +492,7 @@ export async function dorestore() {
     const saved_customcolors = saved.flags?.customcolors;
     Object.assign(game, saved);
     game.extensions = keepExtensions;
-    if (keepExtensions?.modules.length) (await import('./extensions.js')).restoreExtensionReflections();
+    if (keepExtensions?.modules.length) restoreExtensionReflections();
     reset_unsaved_globals(fresh);
     reset_iflags_type_options(fresh);
     game.nhDisplay = keepDisplay;

@@ -30,7 +30,10 @@ import { A_STR, Unaware, COST_DEGRD, is_pool, is_lava, is_pool_or_lava } from '.
 import { rn2, rn1, rnd, rnl, d, rnz } from './rng.js';
 import { print_dungeon, builds_up, In_hell, Is_valley, surface,
          find_hell, dunlevs_in_dungeon, single_level_branch, level_difficulty,
-         at_dgn_entrance, Is_bigroom, lev_by_name, find_level_substr, earth_sense, u_on_newpos, ledger_no, is_exclusion_zone } from './dungeon.js';
+         at_dgn_entrance, Is_bigroom, lev_by_name, earth_sense, u_on_newpos, ledger_no, is_exclusion_zone } from './dungeon.js';
+import { find_level_substr } from './dungeon.js';
+import { extensionEvent, extensionLevel, extensionTransferLanding, restoreExtensionReflections } from './extensions.js';
+import { retainStashes } from './extension-branch.js';
 
 // insight.c record_achievement(), reached lazily: insight.js -> u_init.js ->
 // mkobj.js is a static cycle this file must not join.
@@ -79,6 +82,7 @@ import { BOULDER, run_object_timers, requeue_level_timers, mksobj, AMULET_OF_YEN
 import { vision_reset, vision_recalc, Blind, cansee,
          recalc_block_point } from './vision.js';
 import { hide_monst, DEADMONSTER, ceiling_hider, wake_nearto } from './mon.js';
+import { maybe_set_terrain_effects } from './mon.js';
 import { mflags2_of, M2_STALK, is_swimmer_flag, throws_rocks_flag,
          is_flyer_flag, mflags1_of, mflags3_of, M1_WALLWALK, M2_UNDEAD,
          M3_DISPLACES, humanoid, msound_of } from './monflags_data.js';
@@ -570,7 +574,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         return; // on_level(newlevel, &u.uz): nothing to do
     const extensionFrom = { ...u.uz };
     if (g.extensions?.modules.length) {
-        await (await import('./extensions.js')).extensionEvent('level_leave');
+        await extensionEvent('level_leave');
         g.extensions.reflections = {};
     }
 
@@ -797,7 +801,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     }
     if (cant_go_back) await (await import('./dog.js')).discard_migrations();
     if (cant_go_back && !leaving_tutorial && g.extensions?.branch)
-        await (await import('./extension-branch.js')).retainStashes();
+        await retainStashes();
     clear_regions();
     g.billobjs = []; // savelev(FREEING), not part of the destination level
     // C ref: save_track() release_data() -> initrack().  Clear the live ring so
@@ -1109,7 +1113,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // before its messages, but monster announcements wait until after them.
     const { notice_mon_off, notice_mon_on, notice_all_mons } = await import('./hack.js');
     notice_mon_off();
-    if (g.extensions?.modules.length) (await import('./extensions.js')).restoreExtensionReflections();
+    if (g.extensions?.modules.length) restoreExtensionReflections();
     await docrt();
     await flush_screen(-1);
 
@@ -1332,7 +1336,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         await pickup_after_move(u.ux, u.uy);
     }
     if (!g.program_state?.gameover && g.extensions?.modules.length)
-        await (await import('./extensions.js')).extensionEvent('level_travel', {
+        await extensionEvent('level_travel', {
             from:extensionFrom, to:{...u.uz,x:u.ux,y:u.uy}, new_level:firstVisit,
         });
 }
@@ -1560,7 +1564,6 @@ export async function doup() {
 
     // C ref: do.c doup — must be standing on an up staircase.
     if (!stway || !stway.up) {
-        const { extensionEvent, extensionLevel } = await import('./extensions.js');
         if (await extensionEvent('hero_climb', {at:{x:u.ux,y:u.uy}, level:extensionLevel()?.id ?? null}) === false) return 1;
         await pline("You can't go up here.");
         return 0; // ECMD_OK
@@ -3400,7 +3403,7 @@ export async function deferred_goto() {
                          !!(typmask & UTOTYPE_FALLING),
                          !!(typmask & UTOTYPE_PORTAL));
         if (game.context.extensionTransfer)
-            await (await import('./extensions.js')).extensionTransferLanding();
+            await extensionTransferLanding();
         if (typmask & UTOTYPE_RMPORTAL) { /* remove portal */
             const t = t_at(u.ux, u.uy);
             if (t) {
@@ -3491,6 +3494,7 @@ export async function revive_corpse(corpse) {
                     await pline(`${upstart(the_obj(cname))} disappears${effect}!`);
                 }
             }
+            maybe_set_terrain_effects(mtmp);
             break;
 
         case OBJ_MINVENT: /* probably a nymph's */

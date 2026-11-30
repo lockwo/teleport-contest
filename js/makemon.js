@@ -3204,6 +3204,7 @@ export function newcham(mtmp, mdat) {
         // armor exists yet).  Runtime callers go through the async newcham()
         // below, which runs mon.js mon_break_armor() and mselftouch().
         mhim(mtmp); mhis(mtmp);
+        hooks.maybe_set_terrain_effects?.(mtmp);
         // C ref: mon.c:5489 newcham() -> check_gear_next_turn(mtmp): the new
         // form re-assesses its gear (m_dowear) on its next move.
         mtmp.misc_worn_check = (mtmp.misc_worn_check | 0) | I_SPECIAL;
@@ -3362,11 +3363,13 @@ export async function newcham_wizard_aware(mtmp, mdat, ncflags = NO_NC_FLAGS) {
         const polyspot = (ncflags & NC_VIA_WAND_OR_SPELL) !== 0;
         const { possibly_unwield } = await import('./weapon.js');
         await possibly_unwield(mtmp, polyspot);
-        const { mon_break_armor, check_gear_next_turn } = await import('./mon.js');
+        const { mon_break_armor, check_gear_next_turn, maybe_set_terrain_effects } = await import('./mon.js');
         await mon_break_armor(mtmp, (ncflags & NC_VIA_WAND_OR_SPELL) !== 0);
         if (!((mtmp.misc_worn_check | 0) & W_ARMG_MK))
             await (await import('./trap.js')).mselftouch(
                 mtmp, 'No longer petrify-resistant, ', !game.context?.mon_moving);
+        if (mtmp.mhp <= 0) return 1;
+        maybe_set_terrain_effects(mtmp);
         check_gear_next_turn(mtmp);
         // C ref: mon.c:5495-5517 — former giants can't keep carrying boulders.
         if ((mtmp.minvent || []).length && !throws_rocks_flag(mdat)) {

@@ -25,7 +25,7 @@ import { objects } from './mkobj.js';
 import { name_to_mon } from './polyself.js';
 // pline()/impossible() for the same section: C's interactive option handlers
 // report through them.  display.js is likewise already evaluated (pickup.js).
-import { pline, impossible } from './display.js';
+import { pline, impossible, flush_screen } from './display.js';
 import { makeplural } from './plural.js';
 // fruitadd()'s 127-fruit overflow fallback is `return rnd(127)`.
 import { rnd } from './rng.js';
@@ -69,12 +69,12 @@ const OPT_BOOL = [
     'idlecheckpoint', 'ignintr', 'implicit_uncursed', 'legacy', 'lit_corridor',
     'lootabc', 'mail', 'mention_decor', 'mention_map', 'mention_walls',
     'menu_overlay', 'menucolors', 'mon_movement', 'news', 'nudist', 'null',
-    'pauper', 'pickup_stolen', 'pickup_thrown', 'price_quotes', 'pushweapon',
+    'pauper', 'perm_invent', 'pickup_stolen', 'pickup_thrown', 'price_quotes', 'pushweapon',
     'query_menu', 'quick_farsight', 'reroll', 'rest_on_space', 'safe_pet',
     'safe_wait', 'selectsaved', 'showdamage', 'showexp', 'showrace', 'showvers',
     'silent', 'sortpack', 'sounds', 'sparkle', 'spot_monsters', 'standout',
     'status_updates', 'terrainstatus', 'time', 'tips', 'tombstone', 'toptenwin',
-    'travel', 'tutorial', 'use_darkgray', 'use_inverse', 'use_truecolor',
+    'travel', 'tutorial', 'undo', 'use_darkgray', 'use_inverse', 'use_truecolor',
     'verbose', 'voices', 'weaponstatus', 'whatis_menu', 'whatis_moveskip',
 ];
 
@@ -147,6 +147,7 @@ const OPT_COMPOUND = [
     ['objects', 'list of symbols to use for objects'],
     ['packorder', 'the inventory order of the items in your pack'],
     ['paranoid_confirmation', 'extra prompting in certain situations'],
+    ['perminv_mode', 'what to show in persistent inventory window'],
     ['petattr', 'attributes for highlighting pets'],
     ['pettype', 'your preferred initial pet type'],
     ['pickup_burden', 'maximum burden picked up before prompt'],
@@ -4401,7 +4402,7 @@ export function utf8_byte_string(s) {
     return out;
 }
 
-export async function parseNethackrc(rc) {
+export async function parseNethackrc(rc, reread = false) {
     ({ conditions, condition_aliases } = await import('./botl.js'));
     const result = {
         name: '', role: -1, race: -1, gender: -1, align: -1,
@@ -4479,7 +4480,9 @@ export async function parseNethackrc(rc) {
             }
             continue;
         }
-        parse_config_line(buf, result);
+        // cfgfiles.c:2062 disregards all statements on the deferred pass.
+        // CHOOSE and section headers above belong to the file parser itself.
+        if (!reread) parse_config_line(buf, result);
         if (symfile_read) {
             symfile_read = false;
             st.section_chosen = st.section_current = null;
@@ -4494,6 +4497,7 @@ export async function parseNethackrc(rc) {
     result.name = u_name;
     if (raw_stream.length) result.config_error_raw = raw_stream;
     raw_stream = null;
+    if (reread) return result;
     // C ref: options.c gp.plinemsg_types / gm.menu_colorings / gr.rfilter are
     // GLOBALS that parseoptions() fills in as the file is read, and the topline
     // writer, the menu renderer and js/role.js read them from there rather than
@@ -4508,6 +4512,14 @@ export async function parseNethackrc(rc) {
     if (Object.keys(result.conds).length) game.conds = result.conds;
     if (result.rfilter) game.rfilter = result.rfilter;
     return result;
+}
+
+export async function rcfile_mention_decor(rc) {
+    const { config_error_raw } = await parseNethackrc(rc, true);
+    for (const text of config_error_raw || []) {
+        if (typeof text === 'string') await pline(text);
+        else await flush_screen(0);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -5106,7 +5118,7 @@ const SORTLTYPE = ['none', 'loot', 'full'];
 // C ref: options.c perminv_modes[][2] (the third column; PERMINV_MODES above
 // carries the name and its alias).  Entries 5/6 are TTY_PERM_INVENT-only and
 // so are NULL in this build.
-const PERMINV_MODE_DESCR = [
+export const PERMINV_MODE_DESCR = [
     'no permanent inventory window', 'all inventory except for gold',
     'full inventory including gold', null, null, null, null, null,
     'subset: items currently in use',

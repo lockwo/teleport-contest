@@ -974,8 +974,10 @@ export async function polymon(mntmp) {
     }
 
     u.mtimedone = rn1(500, 500);
+    const old_light = emits_light(u.data);
     u.umonnum = mntmp;
     set_uasmon(true);
+    uasmon_light(old_light);
 
     const newMaxStr = uasmon_maxStr();
     if (strongmonst_flag(mdatNew)) {
@@ -1360,6 +1362,7 @@ async function polyman(fmt, arg) {
     const was_blind = Blind();
     const had_see_invis = See_invisible_hero();
     const sticking = sticks(u.data) && !!u.ustuck && !u.uswallow;
+    const old_light = emits_light(u.data);
     if (u.Upolyd) {
         u.acurr = { a: (u.macurr.a || []).slice() };
         u.amax = { a: (u.mamax.a || []).slice() };
@@ -1369,6 +1372,7 @@ async function polyman(fmt, arg) {
         update_rank();
     }
     set_uasmon();
+    uasmon_light(old_light);
 
     u.mh = u.mhmax = 0;
     u.mtimedone = 0;
@@ -1493,9 +1497,10 @@ function def_char_to_monclass(ch) {
 }
 
 // Native name and polymorph loops exclude extension species.
-import { NUMMONS } from './disprng.js';
+import { NUMMONS as NATIVE_MONSTER_COUNT } from './disprng.js';
 const LOW_PM_IDX = 0, NON_PM = -1;
 let _SPECIAL_PM = -1;
+function NUMMONS() { return NATIVE_MONSTER_COUNT; }
 function SPECIAL_PM() {
     if (_SPECIAL_PM < 0) _SPECIAL_PM = name_to_pmidx('long worm tail');
     return _SPECIAL_PM;
@@ -1505,7 +1510,7 @@ function SPECIAL_PM() {
 // occurrence rather than by name_to_pmidx()'s first-hit answer.
 function nth_pmidx_by_name(name, nth) {
     let seen = 0;
-    for (let i = 0; i < NUMMONS; i++)
+    for (let i = 0; i < NUMMONS(); i++)
         if (monster_by_pmidx(i)?.name === name && seen++ === nth) return i;
     return NON_PM;
 }
@@ -1556,7 +1561,7 @@ let _PMNAME_ROWS = null;
 function pmnameRows() {
     if (_PMNAME_ROWS) return _PMNAME_ROWS;
     const rows = [];
-    for (let i = 0; i < NUMMONS; i++) {
+    for (let i = 0; i < NUMMONS(); i++) {
         const mdat = monster_by_pmidx(i);
         if (!mdat) continue;
         // C ref: mondata.c name_to_monplus() `if (!mons[i].pmnames[mgend]) continue;`
@@ -1770,7 +1775,7 @@ function your_race_pm(mdat) {
     const mask = RACE_SELFMASK[game.urace?.adj] || 0;
     return !!mdat && (mflags2_of(mdat) & mask) !== 0;
 }
-function ismnum(x) { return Number.isInteger(x) && x >= LOW_PM_IDX && x < NUMMONS; }
+function ismnum(x) { return Number.isInteger(x) && x >= LOW_PM_IDX && x < NUMMONS(); }
 // C ref: objnam.c:1121 the_unique_pm() — pname monsters, the high cleric and the
 // long worm tail are not "the"-prefixed; the Wizard of Yendor always is.
 function the_unique_pm(mdat) {
@@ -1810,7 +1815,6 @@ export async function rehumanize() {
         }
     }
 
-    if (emits_light(u.data)) del_light_source(LS_MONSTER, HERO);
     await polyman('You return to %s form!', game.urace?.adj || 'human');
 
     if ((u.uhp | 0) < 1) {
@@ -1901,8 +1905,8 @@ export async function you_unwere(purify) {
     }
 }
 
-// C ref: polyself.c:729-741, the `made_change:` label every arm converges on.
-async function polyself_made_change(old_light) {
+// C ref: polyself.c:215. Install the form's light before armor and weapon changes.
+function uasmon_light(old_light) {
     const u = game.u;
     let new_light = emits_light(u.data);
     if (old_light !== new_light) {
@@ -1984,8 +1988,6 @@ export async function polyself(psflags) {
             return;
         }
     }
-    const old_light = emits_light(u.data);
-
     if (formrevert) {
         mntmp = ismnum(u.mcham) ? u.mcham : NON_PM;
         monsterpoly = true;
@@ -1994,7 +1996,7 @@ export async function polyself(psflags) {
     if (forcecontrol && low_control && (draconian || monsterpoly || isvamp || iswere))
         forcecontrol = false;
     if (monsterpoly && isvamp)
-        return await poly_vampyr(mntmp, controllable_poly, old_light);
+        return await poly_vampyr(mntmp, controllable_poly);
 
     if (controllable_poly || forcecontrol) {
         tryct = 5;
@@ -2055,7 +2057,7 @@ export async function polyself(psflags) {
                 } else if (iswere && (were_beastie(mntmp) === u.ulycn
                                       || mntmp === counter_were(u.ulycn)
                                       || (u.Upolyd && mntmp === PM_HUMAN))) {
-                    return await poly_shift_were(mntmp, old_light);
+                    return await poly_shift_were(mntmp);
                 } else if (!polyok_flag(mdat)
                            && !(mntmp === PM_HUMAN
                                 || (your_race_pm(mdat) && !((mdat.geno | 0) & G_UNIQ_F))
@@ -2081,17 +2083,17 @@ export async function polyself(psflags) {
         if (!tryct) await pline("That's enough tries!");
         /* allow skin merging, even when polymorph is controlled */
         if (draconian && (tryct <= 0 || mntmp === armor_to_dragon(game.uarm.otyp)))
-            return await poly_merge_dragon(old_light);
+            return await poly_merge_dragon();
         if (isvamp && (tryct <= 0 || mntmp === PM_WOLF || mntmp === PM_FOG_CLOUD
                        || is_bat(monster_by_pmidx(mntmp))))
-            return await poly_vampyr(mntmp, controllable_poly, old_light);
+            return await poly_vampyr(mntmp, controllable_poly);
     } else if (draconian) {
         /* special changes that don't require polyok() */
-        return await poly_merge_dragon(old_light);
+        return await poly_merge_dragon();
     } else if (iswere) {
-        return await poly_shift_were(mntmp, old_light);
+        return await poly_shift_were(mntmp);
     } else if (isvamp) {
-        return await poly_vampyr(mntmp, controllable_poly, old_light);
+        return await poly_vampyr(mntmp, controllable_poly);
     }
 
     if (mntmp < LOW_PM_IDX) {
@@ -2112,20 +2114,17 @@ export async function polyself(psflags) {
     else
         await polymon(mntmp);
     game.sex_change_ok--; /* reset */
-
-    await polyself_made_change(old_light);
 }
 
 // C ref: polyself.c polyself() `do_merge:` — dragon armor merges into skin,
 // then the shared `polymon(mntmp)` tail (no sex-change roll on this path).
-async function poly_merge_dragon(old_light) {
+async function poly_merge_dragon() {
     const mntmp = armor_to_dragon(game.uarm.otyp);
     await do_merge_dragon_armor(mntmp);
     await polymon(mntmp);
-    await polyself_made_change(old_light);
 }
 // C ref: polyself.c polyself() `do_shift:` — a lycanthrope's own form.
-async function poly_shift_were(mntmp, old_light) {
+async function poly_shift_were(mntmp) {
     const u = game.u;
     if (u.Upolyd && were_beastie(mntmp) !== u.ulycn)
         mntmp = PM_HUMAN; /* Illegal; force newman() */
@@ -2133,11 +2132,10 @@ async function poly_shift_were(mntmp, old_light) {
         mntmp = u.ulycn;
     if (mntmp === PM_HUMAN) await newman(); /* werecritter */
     else await polymon(mntmp);
-    await polyself_made_change(old_light);
 }
 // C ref: polyself.c polyself() `do_vampyr:` — a vampire (or vampire in
 // bat/fog/wolf shape) picks a shifted form.
-async function poly_vampyr(mntmp, controllable_poly, old_light) {
+async function poly_vampyr(mntmp, controllable_poly) {
     const u = game.u;
     const cur = youmonst_data_pub();
     if (mntmp < LOW_PM_IDX || ((monster_by_pmidx(mntmp)?.geno | 0) & G_UNIQ_F)) {
@@ -2155,7 +2153,6 @@ async function poly_vampyr(mntmp, controllable_poly, old_light) {
        up with another polymon or newman */
     if (mntmp === PM_HUMAN) await newman();
     else await polymon(mntmp);
-    await polyself_made_change(old_light);
 }
 
 import { ECMD_OK, ECMD_TIME, ECMD_CANCEL } from './const.js';

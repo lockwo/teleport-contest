@@ -5764,7 +5764,7 @@ export async function launch_obj(otyp, x1, y1, x2, y2, style) {
     const { thitu, ohitmon } = await import('./monmove.js');
     const { dmgval } = await import('./uhitm.js');
     const { flooreffects } = await import('./do.js');
-    const { flash_obj_glyph, show_glyph_cell, You_hear, Deaf_hero } = await import('./display.js');
+    const { flash_obj_glyph, show_bg_glyph, You_hear, Deaf_hero } = await import('./display.js');
     const { wake_nearto } = await import('./mon.js');
     let otmp = sobj_at_floor(otyp, x1, y1);
     let otherside = false;
@@ -5832,7 +5832,7 @@ export async function launch_obj(otyp, x1, y1, x2, y2, style) {
     const flash_at = async (ax, ay) => {
         if (fx >= 0) { newsym(fx, fy); fx = fy = -1; }
         if (!cansee(ax, ay)) return;
-        show_glyph_cell(ax, ay, fglyph.ch, fglyph.color, fglyph.dec);
+        show_bg_glyph(ax, ay, fglyph);
         fx = ax; fy = ay;
         await flush_screen(0);
     };

@@ -516,6 +516,7 @@ function runTutProgram() {
     createTrap(66, 2, MAGIC_PORTAL, { seen: true });    // rnd(4)
 
     engrave(69, 12, BURN, "Can't get through?  You're carrying too much.");
+    engrave(70, 13, BURN, `Drop multiple items with '${tutKey('droptype')}'`);
     createObject(71, 16, 'boulder', {});                 // next_ident
     createObject(72, 16, 'boulder', {});                 // next_ident
     createObject(73, 16, 'boulder', {});                 // next_ident

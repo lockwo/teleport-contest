@@ -635,7 +635,7 @@ export async function gulp_blnd_check() {
 export async function gulpmu(mtmp, mattk) {
     const u = game.u || {};
     let tmp = d(mattk.damn | 0, mattk.damd | 0);
-    let physical_damage = false;
+    let physical_damage = false, total_digestion = false;
     const { Monnam } = await import('./uhitm.js');
 
     if (!u.uswallow) {
@@ -783,6 +783,7 @@ export async function gulpmu(mtmp, mattk) {
             u.uswldtim = 0;
             tmp = 0;
         } else if (u.uswldtim === 0) {
+            total_digestion = true;
             await emitU(`${Monnam(mtmp)} totally digests you!`);
             tmp = u.uhp | 0;
             if (Half_physical_damage_u()) tmp *= 2; /* sorry */
@@ -912,7 +913,7 @@ export async function gulpmu(mtmp, mattk) {
     if (physical_damage) {
         // Same AC reduction as hitmu.  Note C's `if (tmp < 0) tmp = 1;` —
         // it clamps NEGATIVE damage up to 1, it does not clamp zero.
-        if ((u.uac | 0) < 0) tmp -= rnd(-(u.uac | 0));
+        if ((u.uac | 0) < 0 && !total_digestion) tmp -= rnd(-(u.uac | 0));
         if (tmp < 0) tmp = 1;
         if (Half_physical_damage_u()) tmp = Math.trunc((tmp + 1) / 2);
     }

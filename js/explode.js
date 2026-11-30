@@ -29,7 +29,8 @@ import {
 } from './monattk_data.js';
 import { m_at, newsym, update_topl, map_invisible, unmap_object, Hallucination_u, You_hear } from './display.js';
 import { cansee, couldsee } from './vision.js';
-import { is_undead_flag, is_demon_flag, nonliving, is_demon_flag as is_demon, is_shapeshifter_flag } from './monflags_data.js';
+import { is_undead_flag, is_demon_flag, nonliving, is_demon_flag as is_demon } from './monflags_data.js';
+import { is_shapeshifter_flag } from './monflags_data.js';
 import { has_innate } from './exper.js';
 import { Poison_resistance, Half_physical_damage_hero, Deaf_hero, Antimagic_hero } from './youprop.js';
 import { rndmonnam } from './do_name.js';

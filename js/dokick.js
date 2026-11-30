@@ -42,6 +42,8 @@ import { KICKING_BOOTS, BOULDER, ROCK, DILITHIUM_CRYSTAL, LUCKSTONE,
          COIN_CLASS, CORPSE, LARGE_BOX, CHEST, EXPENSIVE_CAMERA,
          place_object, add_to_migration,
          mkgold, mksobj_at, mkobj_at, rnd_class, objects, weight, base_oc_cost } from './mkobj.js';
+import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
+import { extensionDoorMessage, extensionEvent, extensionLevel } from './extensions.js';
 import { makemon, makemon_appears_msg, monster_by_pmidx, name_to_pmidx, mpickobj  } from './makemon.js';
 import { in_rooms, shop_keeper, shkname } from './shkroom.js';
 import { water_damage, set_wounded_legs, t_at, chest_trap, Levitation_fu, fall_through } from './trap.js';
@@ -353,7 +355,6 @@ export async function kick_ouch(x, y, kickobjnam, maploc) {
 // either way exercise(A_STR, TRUE) -> rn2(19).  A shop door never shatters but
 // the rn2(5) is still drawn: C evaluates `!shopdoor` last in that &&-chain.
 export async function kick_door(x, y, avrg_attrib) {
-    const { extensionDoorMessage } = await import('./extensions.js');
     const doorLine = async (action, message) => pline(await extensionDoorMessage(x,y,action,'kick',message));
     const maploc = game.level?.at(x, y);
     const dm = maploc.doormask;
@@ -434,7 +435,6 @@ export async function kick_nondoor(x, y, avrg_attrib) {
             // don't "kick open" when it's locked unless it's also trapped
             const line = `Crash!  ${((maploc.doormask & (D_LOCKED | D_TRAPPED)) === D_LOCKED)
                 ? 'Your kick uncovers' : 'You kick open'} a secret door!`;
-            const { extensionDoorMessage } = await import('./extensions.js');
             await pline(await extensionDoorMessage(x, y, 'revealed', 'kick', line));
             exercise(A_DEX, true);
             if (maploc.doormask & D_TRAPPED) {
@@ -977,7 +977,7 @@ function Doname2_k(obj) { const s = obj_doname(obj); return s.charAt(0).toUpperC
 
 // C ref: obj.h Is_box(o) excludes ice boxes, which have no lock or lid trap.
 function Is_box(o) {
-    return o.otyp === LARGE_BOX || o.otyp === CHEST || !!objects[o.otyp]?.mod_box;
+    return is_lockbox_otyp(o.otyp);
 }
 // C ref: monmove.c closed_door(x, y).
 function closed_door(x, y) {
@@ -1588,7 +1588,6 @@ export async function dokick() {
     await wake_nearby(false);
     u_wipe_engr(2);
     if (isok(x,y)) {
-        const { extensionEvent, extensionLevel } = await import('./extensions.js');
         if (await extensionEvent('hero_kick', {from:{x:u.ux,y:u.uy},to:{x,y},level:extensionLevel()?.id ?? null}) === false)
             return ECMD_TIME;
     }
@@ -2037,8 +2036,7 @@ hooks.deliver_obj_to_mon = deliver_obj_to_mon;
 // order, which is why this must not be reordered.
 export async function container_impact_dmg(obj, x, y) {
     /* only consider normal containers */
-    if (!obj || ((obj.otyp < LARGE_BOX || obj.otyp > BAG_OF_TRICKS) && !objects[obj.otyp]?.mod_box)
-        || !Has_contents(obj)) return;
+    if (!obj || !is_container_otyp(obj.otyp) || !Has_contents(obj)) return;
     if (obj.otyp === BAG_OF_HOLDING || obj.otyp === BAG_OF_TRICKS) return;
 
     const shkp = shop_keeper(in_rooms(x, y, SHOPBASE)[0]);

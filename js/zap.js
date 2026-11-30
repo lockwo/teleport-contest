@@ -74,7 +74,7 @@ import { A_WIS, A_STR, A_INT, A_CON, A_DEX, A_CHA, ROWNO, COLNO, ZAP_POS, IS_DOO
          Is_airlevel, Is_rogue_level, SDOOR, SCORR, DOOR, WM_MASK, D_NODOOR, D_BROKEN,
          SHOP_DOOR_COST, M_SEEN_REFL, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, ERODE_BURN, EF_GREASE, ER_NOTHING, PLNMSG_ENVELOPED_IN_GAS, PLNMSG_OBJ_GLOWS, TIMEOUT, INTRINSIC,
     is_pool, is_ice, is_lava, is_moat } from './const.js';
-import { extensionDoorMessage } from './extensions.js';
+import { extensionDoorMessage, extensionAttack, extensionMagicKind } from './extensions.js';
 import { in_rooms } from './shkroom.js';
 import { create_gas_cloud } from './region.js';
 import { CLR_ORANGE, CLR_BLACK, CLR_GREEN, CLR_YELLOW, CLR_WHITE, CLR_BRIGHT_BLUE } from './terminal.js';
@@ -1463,7 +1463,6 @@ function is_whirly_z(ptr) {
 export async function bhitm(mtmp, otmp) {
     if (!mtmp || !otmp) return 0;
     if (game.extensions?.modules.length) {
-        const { extensionAttack, extensionMagicKind } = await import('./extensions.js');
         if (!await extensionAttack(mtmp,extensionMagicKind(otmp))) return 0;
     }
     const u = game.u;
@@ -2594,7 +2593,7 @@ export async function dobuzz(type, nd, sx, sy, dx, dy,
     const buzzmonst = async (mon, redirectedToSteed = false) => {
         if (game.extensions?.modules.length && (type < 0 || !redirectedToSteed)) {
             const kind = 'magic:' + ['magic-missile', 'fire', 'cold', 'sleep', 'death', 'lightning', 'poison-gas', 'acid'][damgtype];
-            if (!await (await import('./extensions.js')).extensionAttack(mon, kind, type >= 0)) return false;
+            if (!await extensionAttack(mon, kind, type >= 0)) return false;
         }
         game.notonhead = (mon.mx !== sx || mon.my !== sy);
         if (!forcemiss && await zap_hit(find_mac(mon), spell_type)) {

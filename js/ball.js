@@ -16,7 +16,8 @@
 
 import { game, register_process_static } from './gstate.js';
 import { rn2 } from './rng.js';
-import { newsym, object_glyph, You_feel, m_at, remember_glyph, seen_obj_to_glyph } from './display.js';
+import { newsym, object_glyph, You_feel, m_at } from './display.js';
+import { remember_glyph, seen_obj_to_glyph } from './display.js';
 import { Blind } from './vision.js';
 import { place_object, remove_object } from './mkobj.js';
 import { t_at, reset_utrap } from './trap.js';

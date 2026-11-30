@@ -1,5 +1,56 @@
-// Phase II extension host. Module code and callbacks are runtime-only. The
-// moduleState map is ordinary saved game state, never a closure-owned cache.
+// Phase II extension host (phase2/extensions/API.md).
+//
+// Loading: configureExtensions reads module.json from each config.jsModules
+// record before chargen. options.js calls selectExtensions for OPTIONS=mods;
+// jsmain.js _extensionSelector can revise the same choices with '?' at the name
+// or random-character prompt. loadExtensions imports only enabled entries in
+// config order. importTree rewrites relative imports to in-memory ESM data URLs.
+//
+// Declarations (API.md §2): loadExtensions snapshots content and definition,
+// registers branch and native special-level builders, calls synchronous
+// install(api) for state and listeners, and collects notices for pager.js.
+// registerContent appends objects, monsters and artifacts based on native types.
+// dungeon.js init_dungeons replaces Sokoban's layout in place (entry level first
+// in definition.levels, at dlevel N). mklev.js dispatches to sp_lev.js load_special,
+// which awaits the registered builder and runs native special-level finalization.
+//
+// Bridge (API.md §§1, 4, 5): extensionAPI wraps engine operations, exposing
+// copied entity views and IDs rather than structs. des/selection use sp_lev and
+// selvar; map effects use terrain, vision and display helpers (rectangular moves
+// use extension-map.js). Entity effects use makemon, mkobj and invent; travel
+// uses teleport and do.js; messages, prompts and random draws use native helpers.
+//
+// Hook call sites (API.md §3): api.on registers while installing. Engine calls
+// await extensionEvent on the gameplay stack, copying the payload per listener.
+// The extensionEvents table supplies the return value that stops each hook.
+//   cmd_before: cmd.js rhack and extcmd-handlers.js doextcmd.
+//   hero_step / hero_bump: cmd.js domove_core, refused_step and test_move_boulder.
+//   hero_kick / hero_climb: dokick.js dokick and do.js doup (no up stair).
+//   door_message: cmd.js open/close/lock/traps, extcmd-handlers.js picklock,
+//     dokick.js kicks, dig.js digging, lock.js doorlock, zap.js zap_map and
+//     zap_over_floor, monmove.js m_move_door and mb_trapped.
+//   pick_lock: cmd.js pick_lock/pick_lock_door, extcmd-handlers.js pick_lock_box.
+//   pickup: pickup.js pickup_object. object_used: apply.js doapply, potion.js
+//     dodip, artifact.js arti_invoke, read.js doread/seffects, container use and
+//     breakage in extcmd-handlers.js and tipping in pickup.js.
+//   attack_monster / hero_attack_monster: melee and missiles in uhitm.js,
+//     projectile hits in invent.js and monmove.js, magic in zap.js, muse.js,
+//     explode.js, read.js and spell.js. extensionAttack orders the two hooks.
+//   monster_action / monster_attack_hero: monmove.js dochug and mattacku.
+//   monster_lifesave: mon.js lifesaved_monster. monster_killed: uhitm.js killed
+//     and mhitm.js monkilled_mm. chat: extcmd-handlers.js dochat.
+//   level_leave / level_travel: do.js goto_level before departure / after arrival.
+//   end_turn: allmain.js end_turn_callbacks, before monsters answer the command.
+//
+// Persistence (phase2/state/FIELDS.md §4.1.1, phase2/UNDO.md "Moves"):
+// api.state writes JSON to game.moduleState[moduleId]. des.map_description and
+// map.setDescription write level.mapDescriptions. Livesnap exports the enabled
+// source records in config.jsModules, state in the global modules.v1 extension,
+// and descriptions in each level's map-descriptions.v1 extension. Import
+// installs the enabled modules and replaces their initialized state with the
+// saved state. Undo restores state and descriptions in the game graph without
+// reinstalling modules. The runtime reflection table is derived from the
+// current level's reflectionState key.
 import { game } from './gstate.js';
 import { extensionLevel, branchState, sokoName } from './extension-branch.js';
 export { extensionLevel };
@@ -39,6 +90,8 @@ const artifactOrigins = ['gift', 'wish', 'named', 'viadip', 'lvldef', 'bones', '
 let nativeObjectTypes;
 let moduleGeneration = 0;
 
+// Listing and selection (API.md "Module identity and loading", "The mods option").
+// Reading manifests never evaluates module JavaScript.
 export function configureExtensions(records = []) {
     if (!Array.isArray(records)) throw new TypeError('jsModules must be an array');
     nativeObjectTypes ||= objects.slice(0, NATIVE_OBJECT_COUNT).map(o => ({ ...o }));
@@ -81,6 +134,8 @@ export function configureExtensions(records = []) {
     selectExtensions(null);
 }
 
+// Each rc option replaces the entire selection. Defaults keep the first module
+// for a branch, and an explicit list reports later conflicting ids.
 export function selectExtensions(value, complain = () => {}) {
     const choices = game.extensions?.choices || [];
     for (const c of choices) c.enabled = false;
@@ -157,6 +212,8 @@ async function importTree(record) {
     return import(entry);
 }
 
+// Install-time declarations (API.md §2): keep builders, listeners and type
+// registries on the runtime host, and initialize the separately saved state map.
 export async function loadExtensions() {
     AR = await import('./artifact.js');
     AR.reset_module_artifacts();
@@ -203,6 +260,7 @@ export async function loadExtensions() {
             if (!/^[A-Za-z0-9_-]{1,31}$/.test(id) || typeof build !== 'function') fail(`invalid builder ${id}`);
             host.builders.set(id, { module: installed, id, build });
         }
+        // API.md §1 "Persistent State" and §3 "Event Hooks".
         // Registration may capture gameplay functions but cannot call them yet.
         // Keep the captured functions usable in callbacks once install returns.
         let playing = false;
@@ -225,6 +283,7 @@ export async function loadExtensions() {
             fail('install must be synchronous');
         }
         playing = true;
+        // API.md §2 "notices": pager.js adds these to the help menu.
         if (mod.notices !== undefined) {
             if (!Array.isArray(mod.notices)) fail('notices must be an array');
             installed.notices = Array.from(mod.notices, notice => {
@@ -234,12 +293,16 @@ export async function loadExtensions() {
             });
         }
     }
+    // Allocate native table indexes in enabled module order after collecting
+    // declarations. The install view above cannot use the gameplay registry.
     for (const mod of host.modules) {
         validateContent(mod);
         await registerContent(mod);
     }
 }
 
+// Event dispatch (API.md §3): await listeners in registration order and give
+// each a fresh copy of the payload, including data from native entity views.
 export async function extensionEvent(event, payload) {
     const stop = typeof event === 'string' && Object.hasOwn(extensionEvents, event) ? extensionEvents[event] : null;
     for (const fn of game.extensions?.listeners.get(event) || []) {
@@ -248,6 +311,8 @@ export async function extensionEvent(event, payload) {
     }
 }
 
+// The per-module API closes over identity, not persistent values or entity
+// pointers. Resolve saved state and IDs against the live game on each call.
 async function extensionAPI(mod) {
     const sp = await import('./sp_lev.js');
     const maze = await import('./mkmaze.js');
@@ -279,6 +344,7 @@ async function extensionAPI(mod) {
         vampshifted:(await import('./insight.js')).vampshifted,
         rndmonnum:O.rndmonnum,
     });
+    // API.md §§1, 5: validate IDs/specs and resolve native objects on demand.
     const itemType = spec => {
         if (!spec || typeof spec.id !== 'string') throw new TypeError('Object id required');
         const { quantity, spe, buc } = spec;
@@ -323,6 +389,7 @@ async function extensionAPI(mod) {
         return mon && !mon.wormno && !mon.mtrapped && mon !== game.u.usteed && mon !== game.u.ustuck ? mon : null;
     };
     const redraw = (x, y) => { V.vision_recalc(0); D.newsym(x, y); return true; };
+    // Map queries and mutations (API.md §5). Runtime coordinates are absolute.
     const ordinaryTerrain = [C.STONE, C.VWALL, C.HWALL, C.ROOM, C.CORR, C.POOL, C.MOAT];
     const map = {
         reveal: async (x1,y1,x2,y2) => {
@@ -371,10 +438,10 @@ async function extensionAPI(mod) {
             const descriptions = game.level.mapDescriptions ||= {};
             const value = text === null ? undefined : { text, ...(color == null ? {} : { color }),
                 ...(glyph == null ? {} : { glyph }) };
-            const old = descriptions[`${x},${y}`];
+            const key = `${x},${y}`, old = descriptions[key];
             if (old?.text === value?.text && old?.color === value?.color && old?.glyph === value?.glyph) return false;
-            if (value) descriptions[`${x},${y}`] = value;
-            else delete descriptions[`${x},${y}`];
+            if (value) descriptions[key] = value;
+            else delete descriptions[key];
             D.newsym(x, y);
             return true;
         },
@@ -426,6 +493,8 @@ async function extensionAPI(mod) {
         },
     };
     const { acurr_eff: ACURR } = await import('./attrib.js');
+    // Level construction (API.md §4): use the native des bindings. A build
+    // shares the sp_lev coder and map origin established by load_special.
     const nativeDes = sp.l_register_des();
     const des = {};
     for (const name of ['door', 'engraving', 'exclusion', 'feature', 'ladder',
@@ -444,8 +513,9 @@ async function extensionAPI(mod) {
         if (spec.text === null) throw new TypeError('Missing map description');
         validateDescription(spec.text,spec.color,spec.glyph);
         const descriptions = game.level.mapDescriptions ||= {};
-        if (descriptions[`${x},${y}`]) throw new TypeError('Duplicate map description');
-        descriptions[`${x},${y}`] = { text: spec.text, glyph: spec.glyph, color: spec.color };
+        const key = `${x},${y}`;
+        if (descriptions[key]) throw new TypeError('Duplicate map description');
+        descriptions[key] = { text: spec.text, glyph: spec.glyph, color: spec.color };
     };
     // Both construction operations expose semantic views, including inside
     // the callback for contents or inventory generated by sp_lev.
@@ -453,6 +523,8 @@ async function extensionAPI(mod) {
         des[name] = async spec => view(await nativeDes[name]({
             ...spec, ...(spec[field] ? { [field]: entity => spec[field](view(entity)) } : {}),
         }));
+    // For des calls during play, use a temporary coder and absolute coordinates.
+    // Restore the previous coder, map origin and dimensions even on failure.
     for (const [name, fn] of Object.entries(des)) des[name] = async (...args) => {
         if (game.extensions.building || game.extensions.runtimeDes) return await fn(...args);
         const state=sp.sp_lev_state(), saved={...state}, gx={...sp.gx}, gy={...sp.gy};
@@ -473,6 +545,7 @@ async function extensionAPI(mod) {
             game.extensions.runtimeDes=false;
         }
     };
+    // Runtime effects (API.md §5): UI, monsters, objects, movement and travel.
     return {
         des,
         map,
@@ -634,6 +707,8 @@ async function extensionAPI(mod) {
             I.obj_extract_self(obj); O.add_to_migration(obj);
             obj.ox=dest.dnum; obj.oy=dest.dlevel; obj.owornmask=C.MIGR_RANDOM|C.MIGR_NOBREAK; return true;
         },
+        // Queue the transition. do.js deferred_goto applies any custom landing
+        // after goto_level, rather than changing levels inside a callback.
         transfer: async (id,message,at) => {
             const dest=destination(id);
             if (typeof message !== 'string' || here(dest)) invalid('hero transfer');
@@ -660,6 +735,7 @@ async function extensionAPI(mod) {
             if (!clearLanding(x,y)) return false;
             await TP.teleds(x,y,0); return true;
         },
+        // API.md §4: selection bounds are relative to the builder's map origin.
         selection: { area: (x1, y1, x2, y2) => {
             const relative = game.extensions.building || game.extensions.runtimeDes;
             const dx = relative ? sp.gx.xstart : 0, dy = relative ? sp.gy.ystart : 0;
@@ -667,6 +743,7 @@ async function extensionAPI(mod) {
             selection._extensionBounds = [x1, y1, x2, y2];
             return selection;
         } },
+        // Semantic queries and state (API.md §1).
         hero: oid => {
             const u = game.u, level = extensionLevel();
             const inventory = (game.invent || []).map(o => ({ ...objectView(o), lit: !!o.lamplit }));
@@ -691,7 +768,7 @@ async function extensionAPI(mod) {
                 return Object.hasOwn(state, key) ? clone(state[key]) : undefined;
             },
             set: (key, value) => {
-                const saved = JSON.parse(JSON.stringify(value === undefined ? null : value));
+                const saved = clone(value ?? null);
                 checkExtensionState(key, saved);
                 game.moduleState[mod.id][key] = saved;
             },
@@ -709,6 +786,8 @@ async function extensionAPI(mod) {
     };
 }
 
+// Content registration (API.md §2): clone allowed native prototypes into
+// engine tables. Matching shared declarations reuse a type and add its owner.
 async function registerContent(mod) {
     if (mod.content === undefined) return;
     const fail = extensionError(mod.id);
@@ -809,11 +888,12 @@ function extensionColor(name) {
     return color;
 }
 
+// Entity views (API.md §1): these records hold semantic names and stable IDs.
 function monsterView(mon) {
     if (!mon) return null;
     const { data } = mon;
     const name = data.mod_id ? data.name : M?.pmname_of_pmidx(data.pmidx, 0) ?? data.name;
-    return { mid: mon.m_id, name, type: mon.data.mod_id ?? name,
+    return { mid: mon.m_id, name, type: data.mod_id ?? name,
         called: mon.mextra?.mgivenname ?? mon.mgivenname ?? null, x: mon.mx, y: mon.my,
         peaceful: !!mon.mpeaceful, tame: !!mon.mtame };
 }
@@ -828,8 +908,8 @@ export function objectView(obj) {
         artifact: AR?.artilist[obj.oartifact]?.mod_id ?? null, locked: !!obj.olocked, broken: !!obj.obroken };
 }
 
-
-
+// Branch state projections (API.md §2 "definition"): floats and reflections
+// read the current level's declared keys from its module's saved state.
 export function waterSupport(x, y) {
     const field = extensionLevel()?.floatState;
     const pair = field && branchState(field);
@@ -841,6 +921,8 @@ function clearLanding(x, y) {
     return (C.ACCESSIBLE(typ) || (water(typ) && waterSupport(x, y))) && !D.m_at(x, y);
 }
 
+// Engine hook adapters (API.md §3): convert native arguments into payloads
+// and interpret the dispatch result where it changes the native operation.
 function stepPayload(x, y) {
     return { from: {x:game.u.ux, y:game.u.uy}, to: {x,y}, level:extensionLevel()?.id ?? null };
 }
@@ -874,6 +956,8 @@ export async function extensionAttack(mon, kind, hero = true) {
     return !hero || await extensionMonsterEvent('hero_attack_monster', mon, {kind}) !== false;
 }
 
+// Reflection coordinates are a derived display overlay. Level arrival, local
+// save restore and undo rebuild it from the saved tuples.
 export function restoreExtensionReflections() {
     if (!game.extensions) return;
     game.extensions.reflections = {};
@@ -924,6 +1008,8 @@ export function extensionMagicKind(obj) {
     return `magic:${kind}`;
 }
 
+// Map descriptions share validation between builder and runtime API paths.
+// Display and pager read overrides from game.level.mapDescriptions.
 function validateDescription(text, color, glyph) {
     if (text !== null && (typeof text !== 'string' || !text.length || text.length > 160 || /[\0\r\n]/.test(text)))
         invalid('map description');
@@ -965,6 +1051,8 @@ export function wrapExtensionText(text, width) {
     return lines;
 }
 
+// API.md "Several modules for one branch": sharing requires matching kind
+// and declaration content. Sort keys for comparison without reordering arrays.
 function ownsType(type, owner) {
     return !!type && (type.mod_owner === owner || !!type.mod_owners?.includes(owner));
 }

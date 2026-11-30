@@ -25,7 +25,7 @@ import { dochugw, initMonMoveState, m_next2u, hideunder, hides_under_pm, mon_reg
     m_everyturn_effect, monflee, onscary } from './monmove.js';
 import { cansee, Blind, vision_recalc } from './vision.js';
 import { any_light_source } from './light.js';
-import { t_at } from './trap.js';
+import { t_at, Flying_fu, Levitation_fu } from './trap.js';
 import { night, FULL_MOON } from './calendar.js';
 import { is_were_flag, is_human_flag, mflags1_of, mflags2_of, mflags3_of,
     M1_NOTAKE, M1_NOHANDS, M1_AMORPHOUS, M1_HIDE, M1_CLING, M1_FLY, M1_TPORT,
@@ -737,6 +737,31 @@ export async function minliquid(mtmp) {
     return res;
 }
 
+function cant_drown(flags) {
+    return !!(flags & (M1_SWIM | M1_AMPHIBIOUS | M1_BREATHLESS));
+}
+
+// mon.c:5562,5606: check changed forms before the next monster movement pass.
+export function maybe_set_terrain_effects(mon) {
+    const { mx, my, data } = mon;
+    if (!(is_pool(mx, my) || is_lava(mx, my) || Is_waterlevel(game.u?.uz)
+        || game.level?.at(mx, my)?.typ === FOUNTAIN)) return;
+    if (!(is_flyer_m(data) || is_floater(data))
+        || (mon === game.u?.usteed && (Flying_fu() || Levitation_fu()))
+        || !cant_drown(mflags1_of(data)))
+        game.level.terrain_fallout = mon.terrain_fallout = true;
+}
+hooks.maybe_set_terrain_effects = maybe_set_terrain_effects;
+
+export async function terrain_effects() {
+    for (const mon of fmonOrder()) {
+        if (!mon.terrain_fallout) continue;
+        if (!DEADMONSTER(mon)) await minliquid(mon);
+        mon.terrain_fallout = false;
+    }
+    game.level.terrain_fallout = false;
+}
+
 /* guts of minliquid() */
 async function minliquid_core(mtmp) {
     const loc = game.level?.at(mtmp.mx, mtmp.my);
@@ -751,10 +776,8 @@ async function minliquid_core(mtmp) {
     const inpool = is_pool(mtmp.mx, mtmp.my) && (!airborne || Is_waterlevel(game.u?.uz));
     const inlava = is_lava(mtmp.mx, mtmp.my) && !airborne;
     /* C ref: mon.c:980 flying/levitation keeps the steed out of the liquid */
-    if (mtmp === game.u?.usteed && !waterwall) {
-        const { Flying_fu, Levitation_fu } = await import('./trap.js');
-        if (Flying_fu() || Levitation_fu()) return 0;
-    }
+    if (mtmp === game.u?.usteed && !waterwall && (Flying_fu() || Levitation_fu()))
+        return 0;
     // C ref: mon.c:987 — gremlins split before the drowning/fleeing checks.
     if (ptr?.name === 'gremlin' && (inpool || typ === FOUNTAIN) && rn2(3)) {
         const { split_mon } = await import('./potion.js');
@@ -842,8 +865,7 @@ async function minliquid_core(mtmp) {
         // C ref: mon.c:1064 — most monsters drown in pools: mondied() with
         // mon_moving leaves a cadaver after corpse_chance()'s roll.
         const f1 = mflags1_of(ptr);
-        const cant_drown = (f1 & (M1_SWIM | M1_AMPHIBIOUS | M1_BREATHLESS)) !== 0;
-        if ((waterwall || (f1 & M1_CLING) === 0) && !cant_drown) {
+        if ((waterwall || (f1 & M1_CLING) === 0) && !cant_drown(f1)) {
             /* like hero with teleport intrinsic or spell, teleport away
                if possible */
             if ((f1 & M1_TPORT) !== 0) {
@@ -2351,6 +2373,7 @@ export function dealloc_monst(mon) {
 // 'mon' is leaving the level, either by migrating (relmon) or by dying
 // (m_detach).  Draws nothing itself; the unstuck() inside it can draw rnd(2).
 export async function mon_leaving_level(mon, defer_newsym = false) {
+    if (mon.terrain_fallout) mon.terrain_fallout = false;
     const mx = mon.mx, my = mon.my;
     const onmap = (isok(mx, my) && m_at(mx, my) === mon);
 

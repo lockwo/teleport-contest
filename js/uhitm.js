@@ -22,6 +22,7 @@ import { Fumbling_hero, Detect_monsters_hero, Stunned_hero, Stone_resistance_her
 import { ONAME, setONAME, db_under_typ } from './const.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { undo_vars } from './undo.js';
+import { extensionAttack, extensionMonsterEvent } from './extensions.js';
 
 import { s_suffix, an, upstart, plur } from './hacklib.js';
 import { shkname, in_rooms } from './shkroom.js';
@@ -223,7 +224,7 @@ export async function do_attack(mtmp) {
             return false; // monster "evaded" -> caller swaps places
         }
     }
-    if (!(await (await import('./extensions.js')).extensionAttack(mtmp, 'melee'))) return true;
+    if (!await extensionAttack(mtmp, 'melee')) return true;
 
     // Hostile / force-fight melee.  attack_checks() + hitum() are not yet
     // needed by any owned session; emit nothing and fall through so behaviour
@@ -1212,7 +1213,7 @@ export async function missum(mon, mattk, wouldhavehit = false) {
 // priest/shopkeeper/watchman angers the watch.
 export async function hmon(mon, obj, thrown, dieroll) {
     if ((thrown === HMON_THROWN || thrown === HMON_KICKED) && game.extensions?.modules.length
-        && !await (await import('./extensions.js')).extensionAttack(mon, 'projectile')) return true;
+        && !await extensionAttack(mon, 'projectile')) return true;
     const nm = mon.data?.name;
     const anger_guards = !!mon.mpeaceful
         && (!!mon.ispriest || !!mon.isshk || nm === 'watchman' || nm === 'watch captain');
@@ -2131,7 +2132,7 @@ export async function killed(mon, opts) {
         adjalign(mon.malign | 0);
     }
     if (game.extensions?.listeners.has('monster_killed'))
-        await (await import('./extensions.js')).extensionMonsterEvent('monster_killed',mon,{how:'hero'});
+        await extensionMonsterEvent('monster_killed', mon, { how: 'hero' });
 }
 
 // C ref: monsters.h LVL() mmove, keyed by pmidx.  mon.js owns the audited copy

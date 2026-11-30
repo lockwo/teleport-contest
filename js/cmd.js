@@ -8,7 +8,8 @@
 import { Levitation_hero, Swimming_hero, Passes_walls_hero, uteetering_at_seen_pit, uescaped_shaft, Fumbling_hero } from './youprop.js';
 import { worm_cross } from './worm.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
-import { extensionBump, extensionDoorMessage, extensionStep } from './extensions.js';
+import { extensionBump, extensionDoorMessage, extensionStep, extensionPickLock, extensionEvent, waterSupport } from './extensions.js';
+import { sokoName } from './extension-branch.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import { maybe_adjust_hero_bubble, water_friction } from './mkmaze.js';
 import { newsym, flush_screen, pline, m_at, update_topl, y_n, topl_more, wrap_topl, see_nearby_objects, map_invisible, unmap_object, map_object, canseemon_shared, wall_shows_as_stone, feel_location, stairway_at, stairs_go_down, known_branch_stairs, docrt, docrt_flags, trap_glyph, feel_newsym, covers_objects, show_glyph_cell, hero_glyph, display_nhwindow_message, remember_topl, yn_prompt_history, key2txt, is_cmap_engraving_at, remembered_glyph_sig, displayed_glyph_sig, You_feel, You_hear } from './display.js';
@@ -29,6 +30,7 @@ import { makeplural } from './plural.js';
 import { the, The } from './objnam.js';
 import { WEAPON_CLASS, SCROLL_CLASS, objects as OBJECTS, KICKING_BOOTS, BOULDER, place_object, STATUE,
          disturb_buried_zombies, add_to_migration, stamp_fobj, remove_object, fobj } from './mkobj.js';
+import { is_lockbox_otyp as Is_box_otyp } from './mkobj.js';
 import { doeat } from './eat.js';
 import { doapply } from './apply.js';
 import { dodrink } from './potion.js';
@@ -92,7 +94,8 @@ import { LEG, VIBRATING_SQUARE, HEADSTONE, WT_ELF, PARANOID_TRAP, MIGR_RANDOM, R
 // resolves cmd -> monmove -> uhitm -> allmain -> cmd.
 import { dokick } from './dokick.js';
 import { setuwep } from './wield.js';
-import { is_art, attacks, bare_artifactname, ART_STING, is_magic_key, autokey, touch_artifact } from './artifact.js';
+import { is_art, attacks, bare_artifactname, ART_STING, is_magic_key, autokey } from './artifact.js';
+import { touch_artifact } from './artifact.js';
 import { lock_action, reset_pick } from './lock.js';
 import { weapon_descr, is_pick } from './weapon.js';
 import { rloco, dotelecmd } from './teleport.js';
@@ -124,7 +127,8 @@ import { selection_new, selection_getbounds,
 import { carrying, objects_at, inventoryArray,
          cmdq_add_key, cmdq_pop, cmdq_clear, doperminv, useupf, ing_suffix } from './invent.js';
 import { num_spells } from './spell.js';
-import { Deaf_hero, Hallucination_u, vobj_at, msghist, topl_more_ext, useDECgraphics, terrain_glyph, remember_glyph, trap_to_glyph } from './display.js';
+import { Deaf_hero, Hallucination_u, vobj_at, msghist, topl_more_ext, useDECgraphics, terrain_glyph } from './display.js';
+import { trap_to_glyph } from './display.js';
 import { dist2 } from './hacklib.js';
 import { M1_HUMANOID, M1_AMORPHOUS, M1_UNSOLID } from './monflags_data.js';
 import { can_saddle } from './makemon.js';
@@ -527,7 +531,7 @@ function Is_qstart(uz) {
 // Water-walking/lava-walking boots and Underwater are never worn/reached by
 // the corpus, so those branches just don't fire.
 async function swim_move_danger(x, y) {
-    if (game.extensions?.branch && (await import('./extensions.js')).waterSupport(x,y)) return false;
+    if (game.extensions?.branch && waterSupport(x, y)) return false;
     const u = game.u;
     const loc = game.level?.at(x, y);
     const typ = loc ? loc.typ : STONE;
@@ -1118,6 +1122,9 @@ export async function rhack(key) {
         // count, kept so moveloop_core's `gm.multi > 0` arm can repeat this
         // command without reading another key.
         if (!replay) game._cmd_key = key;
+        // parse() clears WIN_MESSAGE only after reading any command count.
+        if (!replay && !canned && game._parse_cleared_topl)
+            game.nhDisplay?.setCursor(0, 0);
     }
 
     // C ref: cmd.c readchar_core() returns char, so byte 0xff promotes to
@@ -1160,7 +1167,7 @@ export async function rhack(key) {
         game.cmd_bind = cmdbind_get(key & 0xff);
     const commandName = live_bind_name(key & 0xff);
     if (!game._modal_screen && commandName && game.extensions?.listeners.has('cmd_before')) {
-        const answer = await (await import('./extensions.js')).extensionEvent('cmd_before', commandName);
+        const answer = await extensionEvent('cmd_before', commandName);
         if (answer === false || answer === 'handled') {
             reset_cmd_vars(true);
             game.context.move = answer === 'handled' ? 1 : 0;
@@ -2520,7 +2527,8 @@ export async function find_trap(trap) {
         // remembered 'I' is gone: the next search's mfind0() then finds the
         // still-unseen monster again ("You feel an unseen monster!").
         if (game.level?.flags?.hero_memory && loc) {
-            remember_glyph(loc, { ch: tg.ch, color: tg.color, decgfx: tg.dec }, trap_to_glyph(trap));
+            loc.glyph = trap_to_glyph(trap);
+            loc.remembered_glyph = { ch: tg.ch, color: tg.color, decgfx: tg.dec };
             loc.mapped_trap_ttyp = trap.ttyp;
             loc.invisMon = false;
         }
@@ -3376,9 +3384,6 @@ const PICKLOCK_DID_NOTHING = 0, PICKLOCK_DID_SOMETHING = 1,
       PICKLOCK_LEARNED_SOMETHING = -1;
 
 // C ref: obj.h Is_box() — large box and chest only (an ice box has no lock).
-function Is_box_otyp(otyp) {
-    return otyp === LARGE_BOX || otyp === CHEST || !!OBJECTS[otyp]?.mod_box;
-}
 function an_obj(otyp) {
     return an(OBJECTS[otyp]?.name || 'object');
 }
@@ -3447,7 +3452,7 @@ async function pick_lock_door(pick, cx, cy, door) {
     if (c !== 'y') return 0;
     if (pick?.oartifact && !await touch_artifact(pick, game.u)) return PICKLOCK_DID_SOMETHING;
 
-    if (!await (await import('./extensions.js')).extensionPickLock(pick,null,cx,cy)) return PICKLOCK_DID_NOTHING;
+    if (!await extensionPickLock(pick, null, cx, cy)) return PICKLOCK_DID_NOTHING;
     const isRogue = (game.urole?.mnum === PM_ROGUE);
     let chance;
     const picktyp = pick?.otyp ?? 0;
@@ -3565,7 +3570,7 @@ export async function pick_lock(pick) {
                 await pline(`You can't do that with ${an_obj(picktyp)}.`);
                 return PICKLOCK_LEARNED_SOMETHING;
             }
-            if (!await (await import('./extensions.js')).extensionPickLock(pick,otmp,cx,cy)) return PICKLOCK_DID_NOTHING;
+            if (!await extensionPickLock(pick, otmp, cx, cy)) return PICKLOCK_DID_NOTHING;
             switch (picktyp) {
             case CREDIT_CARD:  ch = ACURR(A_DEX) + 20 * (isRogue ? 1 : 0); break;
             case LOCK_PICK:    ch = 4 * ACURR(A_DEX) + 25 * (isRogue ? 1 : 0); break;
@@ -3645,7 +3650,7 @@ export async function pick_lock(pick) {
         game._yn_need_more = (game._toplin === 1);
         const c = await y_n(`${(door.doormask & D_LOCKED) ? 'Unlock' : 'Lock'} it?`, 'ynq\x1b', 'q');
         if (c !== 'y') return PICKLOCK_DID_NOTHING;
-        if (!await (await import('./extensions.js')).extensionPickLock(pick,null,cx,cy)) return PICKLOCK_DID_NOTHING;
+        if (!await extensionPickLock(pick, null, cx, cy)) return PICKLOCK_DID_NOTHING;
         switch (picktyp) {
         case CREDIT_CARD:  ch = 2 * ACURR(A_DEX) + 20 * (isRogue ? 1 : 0); break;
         case LOCK_PICK:    ch = 3 * ACURR(A_DEX) + 30 * (isRogue ? 1 : 0); break;
@@ -4706,7 +4711,7 @@ async function domove_core(dx, dy, attemptTracked) {
             await pline('That drawbridge is up!');
         } else if (hero_passes_walls() && In_sokoban(u.uz)) {
             /* soko restriction stays even after puzzle is solved */
-            const name = game.extensions?.branch?.definition.displayName ?? 'Sokoban';
+            const name = sokoName();
             await pline(`The ${name.replace(/^The /i, '')} walls resist your ability.`);
         } else if (game.flags?.mention_walls) {
             const tgt = game.level?.at(newx, newy);

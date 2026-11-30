@@ -30,6 +30,8 @@ import {
     objects, weight, add_to_container, place_object, start_corpse_timeout,
     stop_object_timer, has_omonst, get_mtraits, start_glob_timeout, age_is_relative,
 } from './mkobj.js';
+import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
+import { extensionEvent, extensionObjectEvent, objectView } from './extensions.js';
 import {
     invlet_basic, inventoryArray, near_capacity, inv_weight, xname, corpse_xname, killer_xname,
     obj_doname as doname, otense, currency, merge_choice, addinv, freeinv, flush_artitouch,
@@ -150,12 +152,10 @@ function chain_to_array(list, by_nexthere = false) {
 
 function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 function Is_container(obj) {
-    const t = obj?.otyp;
-    return (t >= LARGE_BOX && t <= BAG_OF_TRICKS) || !!objects[t]?.mod_box;
+    return is_container_otyp(obj?.otyp);
 }
 function Is_box(obj) {
-    const t = obj?.otyp;
-    return t === LARGE_BOX || t === CHEST || !!objects[t]?.mod_box;
+    return is_lockbox_otyp(obj?.otyp);
 }
 function Is_mbag(obj) {
     return obj?.otyp === BAG_OF_HOLDING || obj?.otyp === BAG_OF_TRICKS;
@@ -1307,7 +1307,6 @@ export async function pickup_object(obj, count, telekinesis) {
     const inv = await import('./invent.js');
     const held = await inv.pick_one_obj(obj, count);
     if (held && game.extensions?.listeners.has('pickup')) {
-        const { extensionEvent, objectView } = await import('./extensions.js');
         await extensionEvent('pickup', { ...objectView(held), quantity: count });
     }
     /* C ref: pickup.c pickup_object() `if (obj->ghostly) fix_ghostly_obj(obj)` */
@@ -2060,7 +2059,7 @@ export async function tipcontainer_checks(box, targetbox, allowempty) {
         box.cknown = 1;
         await pline(`${upstart(thesimpleoname(box))} is empty.`);
         if (objects[box.otyp]?.mod_box)
-            await (await import('./extensions.js')).extensionObjectEvent(box, 'loot');
+            await extensionObjectEvent(box, 'loot');
         return TIPCHECK_EMPTY;
     }
     return TIPCHECK_OK;
@@ -2180,7 +2179,7 @@ export async function tipcontainer(box, targetbox = null) {
     if (targetbox) targetbox.owt = weight(targetbox);
     if (srcheld || dstheld) await encumber_msg();
     if (objects[box.otyp]?.mod_box && box.where !== OBJ_FREE && box.where !== OBJ_DELETED)
-        await (await import('./extensions.js')).extensionObjectEvent(box, 'loot');
+        await extensionObjectEvent(box, 'loot');
 }
 
 /* pickup.c:3505 choose_tip_container_menu(), 3562 dotip() and 3871

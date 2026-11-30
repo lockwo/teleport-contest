@@ -23,6 +23,7 @@ import { on_qstart_level, ok_to_quest } from './questok.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { worm_known } from './worm.js';
 import { key2txt, displayed_corr_is_lit, mon_to_glyph_pub, render_map_to_grid, match_warn_of_mon, pline, topl_more, flush_screen, canspotself, useDECgraphics, obj_is_generic, remembered_glyph_otyp, remember_topl, yn_prompt_history, yn_cmdq_answer, yn_cmdq_save, displayed_doormask, symOverrideChar, symsetHighByte, wall_angle, page_topline_before_window, docrt, note_corner_window, apply_utf8_forget } from './display.js';
+import { decgfxMapChar } from './display.js';
 import { renderWindowScreen, dismiss_invent_screen, distant_name_pub, floor_object_name, doname_vague_quan, ice_descr, paintMenuLine } from './invent.js';
 import { observe_object } from './o_init.js';
 import { doextversion } from './version.js';
@@ -1432,7 +1433,7 @@ function pg_self_lookat() {
 function create_nhwindow_text() { return { lines: [] }; }
 function putstr(win, _attr, str) { if (win) win.lines.push(str); }
 const putmixed = putstr;    /* the encglyph escape decodes to the bare char */
-function encglyph(glyph) { return glyph?.sym ?? ' '; }
+function encglyph(glyph) { return glyph?.dec ? decgfxMapChar(glyph.sym, true) : (glyph?.sym ?? ' '); }
 
 // C ref: windows.c decode_mixed() — the text half of putmixed().  A backslash
 // escapes the character after it, so a lone `\` is DROPPED and the next

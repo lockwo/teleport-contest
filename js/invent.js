@@ -98,6 +98,8 @@ import {
     has_omonst, has_omid, has_omailcmd, OMAILCMD,
     free_omid,
 } from './mkobj.js';
+import { Is_container as is_container_otyp } from './mkobj.js';
+import { extensionAttack } from './extensions.js';
 import { delete_contents as shk_delete_contents } from './shk.js';
 import { maybe_reset_pick } from './lock.js';
 import { book_disappears } from './spell.js';
@@ -423,8 +425,7 @@ function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 // disjunct made every object with contents one, which C does not).
 const LARGE_BOX_OTYP = 214, BAG_OF_TRICKS_OTYP = 220;
 function Is_container(obj) {
-    const t = obj?.otyp;
-    return (t >= LARGE_BOX_OTYP && t <= BAG_OF_TRICKS_OTYP) || !!objects[t]?.mod_box;
+    return is_container_otyp(obj?.otyp);
 }
 function Is_pudding(obj) { return !!obj?.globby; }
 function Is_candle(obj) { return obj?.otyp === 224 || obj?.otyp === 225; }
@@ -6953,6 +6954,7 @@ async function bhit_thrown_landing(dx, dy, range, obj, tethered = false, returni
         const nx = bx + dx, ny = by + dy;
         if (!throw_isok(nx, ny)) break;
         bx = nx; by = ny;
+        game.bhitpos = { x: bx, y: by };
         // C ref: zap.c:3883 bhit() — `if (is_pick(obj) && inside_shop(x, y) &&
         // (mtmp = shkcatch(obj, x, y)) != 0) { result = mtmp; goto bhit_done; }`
         // A shopkeeper next to the path nimbly catches a thrown pick-axe.
@@ -6971,7 +6973,6 @@ async function bhit_thrown_landing(dx, dy, range, obj, tethered = false, returni
         // lights the squares it passes over (vision recalc + flush_screen), so
         // the hero remembers whatever the light reveals.
         if (obj?.lamplit && !Blind_for_wear()) {
-            game.bhitpos = { x: bx, y: by }; /* C: gb.bhitpos, read by show_transient_light */
             await show_transient_light(obj, bx, by);
         }
         // C ref: zap.c:3906 — iron bars block anything big enough and break
@@ -7382,8 +7383,7 @@ async function thitmonst(mon, obj) {
 
             /* attack hits mon */
             if (hmode === HMON_APPLIED) {
-                if (mon.data.mod_id
-                    && !await (await import('./extensions.js')).extensionAttack(mon, 'projectile', false)) return false;
+                if (mon.data.mod_id && !await extensionAttack(mon, 'projectile', false)) return false;
                 if (!u.uconduct) u.uconduct = {};
                 u.uconduct.weaphit = (u.uconduct.weaphit || 0) + 1;
             }
@@ -7446,7 +7446,7 @@ async function thitmonst(mon, obj) {
     } else if (obj.oclass === POTION_CLASS
                && (guaranteed_hit || acurr_eff(A_DEX) > rnd(25))) {
         const { potionhit } = await import('./potion.js');
-        if (mon.data.mod_id && !await (await import('./extensions.js')).extensionAttack(mon,'projectile',false)) return false;
+        if (mon.data.mod_id && !await extensionAttack(mon, 'projectile', false)) return false;
         await potionhit(mon, obj, 1 /* POTHIT_HERO_THROW */);
         return true;
 
@@ -13353,6 +13353,11 @@ async function renderThingsHereMenu(header, itemLines, pre = []) {
     // autodescribe) is therefore left cut off at that column.
     if (game._pending_message)
         game._pending_message = game._pending_message.slice(0, Math.max(0, MENU_OFFX - 2));
+    if (cwOffx > 0) {
+        game._menuOffx = cwOffx;
+        game._sweepLastRow = moreRow - 1;
+        corner_menu_destroyed();
+    }
 }
 
 export async function dolook() {

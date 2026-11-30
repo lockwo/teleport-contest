@@ -367,10 +367,9 @@ export async function pluslvl(incr, emitMsg) {
     // in order to retain normal human/whatever increase for later)
     if (u.Upolyd) {
         const { monhp_per_lvl } = await import('./artifact.js');
-        u.mh = (u.mh || 0) + monhp_per_lvl(u);
-        /* C: setuhpmax(u.mhmax, FALSE) acts as setmhmax() — mhmax is
-           unchanged here and only the clamp of u.mh to it applies */
-        if (u.mh > u.mhmax) u.mh = u.mhmax;
+        const hpinc = monhp_per_lvl(u);
+        u.mh += hpinc;
+        setuhpmax(u.mhmax + hpinc, false);
     }
     const hpinc = newhp();
     u.uhp = (u.uhp || 0) + hpinc;

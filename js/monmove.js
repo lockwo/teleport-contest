@@ -12,7 +12,7 @@ import { PLNMSG_HIDE_UNDER, FACE } from "./const.js";
 import { Fumbling_hero, Half_physical_damage_hero, Half_spell_damage_hero, Detect_monsters_hero, Stunned_hero, Invis_hero, See_invisible_hero, Acid_resistance_hero } from './youprop.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { undo_vars } from './undo.js';
-import { extensionDoorMessage } from './extensions.js';
+import { extensionDoorMessage, extensionMonsterEvent, extensionAttack } from './extensions.js';
 
 import { s_suffix } from './hacklib.js';
 import { acurr_eff as _acurr_cf, exercise } from './attrib.js';
@@ -130,6 +130,7 @@ import { dog_move, dogfood, m_cansee, could_reach_item, finish_meating, monnear,
 import { mon_msize, mon_cwt, monster_by_pmidx, makemon, makemon_appears_msg } from './makemon.js';
 import { level_difficulty } from './dungeon.js';
 import { set_msg_mon, flush_screen, newsym, map_invisible, unmap_object, show_glyph_cell, object_glyph, flash_obj_glyph, tmp_at_flash, tmp_at_flash_cell, pline, update_topl, see_with_infrared, bot, impossible, Hallucination_u, tp_sensemon, vobj_at, worm_seg_owner_at, You_hear, You_see, Deaf_hero, swallowed, m_at, You_feel, verbalize, nh_delay_output } from './display.js';
+import { show_bg_glyph } from './display.js';
 import { worm_cross, wormhitu, worm_move, worm_nomove, count_wsegs, worm_known } from './worm.js';
 import { in_town } from './mkroom.js';
 import { mdig_tunnel, may_dig, holetime, is_digging, watch_dig } from './dig.js';
@@ -163,7 +164,6 @@ import { NATTK, M_ATTK_MISS, M_ATTK_HIT, M_ATTK_AGR_DIED, M_ATTK_AGR_DONE, M_ATT
 import { visible_region_at as visible_region_at_mf, region_is_poisoncloud } from './region.js';
 import { wipe_engr_at, engr_at, sengr_at } from './engrave.js';
 import { observe_object, objdescr_is } from './o_init.js';
-import { WEP_HITBON, WEP_SDAM, WEP_LDAM } from './weapondmg_data.js';
 
 // ── permonst resolution ─────────────────────────────────────────────────────
 // Every C predicate below is a bit test on mons[].mflags{1,2,3}; the generated
@@ -4322,7 +4322,6 @@ export async function m_respond(mtmp) {
 
 export async function dochug(mtmp) {
     if (!mtmp.data.mod_id) return dochug_native(mtmp);
-    const { extensionMonsterEvent } = await import('./extensions.js');
     if (await extensionMonsterEvent('monster_action', mtmp, {phase:'before'}) === false) return 0;
     const result = await dochug_native(mtmp);
     if (!DEADMONSTER(mtmp) && !mon_offmap(mtmp))
@@ -4866,7 +4865,7 @@ async function m_throw_potion(mon, sx, sy, dx, dy, range, otmp) {
         if (!fglyph) return;
         if (fx >= 0) { newsym(fx, fy); fx = fy = -1; } // restore previous square
         if (!cansee(x, y)) return;                     // unseen: no flash drawn
-        show_glyph_cell(x, y, fglyph.ch, fglyph.color, fglyph.dec);
+        show_bg_glyph(x, y, fglyph);
         fx = x; fy = y;
         await flush_screen(0);
     };
@@ -6200,7 +6199,6 @@ export async function mattacku(mtmp, mdat) {
         if (skipnonmagc && mattk.aatyp !== AT_MAGC) continue;
         if (game.skipdrin && mattk.aatyp === AT_TENT && mattk.adtyp === AD_DRIN) continue;
         if (mtmp.data.mod_id && mattk.aatyp !== AT_NONE) {
-            const { extensionMonsterEvent } = await import('./extensions.js');
             const answer = await extensionMonsterEvent('monster_attack_hero', mtmp, {slot:i+1});
             if (DEADMONSTER(mtmp)) return 1;
             if (answer === false) continue;
@@ -6609,19 +6607,6 @@ const DAGGER_OTYP = 34;
 const ORCISH_DAGGER_OTYP = 36;
 const DART_OTYP = 24; // include/objects.h WEAPON("dart"): otyp 24, oc_skill -P_DART
 const WEAPON_CLASS_MM = 2; // mkobj.js WEAPON_CLASS (dart/dagger oclass)
-// C ref: objects.h WEAPON()/PROJECTILE()/BOW() oc_wsdam / oc_wldam / oc_hitbon.
-// These read the GENERATED tables (weapondmg_data.js, extracted from the
-// recorder's objects.h) rather than a hand-listed subset.  The subset they
-// replace covered exactly three otyps (dagger 4, orcish dagger 3, dart 3) plus
-// the six launchers, and answered `1` for EVERY other weapon: an orc hurling a
-// spear rolled rnd(1) where C rolls rnd(6), a soldier's mace rnd(1) vs rnd(6),
-// a two-handed sword rnd(1) vs rnd(12).  Same for hitbon, which was 2 for the
-// two daggers and 0 for everything else (an elven dagger is +2, a long sword 0,
-// a scimitar 0, but an orcish spear is 0 and an elven broadsword 0 — the errors
-// only show up on species the public 44 never place).
-function thrown_wsdam(otyp) { return WEP_SDAM[OBJECTS[otyp]?.mod_like ?? otyp] ?? 0; }
-function thrown_wldam(otyp) { return WEP_LDAM[OBJECTS[otyp]?.mod_like ?? otyp] ?? 0; }
-function thrown_hitbon(otyp) { return WEP_HITBON[OBJECTS[otyp]?.mod_like ?? otyp] ?? 0; }
 // C ref: obj.h is_missile(otmp) — oc_skill is -P_DART, -P_SHURIKEN or
 // -P_BOOMERANG.  Only such missiles run should_mulch_missile() on impact (an
 // extra rn2 roll); a plain dagger never mulches.  objects.h otyps: dart 24,
@@ -7109,7 +7094,7 @@ export async function ohitmon(mtmp, otmp, range, verbose, bx, by, thrower) {
     // C ref: mthrowu.c:334 — gn.notonhead is set from bhitpos vs the monster's
     // own square (a long worm's tail); potionhit() reads it for "head"/"body".
     game.notonhead = (bx !== mtmp.mx || by !== mtmp.my);
-    if (mtmp.data.mod_id && !await (await import('./extensions.js')).extensionAttack(mtmp,'projectile',false)) {
+    if (mtmp.data.mod_id && !await extensionAttack(mtmp, 'projectile', false)) {
         if (!range) {
             await drop_thrown_missile(thrower,otmp,bx,by,0);
             return true;
@@ -7413,7 +7398,7 @@ async function m_throw_at_hero(mon, mdat, sx, sy, dx, dy, range, otmp) {
         if (tf) return tf.step(x, y);
         if (fx >= 0) { newsym(fx, fy); fx = fy = -1; } // restore previous square
         if (!cansee(x, y)) return;                     // unseen: no flash drawn
-        show_glyph_cell(x, y, fglyph.ch, fglyph.color, fglyph.dec);
+        show_bg_glyph(x, y, fglyph);
         fx = x; fy = y;
         // C ref: display.c:1292 tmp_at() `flush_screen(0)`: the screen a later
         // --More-- shows is this flush, not the restoring newsym() of DISP_END.

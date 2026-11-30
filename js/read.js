@@ -11,6 +11,7 @@
 import { ceiling, has_ceiling, avoid_ceiling } from './dungeon.js';
 import { ONAME, HAND, HEAD, STOMACH, ROLE_PM_BASE } from './const.js';
 import { game, hooks } from './gstate.js';
+import { extensionAttack, extensionObjectEvent } from './extensions.js';
 import { LL_CONDUCT, LL_GENOCIDE, livelog_printf } from './livelog.js';
 import { rnd, rn2, rn1, d } from './rng.js';
 import { pline, topl_more, update_topl, urgent_topl, newsym, y_n, status_hold, You_hear, You_feel } from './display.js';
@@ -225,6 +226,11 @@ function read_ok(obj) {
     return GETOBJ_DOWNPLAY;
 }
 
+
+async function read_extension_scroll(scroll) {
+    if (!await extensionObjectEvent(scroll, 'read'))
+        await pline('You have a strange feeling for a moment, then it passes.');
+}
 // C ref: read.c seffects — apply a scroll (or fake-spellbook) effect.  Magic
 // scrolls exercise Wisdom "just for trying" (rn2(19) via exercise) before the
 // per-type effect.  Returns true if the object was consumed inside seffects.
@@ -233,8 +239,7 @@ export async function seffects(sobj) {
     if (scroll_is_magic(otyp))
         exercise(A_WIS, true);
     if (sobj.oclass === SCROLL_CLASS && objects[otyp]?.mod_id) {
-        if (!await (await import('./extensions.js')).extensionObjectEvent(sobj,'read'))
-            await pline('You have a strange feeling for a moment, then it passes.');
+        await read_extension_scroll(sobj);
         return false; // doread consumes a scroll, irrespective of the hook's answer
     }
 
@@ -534,7 +539,7 @@ async function seffect_scare_monster(sobj) {
         if (DEADMONSTER(mtmp)) continue;
         if (cansee(mtmp.mx, mtmp.my)) {
             if (otyp === SPE_CAUSE_FEAR && mtmp.data.mod_id
-                && !await (await import('./extensions.js')).extensionAttack(mtmp, 'magic:fear', false)) continue;
+                && !await extensionAttack(mtmp, 'magic:fear', false)) continue;
             if (confused || scursed) {
                 mtmp.mflee = 0; mtmp.mfrozen = 0; mtmp.msleeping = 0;
                 mtmp.mcanmove = 1;
@@ -1894,8 +1899,7 @@ export async function doread() {
 
     if (scroll.oclass === SPBOOK_CLASS) {
         if (objects[otyp]?.mod_id) {
-            if (!await (await import('./extensions.js')).extensionObjectEvent(scroll,'read'))
-                await pline('You have a strange feeling for a moment, then it passes.');
+            await read_extension_scroll(scroll);
             return ECMD_TIME;
         }
         return (await study_book(scroll)) ? ECMD_TIME : ECMD_OK;
@@ -2242,7 +2246,7 @@ export async function p_glow3(otmp, color) {
 // and tamedog() draws its own.
 export async function maybe_tame(mtmp, sobj) {
     if (sobj.otyp === SPE_CHARM_MONSTER && mtmp.data.mod_id
-        && !await (await import('./extensions.js')).extensionAttack(mtmp, 'magic:charm', false)) return 0;
+        && !await extensionAttack(mtmp, 'magic:charm', false)) return 0;
     const was_tame = mtmp.mtame;
     const was_peaceful = mtmp.mpeaceful;
 

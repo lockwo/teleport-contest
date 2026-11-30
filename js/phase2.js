@@ -1,6 +1,38 @@
-// phase2.js — Phase II judge sessions (phase2/README.md, "Launch config and
+// phase2.js: Phase II judge sessions (phase2/README.md, "Launch config and
 // observation"): one game, driven one key per step(), observed at every point
-// where it waits for a key.
+// where it waits for a key.  phase2-adapter.mjs re-exports the entry points.
+//
+// Entry points
+//   createSession(config, context)  launch a game; resolves with the first
+//       observation and a session API { step, close, exportLivesnap }.
+//   importLivesnap(record, config, context)  check the record's launch
+//       settings (checkImportConfig, README "Refusing a record"), launch from
+//       them with bootOptions() appended to the rc file, play to the first
+//       command prompt, then install the record (livesnap.js applyLivesnap()).
+//
+// Session lifecycle (class Phase2Session)
+//   launch() starts _play(), which runs the engine (NethackGame.start(), then
+//   moveloop_core() until game over) as a coroutine.  The engine blocks in its
+//   key read: GameDisplay.onEmptyQueue -> _waitForKey() hands the pending
+//   observation to the caller and parks a promise; step(key) resolves it
+//   (_send) and waits for the next observation.  close() rejects the parked
+//   read with CLOSED and waits for _play() to unwind.  One engine, so a new
+//   session closes the previous one (activeSession).
+//
+// Observation capture
+//   jsmain.js calls game._preNhgetchHook (-> _capture()) before every key
+//   read: it snapshots phase (game.input_phase), turn, screen (decoded from
+//   serializeGrid() into 24x80 cells), the PRNG calls since the last read
+//   (_takeRng) and the animation frames captured at each nh_delay_output()
+//   (_captureFrame).  An unread capture's rng and frames carry into the next.
+//
+// Phases: 'command' (top-level command prompt), 'prompt' (any other key
+//   read), 'terminal' (the game ended, _finish()).  Only command boundaries
+//   allow exportLivesnap() and record undo history (_atBoundary(), undo.js).
+//
+// Undo (phase2/UNDO.md): step() intercepts ^Z with an optional count
+//   (_undoCount) and counts undo conduct; #undo/#redo and cancelled
+//   extended commands arrive as undo.js history requests at the boundary.
 
 import { game } from './gstate.js';
 import { NethackGame } from './jsmain.js';
@@ -19,6 +51,9 @@ const ROWS = 24, COLS = 80;
 const CLOSED = 'Input queue empty - session closed';
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
 
+// ---------------------------------------------------------------- screens
+// README "Launch config and observation": an observation's screen is 24x80
+// cells plus the cursor.
 // A recorded screen string (the serializeGrid() / recorder wire format:
 // rows split by '\n', SGR runs, ESC[nC skips, SO/SI around DEC graphics) as
 // 24 rows of 80 { ch, color, attr } cells.
@@ -90,6 +125,7 @@ function boundaryCursor() {
     return raw ? { row: raw.row, col: raw.col } : displayCursor();
 }
 
+// ---------------------------------------------------------------- session
 let activeSession = null;
 
 class Phase2Session {
@@ -330,6 +366,7 @@ class Phase2Session {
     }
 }
 
+// ---------------------------------------------------------------- entry points
 function sessionApi(session) {
     return {
         step: (key) => session.step(key),

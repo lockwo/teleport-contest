@@ -1,17 +1,39 @@
-// undo.js — undo and redo history (phase2/UNDO.md).
+// undo.js: undo and redo history (phase2/UNDO.md).
 //
-// js/phase2.js records a history point at every top-level command boundary.
-// A point holds the observation shown there and a snapshot of the game: the
-// contents of every object reachable from `game` and from the module-level
-// state registered with undo_roots(), keyed by the object itself.  Restoring
-// writes those contents back into the same objects, so the references the
-// suspended engine holds (it always waits in the same top-level key read)
-// stay valid and the game continues exactly as it did from that boundary.
-// An object a move did not change shares its saved contents with the
-// previous snapshot, so a move costs one walk plus copies of what it changed.
+// What a snapshot holds
+//   js/phase2.js records a history point at every top-level command boundary.
+//   A point holds the observation shown there (turn, screen) and a snapshot of
+//   the game: the contents of every object reachable from `game` and from the
+//   module-level state registered with undo_roots()/undo_vars(), keyed by the
+//   object itself.  Restoring writes those contents back into the same
+//   objects, so the references the suspended engine holds (it always waits in
+//   the same top-level key read) stay valid and the game continues exactly as
+//   it did from that boundary.  An object a move did not change shares its
+//   saved contents with the previous snapshot, so a move costs one walk plus
+//   copies of what it changed.
+//
+// Capture and restore: captureState() walks breadth-first from game and the
+//   registered roots; restoreState() writes back the objects that differ,
+//   then runs the undo_rebuild() callbacks for derived module state.
+//
+// History and the redo tail: class History keeps points oldest first, `at`
+//   the current one, at most `limit` moves behind it (UNDO.md "Retention").
+//   Points after `at` are undone moves; push() at a new boundary discards
+//   them, go(n) moves `at` back (undo) or forward (redo, n < 0).
+//
+// How the commands reach it
+//   ^Z (with a count, UNDO.md "^Z"): phase2.js Phase2Session._undoCount()
+//     reads the key before the engine sees it and calls History.go().
+//   #undo / #redo: extcmd-handlers.js calls history_command() (or
+//     request_history() with a typed count); a cancelled extended command
+//     leaves request_history('cancel').  phase2.js _atBoundary() takes the
+//     request with take_history_request() at the next command boundary.
+//   Undo conduct (UNDO.md "Undo conduct"): phase2.js step() counts a use in
+//     u.uconduct.reserved1 when a move is played over undone moves.
 
 import { game } from './gstate.js';
 
+// ---------------------------------------------------------------- registration
 // Module-level state that outlives a command, registered by its module:
 // containers with undo_roots(), `let` variables with undo_vars(get, set),
 // where get() returns their values as an array and set(values) assigns them.
@@ -26,6 +48,7 @@ export function undo_rebuild(fn) { rebuilds.push(fn); }
 // The `undo` option (UNDO.md "The undo option"), on by default.
 export function undo_enabled() { return game.iflags?.undo !== false; }
 
+// ---------------------------------------------------------------- #undo / #redo requests (UNDO.md "#undo and #redo", "Cancelling")
 // #undo / #redo and a cancelled extended-command prompt leave a request that
 // the session carries out at the next command boundary.
 let request = null;
@@ -42,6 +65,7 @@ export async function history_command(kind) {
     return 0;
 }
 
+// ---------------------------------------------------------------- snapshots: capture and restore
 // object -> its contents in the newest snapshot that holds it.  Saved
 // contents are never mutated, so snapshots can share them.  A Map is faster
 // than a WeakMap here; captureState() drops the objects that left the game.
@@ -143,6 +167,7 @@ function restoreState(snap) {
 
 const point = (obs) => ({ turn: obs.turn, screen: obs.screen, snap: captureState() });
 
+// ---------------------------------------------------------------- history (UNDO.md "Moves", "Retention", "Redo and branching")
 // History points from the oldest kept boundary to the newest; `at` is the
 // current one.  At most `limit` moves are kept behind it (UNDO.md
 // "Retention"), and the points ahead of it are undone moves waiting to be

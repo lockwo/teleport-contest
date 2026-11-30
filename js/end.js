@@ -1911,6 +1911,7 @@ import {
     STATUE as STATUE_, BAG_OF_TRICKS as BAG_OF_TRICKS_, POT_WATER as POT_WATER_,
     AMULET_OF_YENDOR as AMULET_OF_YENDOR_, LARGE_BOX as LARGE_BOX_,
 } from './mkobj.js';
+import { Is_container as is_container_otyp } from './mkobj.js';
 
 // hack.h:484-495 death codes end.js did not already name.
 const CHOKING = 1, POISONING = 2, STARVING = 3, DROWNING = 4;
@@ -1969,8 +1970,7 @@ function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 // exact fix (its own comment: "the enumerated list stopped at BAG_OF_HOLDING,
 // so a bag of tricks was never a container").
 function Is_container(obj) {
-    const t = obj?.otyp;
-    return (t >= LARGE_BOX_ && t <= BAG_OF_TRICKS_) || !!objects_[t]?.mod_box;
+    return is_container_otyp(obj?.otyp);
 }
 // C ref: obj.h SchroedingersBox(o) — a large box with spe==1 made by the
 // bones/quantum-mechanic path; mirrors js/pickup.js:154.

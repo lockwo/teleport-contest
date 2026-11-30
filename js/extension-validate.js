@@ -1,4 +1,10 @@
-// API.md install-time declarations. Validation consumes neither input nor RNG.
+// Validation for the Phase II extension host (phase2/extensions/API.md).
+// rewriteModuleImports finds specifiers for extensions.js importTree. Before
+// play, validateContent and validateDefinition check the exported declarations.
+// During play, checkExtensionState checks already-cloned JSON against portable
+// State limits, and extensionEvents tells the dispatcher when to stop a hook.
+
+// Manifest and declaration field helpers (API.md "Module identity and loading", §2).
 export const plain = (value, min, max) => typeof value === 'string' && value.length >= min
     && value.length <= max && /^[ -~]*$/.test(value);
 const stateKey = value => typeof value === 'string' && /^[a-z][a-z0-9_]{1,31}$/.test(value);
@@ -6,8 +12,8 @@ const levelId = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,31}$/.t
 export const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
 export const extensionError = id => rule => { throw new TypeError(`Extension ${id}: ${rule}`); };
 
-// Hook return values that short-circuit dispatch. All other hooks notify
-// every listener, regardless of what the callbacks return.
+// Hook result policies (API.md §3). A matching result short-circuits dispatch.
+// A null policy is notification-only, so every listener runs.
 const veto = result => result === false;
 const handled = result => result === true;
 export const extensionEvents = {
@@ -21,7 +27,7 @@ export const extensionEvents = {
     monster_killed: null, chat: handled, level_leave: null, level_travel: null, end_turn: null,
 };
 
-// API names that differ from the ports' monattk.h/monflag.h names.
+// Content vocabulary (API.md §2 "content"): map spec names to engine constants.
 export const attacks = {
     claw:'CLAW', bite:'BITE', kick:'KICK', butt:'BUTT', touch:'TUCH', sting:'STNG',
     hug:'HUGS', spit:'SPIT', breath:'BREA', gaze:'GAZE', tentacle:'TENT', weapon:'WEAP',
@@ -44,6 +50,7 @@ export const monsterNumbers = {
 };
 export const boxPrototypes = ['large box', 'chest'];
 
+// API.md §1 "Persistent State" and phase2/state/FIELDS.md §4.1.1.
 // `value` is already a JSON clone (or read from a save). It starts at
 // depth five in the global State document.
 export function checkExtensionState(key, value) {
@@ -62,6 +69,7 @@ export function checkExtensionState(key, value) {
     visit(key, value, 5);
 }
 
+// In-memory import rewriting (API.md "Module identity and loading").
 // Visit JavaScript tokens, skipping comments and literal text (but not the
 // expressions inside template strings). Only module specifiers are rewritten.
 export function rewriteModuleImports(source, staticURL, dynamicName) {
@@ -116,6 +124,7 @@ const boolean = value => typeof value === 'boolean';
 const name = value => plain(value, 1, 40) && !value.includes(':');
 const hasName = (table, value) => typeof value === 'string' && Object.hasOwn(table, value);
 
+// Closed record validation, shared by module.json and exported declarations.
 export function fields(record, allowed, label, fail, required = []) {
     if (!isRecord(record) || Object.keys(record).some(key => !allowed.includes(key))
         || required.some(key => !Object.hasOwn(record, key))) fail(`invalid ${label} fields`);
@@ -153,6 +162,9 @@ const monsterRules = {
 };
 const artifactRules = { object: null, cost: [integer(0, 100000), 'artifact cost'], identified: [boolean] };
 
+// Content declarations (API.md §2): check namespaced IDs across all type kinds,
+// admissible overrides, and artifact ownership. registerContent resolves the
+// native prototypes and turns these records into engine types.
 export function validateContent({ id, content }) {
     if (content === undefined) return;
     const fail = extensionError(id);
@@ -196,6 +208,8 @@ export function validateContent({ id, content }) {
 
 const optionalName = value => value === undefined || plain(value, 1, 40);
 
+// Branch definition (API.md §2): only upward Sokoban replacements are supported.
+// Check entry-to-top level IDs/builders and distinct saved state keys.
 export function validateDefinition({ id, definition: def, replaces }) {
     const fail = extensionError(id);
     if (def === undefined) {

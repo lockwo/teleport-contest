@@ -37,6 +37,9 @@ import { couldsee, Blind } from './vision.js';
 import { align_gname, halu_gname } from './role.js';
 import { map_invisible, doredraw, stairway_at } from './display.js';
 import { STATUE, objects, place_object, weight, COIN_CLASS, CORPSE, STRANGE_OBJECT, CHEST } from './mkobj.js';
+import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
+import { extensionDoorMessage, extensionEvent, extensionMonsterEvent,
+         extensionObjectEvent, extensionPickLock } from './extensions.js';
 import { delobj, stackobj, doddrop, yname, ysimple_name,
          flush_addinv_plines } from './invent.js';
 import { is_worn, wearing_armor, inventoryArray, select_off,
@@ -55,7 +58,8 @@ import { readobjnam } from './readobjnam.js';
 import { hold_another_object, encumber_msg, objects_at, otense, will_feel_cockatrice,
          feel_cockatrice, obj_extract_self } from './invent.js';
 import { cxname, The, thesimpleoname, simpleonames, an } from './objnam.js';
-import { artifact_origin, is_magic_key, autokey, touch_artifact, doinvoke as art_doinvoke } from './artifact.js';
+import { artifact_origin, is_magic_key, autokey, doinvoke as art_doinvoke } from './artifact.js';
+import { touch_artifact } from './artifact.js';
 import { ONAME_WISH, ONAME_KNOW_ARTI, IRONBARS, ICE, Is_airlevel,
          Is_waterlevel, PICK_ONE } from './const.js';
 import { begin_burn } from './timeout.js';
@@ -78,7 +82,8 @@ import { dopray as pray_dopray, dosacrifice } from './pray.js';
 import { dosit } from './sit.js';
 import { do_mgivenname, bogusmon, roguename, rndmonnam } from './do_name.js';
 import { rn2_on_display_rng } from './disprng.js';
-import { glyph_at, Hallucination_u, obj_to_glyph, flash_obj_glyph, menu_glyph_sym, textwin_line, utf8_symhandling } from './display.js';
+import { glyph_at, Hallucination_u, obj_to_glyph, textwin_line, utf8_symhandling } from './display.js';
+import { flash_obj_glyph, menu_glyph_sym, engraving_to_glyph } from './display.js';
 import { lock_action } from './lock.js';
 import { object_from_map, pg_glyph_at } from './pager.js';
 import { dodip, dodrink } from './potion.js';
@@ -529,6 +534,7 @@ export async function hooked_tty_getlin(query, hook) {
             disp?.clearRow(row);
             if (row > 0) render_map_row_to_grid(row);
         }
+        if (game._getlin_maxrows === 1) disp?.setCursor(0, 0);
         game._pending_message = '';
         game._toplin = 0;
         game._toplinSoft = null;
@@ -1452,7 +1458,7 @@ async function dochat() {
                           + `${humanoid_hero() ? 'falls on deaf ears' : 'is inaudible'}.`);
         return 0;
     }
-    if (await (await import('./extensions.js')).extensionMonsterEvent('chat', mtmp) === true) return 1;
+    if (await extensionMonsterEvent('chat', mtmp) === true) return 1;
     return await domonnoise(mtmp);
 }
 
@@ -1883,12 +1889,6 @@ const LARGE_BOX_OTYP = 214, CHEST_OTYP = 215, ICE_BOX_OTYP = 216,
 // Unlocking tools (objclass.h otyp values from mkobj.js).
 const SKELETON_KEY = 221, LOCK_PICK = 222, CREDIT_CARD = 223;
 const PM_ROGUE = 8;
-// C ref: objclass.h Is_container(o) — any #loot-able floor container
-// (large box, chest, ice box, sack, oilskin sack, bag of holding/tricks).
-function is_container_otyp(otyp) { return (otyp >= LARGE_BOX_OTYP && otyp <= BAG_OF_TRICKS_OTYP) || !!objects[otyp]?.mod_box; }
-// C ref: objclass.h Is_box(o) — large box / chest only: the two *lockable*
-// containers.  Narrower than is_container_otyp; #force only recognizes these.
-function is_lockbox_otyp(otyp) { return otyp === LARGE_BOX_OTYP || otyp === CHEST_OTYP || !!objects[otyp]?.mod_box; }
 // C ref: attrib.h ACURR(x) — current attribute value.
 function ACURR(i) { return acurr_eff(i); }
 function floor_obj_here(pred) {
@@ -2409,7 +2409,7 @@ async function use_container(box, more_containers) {
     delete game._modal_screen;
     (await import('./shk.js')).sellobj_state(SELL_NORMAL); // in case in_container() set it
     if (objects[box.otyp]?.mod_box && intact && (used || inspected))
-        await (await import('./extensions.js')).extensionObjectEvent(box, 'loot');
+        await extensionObjectEvent(box, 'loot');
     return used ? 1 : 0;
 }
 
@@ -2859,7 +2859,7 @@ async function pick_lock_box(pick, box) {
         return -1;
     }
     if (pick?.oartifact && !await touch_artifact(pick, game.u)) return 1;
-    if (pick && !await (await import('./extensions.js')).extensionPickLock(pick, box, game.u.ux, game.u.uy)) return 0;
+    if (pick && !await extensionPickLock(pick, box, game.u.ux, game.u.uy)) return 0;
 
     const isRogue = (game.urole?.mnum === PM_ROGUE);
     let ch;
@@ -3129,7 +3129,6 @@ async function doloot_core() {
 export async function picklock() {
     const u = game.u;
     const xl = game.xlock;
-    const { extensionDoorMessage } = await import('./extensions.js');
     const doorText = (action, message) => xl?.door
         ? extensionDoorMessage(u.ux+(u.dx|0),u.uy+(u.dy|0),action,'lock',message) : message;
     if (!xl || (!xl.box && !xl.door)) {
@@ -3442,7 +3441,7 @@ export async function breakchestlock(box, destroyit) {
         box.cobj = contents;
         box.olocked = 0; box.obroken = 1; box.lknown = 1;
         if (objects[box.otyp]?.mod_box)
-            await (await import('./extensions.js')).extensionObjectEvent(box, 'broken');
+            await extensionObjectEvent(box, 'broken');
         return;
     }
     const u = game.u;
@@ -4500,6 +4499,7 @@ async function doherecmdmenu() {
     const ttmp = herecmd_t_at(x, y);
     if (ttmp && ttmp.tseen && ttmp.ttyp !== VIBRATING_SQUARE)
         push(nextCh(), 'Attempt to disarm trap', 'untrap');
+    if (Jumping()) push(nextCh(), 'Jump', 'jump');
     // C ref: cmd.c:4650 compares glyph_at(x,y) with hero_glyph, not whether
     // the hero can be seen. A displayed cloud can cover a visible hero.
     if (u?.Upolyd || u?.usteed || !pg_glyph_at(x, y).isyou)
@@ -4604,15 +4604,16 @@ export async function wiz_map_extcmd() {
         // C ref: wizcmds.c:189-191 `map_engraving(ep, TRUE)` — maps and shows the
         // engraving glyph; it never sets ep->erevealed (only seeing or feeling
         // the square does), so a later out-of-sight redraw still shows floor.
-        const { engraving_glyph, show_glyph_cell, bg_attr, remember_glyph, engraving_to_glyph } = await import('./display.js');
+        const { engraving_glyph, show_glyph_cell, bg_attr } = await import('./display.js');
         for (const ep of (game.level?.engravings || [])) {
             const lev = game.level.at(ep.engr_x, ep.engr_y);
             if (!lev) continue;
             const g = engraving_glyph(lev);
             if (game.level.flags?.hero_memory) {
                 lev.invisMon = false; /* levl[x][y].glyph replaced: a remembered 'I' is gone */
-                remember_glyph(lev, { ch: g.ch, color: g.color, decgfx: g.dec, bwEngr: g.bwEngr },
-                    engraving_to_glyph(ep));
+                lev.glyph = engraving_to_glyph(ep);
+                lev.remembered_glyph = { ch: g.ch, color: g.color, decgfx: g.dec,
+                                         bwEngr: g.bwEngr };
             }
             show_glyph_cell(ep.engr_x, ep.engr_y, g.ch, g.color, g.dec, bg_attr(g));
         }
@@ -4985,7 +4986,7 @@ export async function doextcmd() {
         }
         const [txt, flags] = EXTCMDLIST[idx];
         if (game.extensions?.listeners.has('cmd_before')) {
-            const answer = await (await import('./extensions.js')).extensionEvent('cmd_before', txt);
+            const answer = await extensionEvent('cmd_before', txt);
             if (answer === false || answer === 'handled') {
                 game.context.move = answer === 'handled' ? 1 : 0;
                 if (answer === 'handled') game._ext_tlist = txt;
@@ -5080,15 +5081,13 @@ async function choose_tip_container_menu() {
 // C ref: pickup.c:3906 tipcontainer_gettarget(): count eligible destinations
 // first, and ask only when a carried container can receive the contents.
 async function tipcontainer_gettarget(box, only_count_targets = false) {
-    const dummyobj = {};
+    const floor = {};
     const entries = [];
     let count = 0;
-    for (let pass = 0; pass < 2; pass++) {
-        if (pass === 1) {
-            if (only_count_targets || !count)
-                return { target: null, cancelled: false, count };
-            entries.push({ sel: '-', text: `on the ${surface(game.u.ux, game.u.uy)}`,
-                           value: dummyobj, selected: true },
+    for (const buildMenu of [false, true]) {
+        if (buildMenu) {
+            if (only_count_targets || !count) return { target: null, cancelled: false, count };
+            entries.push({ sel: '-', text: `on the ${surface(game.u.ux, game.u.uy)}`, value: floor, selected: true },
                          { sel: null, text: '' });
         }
         let n_conts = 0, hands_available = true;
@@ -5100,28 +5099,19 @@ async function tipcontainer_gettarget(box, only_count_targets = false) {
                 continue;
             if (!n_conts++) hands_available = await u_handsy();
             const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
-            if (pass === 0) {
-                if (!exclude_it) count++;
-            } else {
-                const text = `${exclude_it ? '    ' : ''}${obj_doname(otmp)}`;
+            if (buildMenu) {
+                const text = (exclude_it ? '    ' : '') + obj_doname(otmp);
                 const sym = menu_glyph_sym(flash_obj_glyph(otmp));
-                entries.push({ sel: exclude_it ? null : otmp.invlet, text,
-                               value: otmp, sym });
+                entries.push({ sel: exclude_it ? null : otmp.invlet, text, value: otmp, sym });
+            } else if (!exclude_it) {
+                count++;
             }
         }
     }
     const picks = await run_pickone_corner_menu(
         `Where to tip the contents of ${obj_doname(box)}`, entries);
-    const n = picks ? picks.length : -1;
-    let target = null;
-    if (n > 0) {
-        target = picks[0];
-        /* PICK_ONE with a preselected item might return 2; if so, choose
-           the one that wasn't preselected */
-        if (n > 1 && target === dummyobj) target = picks[1];
-        if (target === dummyobj) target = null;
-    }
-    return { target, cancelled: n === -1 };
+    // PICK_ONE may also return the preselected floor entry.
+    return { target: picks?.find(value => value !== floor) ?? null, cancelled: !picks };
 }
 
 // C ref: win/tty/wintty.c process_menu_window()/tty_select_menu() for a

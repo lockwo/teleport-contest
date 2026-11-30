@@ -15,13 +15,15 @@ import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
 import { mklev, l_nhcore_init, u_on_upstairs, makelevel_fill_and_mineralize } from './mklev.js';
 import { makedog } from './dog.js';
 import { rhack, domove, dosearch, dosearch0, donull, monster_nearby, finish_do_repeat } from './cmd.js';
-import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, update_topl, have_warning, m_at, status_hold, bot_snapshot, disp_cell_color } from './display.js';
+import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, update_topl, have_warning, m_at, status_hold, bot_snapshot } from './display.js';
+import { disp_cell_color } from './display.js';
 import { vision_recalc, vision_reset, init_vision_globals, Blind } from './vision.js';
 import { phase_of_the_moon, friday_13th, NEW_MOON, FULL_MOON, night } from './calendar.js';
 import { init_objects } from './o_init.js';
 import { init_dungeons } from './dungeon.js';
 import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import { movemon, mcalcdistress, mcalcmove, base_mmove, fmonOrder } from './mon.js';
+import { terrain_effects } from './mon.js';
 import { run_regions, clear_regions } from './region.js';
 import { makemon_rnd_spawn, makemon_appears_msg, flush_group_newsyms } from './makemon.js';
 import { objects } from './mkobj.js';
@@ -53,6 +55,7 @@ import { livelog_printf, LL_ACHIEVE, LL_DEBUG } from './livelog.js';
 import { check_special_room } from './shkroom.js';
 import { runtime_info_init } from './mdlib.js';
 import { map_menu_cmd, mapped_menu_cmds, default_menu_cmds } from './options.js';
+import { rcfile_mention_decor } from './options.js';
 
 // C ref: allmain.c mvl_change is process-local, not part of saved context.
 let mvl_change = 0;
@@ -137,7 +140,7 @@ function welcomeMessage() {
 }
 
 // C ref: allmain.c newgame()
-export async function newgame() {
+export async function newgame(rc) {
     const g = game;
     // C ref: allmain.c newgame() `notice_mon_off()` — welcome messages come
     // before any monster is noticed; notice_mon_on() follows welcome(TRUE).
@@ -271,13 +274,13 @@ export async function newgame() {
     // C ref: allmain.c newgame() u_init_inventory_attrs() — role/race
     // attributes and starting inventory, after makedog().
     u_init_inventory_attrs();
-    await newgame_real();
+    await newgame_real(rc);
 }
 
 // Game start for roles whose real u_init ran (wizard/knight): render
 // the real role/attrs/HP/Pw/AC, the legacy legend (if enabled) and the
 // welcome line.  C ref: allmain.c newgame() lines ~815-843.
-async function newgame_real() {
+async function newgame_real(rc) {
     const g = game;
     const mnum = gameRoleMnum();
     const role = roles[game.initrole];
@@ -288,7 +291,7 @@ async function newgame_real() {
     // undefined and every female hero got the male rank ("Plunderer" for an orc
     // Barbarian where C says "Plunderess").
     g.flags = g.flags || {};
-    // C ref: options.c:7352 defers mention_decor until after the tutorial query.
+    // options.c:7352 defers mention_decor until after the tutorial query.
     const mentionDecor = g.flags.mention_decor;
     g.flags.mention_decor = false;
     if (g.flags.female === undefined) g.flags.female = (game.initgend === 1);
@@ -468,7 +471,9 @@ async function newgame_real() {
     // wasn't disabled in the rc, a menu asking "Do you want a tutorial?" is
     // displayed; showing that menu flushes the pending top-line message,
     // which forces its "--More--" first (if not already acknowledged).
-    await maybe_do_tutorial(preambleShownMore);
+    if (!(await maybe_do_tutorial(preambleShownMore)) && find_level('tut-1'))
+        await rcfile_mention_decor(rc); // allmain.c:588
+    await rcfile_mention_decor(rc); // allmain.c:601
     if (mentionDecor !== undefined) g.flags.mention_decor = mentionDecor;
 }
 
@@ -548,6 +553,7 @@ async function maybe_do_tutorial(preambleShownMore) {
         // one a second time.
         game._toplin = 0;
         await enter_tutorial_level();
+        return true;
     }
 }
 
@@ -1068,6 +1074,7 @@ export async function moveloop_turn() {
         // C ref: allmain.c:208 — check before each monster movement round.
         await encumber_msg();
         g.context.mon_moving = true;
+        if (g.level.terrain_fallout) await terrain_effects();
         let monscanmove;
         do {
             monscanmove = await movemon();

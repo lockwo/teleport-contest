@@ -18,6 +18,7 @@ import { pushKey, nhgetch } from './input.js';
 import { NetHackPanic, NetHackGameOver } from './panic.js';
 import { newgame, moveloop_core, early_init } from './allmain.js';
 import { parseNethackrc, config_error_report, fruitadd } from './options.js';
+import { rcfile_mention_decor } from './options.js';
 import { flush_screen, warmupBotlStatusFns, remember_topl, yn_prompt_history, key2txt, overlay_topline } from './display.js';
 import { See_invisible_hero } from './youprop.js';
 import { GameDisplay } from './game_display.js';
@@ -40,7 +41,7 @@ import {
     plnamesuffix, plname_is_generic, roles, str2align, str2gend, str2race, str2role, validalign, validgend,
     validrace,
 } from './role.js';
-import { configureExtensions, loadExtensions } from './extensions.js';
+import { configureExtensions, loadExtensions, wrapExtensionText } from './extensions.js';
 
 function initialSelectionFromOptions(opts) {
     return {
@@ -522,6 +523,7 @@ export class NethackGame {
             // tty_init_nhwindows() has drawn the BASE banner before raw restore output.
             if (g.early_raw_messages) this._renderStartupScreen();
             await dorestore();
+            await rcfile_mention_decor(this._nethackrc);
             return;
         }
 
@@ -558,7 +560,7 @@ export class NethackGame {
 
         // Run game startup
         await loadExtensions();
-        await newgame();
+        await newgame(this._nethackrc);
     }
 
     _renderStartupScreen(name = game.plname || '', topLine = '') {
@@ -1558,7 +1560,6 @@ export class NethackGame {
     async _extensionSelector(echo = '') {
         const { select_command_menu } = await import('./invent.js');
         const { PICK_ANY } = await import('./const.js');
-        const { wrapExtensionText } = await import('./extensions.js');
         const disp = game.nhDisplay;
         const saved = disp.grid.map(row => row.map(cell => ({ ...cell })));
         const cursor = [disp.cursorCol, disp.cursorRow];

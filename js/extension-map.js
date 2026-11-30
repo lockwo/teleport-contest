@@ -1,5 +1,8 @@
-// Extension machinery moves level structures together. Validate the entire
-// permutation before touching the level, then animate its frozen glyph images.
+// api.map.permuteRectangles (phase2/extensions/API.md §5). Compute a cell
+// translation from the 1-based destination order, reject split structures,
+// then animate frozen glyphs before moving the live level records. The commit
+// moves terrain, entities and attached coordinates together, including saved
+// map descriptions, and refreshes walls, vision and the screen.
 import { game } from './gstate.js';
 import { COLNO, ROWNO, STONE, ROOM, CORR, IS_DRAWBRIDGE, DB_DIR,
     DB_NORTH, DB_SOUTH, DB_EAST, DB_WEST, isok, u_at, xdir, ydir } from './const.js';
@@ -18,6 +21,7 @@ function* roomsIn(list, count) {
     }
 }
 
+// Validate arguments and build the source cell -> translation lookup.
 export async function permuteRectangles(rectangles, order, options = {}) {
     if (!Array.isArray(rectangles) || !rectangles.length || !Array.isArray(order)
         || order.length !== rectangles.length || new Set(order).size !== order.length
@@ -64,6 +68,7 @@ export async function permuteRectangles(rectangles, order, options = {}) {
             if (!same(d, delta(x, y))) return false;
         return true;
     };
+    // Reject shapes whose linked cells would receive different translations.
     const map = game.level;
     const rooms = [...roomsIn(map.rooms, map.nroom)];
     const arrivals = [game.updest, game.dndest].filter(Boolean);
@@ -90,6 +95,9 @@ export async function permuteRectangles(rectangles, order, options = {}) {
         const [dx, dy] = bridgeWall[loc.drawbridgemask & DB_DIR];
         if(!same(delta(x,y),delta(x+dx,y+dy))) return {ok:false,reason:'split_drawbridge'};
     }
+    // Freeze source cells and glyphs. Paint background before foreground and
+    // the hero's image last within each foreground pass. Delay captures a frame
+    // without committing any of the new live positions.
     const images=rectangles.map((r,i)=> {
         const cells=[];
         let terrain=false, hero=false;
@@ -143,6 +151,8 @@ export async function permuteRectangles(rectangles, order, options = {}) {
             await flush_screen(1); await nh_delay_output();
         }
     }
+    // Commit from the frozen images so a cycle cannot overwrite its own source.
+    // Translate each coordinate-bearing record, then rebuild the derived view.
     vision_recalc(2);
     for (const { r, d, cells } of images) for (const { x, y, loc } of cells)
         map.locations[r.x + d.x + x][r.y + d.y + y] = loc;
@@ -171,13 +181,14 @@ export async function permuteRectangles(rectangles, order, options = {}) {
         point(r,'lx','ly'); point(r,'hx','hy');
         if(r.nlx!==undefined) { point(r,'nlx','nly'); point(r,'nhx','nhy'); }
     }
+    // An exclusion zone may split across translations. Emit horizontal runs
+    // in the reference's LevelDocument.exclusions order (phase2/state/FIELDS.md).
     game.exclusion_zones=(game.exclusion_zones||[]).flatMap(zone=>{
         const cells=new Set(), result=[];
         for (let x = zone.lx; x <= zone.hx; x++) for (let y = zone.ly; y <= zone.hy; y++) {
             const d = delta(x, y);
             cells.add((y + d.y) * COLNO + x + d.x);
         }
-        // one zone per row run of the moved cells (the reference save's shape)
         for(let y=0;y<ROWNO;y++) for(let x=1;x<COLNO;x++) if(cells.has(y*COLNO+x)) {
             const lx=x;
             while(x+1<COLNO&&cells.has(y*COLNO+x+1)) x++;
