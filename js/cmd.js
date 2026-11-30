@@ -9,7 +9,7 @@ import { Levitation_hero, Swimming_hero, Passes_walls_hero, uteetering_at_seen_p
 import { worm_cross } from './worm.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
 import { extensionBump, extensionDoorMessage, extensionStep, extensionPickLock, extensionEvent, waterSupport } from './extensions.js';
-import { sokoName } from './extension-branch.js';
+import { branchWaterName, sokoName } from './extension-branch.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import { maybe_adjust_hero_bubble, water_friction } from './mkmaze.js';
 import { newsym, flush_screen, pline, m_at, update_topl, y_n, topl_more, wrap_topl, see_nearby_objects, map_invisible, unmap_object, map_object, canseemon_shared, wall_shows_as_stone, feel_location, stairway_at, stairs_go_down, known_branch_stairs, docrt, docrt_flags, trap_glyph, feel_newsym, covers_objects, show_glyph_cell, hero_glyph, display_nhwindow_message, remember_topl, yn_prompt_history, key2txt, is_cmap_engraving_at, remembered_glyph_sig, displayed_glyph_sig, You_feel, You_hear } from './display.js';
@@ -505,6 +505,8 @@ export function waterbody_name(x, y, sober = false) {
     if (typ === ICE) return hallucinate ? `frozen ${liq('water')}` : 'ice';
     if (typ === POOL) return `pool of ${liq('water')}`;
     if (typ === MOAT) {
+        const named = branchWaterName(x, y);
+        if (named) return hallucinate ? 'deep water' : named;
         if (hallucinate) return `deep ${liq('water')}`;
         if (Is_medusa_level()) return 'shallow sea';
         if (Is_juiblex_level()) return 'swamp';
@@ -994,6 +996,8 @@ export async function rhack(key) {
         // which does nothing and clears both queues.  Left in place it ate the
         // following kick's own canned command.
         if (!game.in_doagain) {
+            // Let the opening command finish its pass before a module observes the queued kick.
+            if (game.extensions?.modules.length && await run_canned_kick(true)) return;
             const stale = cmdq_peek(CQ_CANNED);
             if (stale && stale.typ !== CMDQ_KEY && stale.typ !== CMDQ_EXTCMD) {
                 cmdq_pop(CQ_CANNED);
@@ -1165,15 +1169,18 @@ export async function rhack(key) {
     let npExt = null, npBad = null, npBound = null;
     if (!game._modal_screen && key !== 27)
         game.cmd_bind = cmdbind_get(key & 0xff);
-    const commandName = live_bind_name(key & 0xff);
-    if (!game._modal_screen && commandName && game.extensions?.listeners.has('cmd_before')) {
-        const answer = await extensionEvent('cmd_before', commandName);
+    // Dispatch uses e.g. "move:4" internally. Extensions see ext_func_tab's "moveeast".
+    const boundName = key !== 27 && game.cmd_bind?.cmd?.ef_txt;
+    if (!game._modal_screen && boundName && game.extensions?.listeners.has('cmd_before')) {
+        const answer = await extensionEvent('cmd_before', boundName);
         if (answer === false || answer === 'handled') {
             reset_cmd_vars(true);
             game.context.move = answer === 'handled' ? 1 : 0;
+            if (game.context.move && boundName !== 'kick') game.kickedloc = { x: 0, y: 0 };
             return;
         }
     }
+    const commandName = live_bind_name(key & 0xff);
 
     // C rhack() returns for !key / 0377 / ESC before it ever calls
     // cmdbind_get(); a modal window consumes its keys in the window code.
@@ -3230,10 +3237,12 @@ function canned_kick_queued() {
 // must know it was the kick that ran (canned_kick_ran).
 let canned_kick_ran = false;
 register_process_static(() => { canned_kick_ran = false; });
-async function run_canned_kick() {
-    if (!canned_kick_queued()) return false;
+async function run_canned_kick(queuedPass = false) {
+    if ((!queuedPass && game.extensions?.modules.length) || !canned_kick_queued()) return false;
     cmdq_pop(CQ_CANNED);
-    const res = await dokick();
+    const answer = queuedPass && await extensionEvent('cmd_before', 'kick');
+    if (queuedPass && answer === false) { reset_cmd_vars(true); return true; }
+    const res = answer === 'handled' ? ECMD_TIME : await dokick();
     canned_kick_ran = true;
     game.context.move = (res & ECMD_TIME) ? 1 : 0;
     return true;
@@ -3901,7 +3910,7 @@ async function domove_bump_mon(mtmp, x, y) {
 // repeat); every other caller is a fresh top-level dispatch and keeps the
 // default.
 export async function domove(dx, dy, attemptTracked = true) {
-    await domove_core(dx, dy, attemptTracked);
+    const result = await domove_core(dx, dy, attemptTracked);
     // C ref: hack.c:2990 — domove_core()'s last statement (reached only by a
     // completed move, which is when u.umoved holds) is runmode_delay_output().
     if (game.u?.umoved) await runmode_delay_output();
@@ -3917,6 +3926,7 @@ export async function domove(dx, dy, attemptTracked = true) {
     // domove()'s clear above lands BEFORE the kick and dokick()'s
     // gk.kickedloc survives into this turn's monster-move phase.
     await run_canned_kick();
+    return result; // false distinguishes a hero_step veto from a native travel refusal
 }
 
 // test_move's own messages precede the observation. A level transfer
@@ -4194,7 +4204,7 @@ async function domove_core(dx, dy, attemptTracked) {
         // peaceful/pet's square (giants share squares with boulders) is pushed or
         // refuses the step BEFORE domove_swap_with_pet().
         if (!displaceu && await test_move_boulder(newx, newy)) return;
-        if (!displaceu && !await extensionStep(newx, newy)) return;
+        if (!displaceu && !await extensionStep(newx, newy)) return !!game.context.move;
         // C ref: hack.c:2852 — swim_move_danger() follows test_move() on every
         // !displaceu step, so a pet standing in water/lava is no way around it:
         // "You avoid stepping into the shallow sea." and no swap.
@@ -4735,7 +4745,7 @@ async function domove_core(dx, dy, attemptTracked) {
     // A boulder can share an impassable square (for example, wished iron bars).
     // A refused step must leave that boulder untouched.
     if (await test_move_boulder(newx, newy)) return;
-    if (!await extensionStep(newx, newy)) return;
+    if (!await extensionStep(newx, newy)) return !!game.context.move;
 
     // ── avoid stepping into water/lava (paranoid_confirm:swim) ──  C ref:
     // hack.c domove() -> swim_move_danger(x,y), checked right after test_move()

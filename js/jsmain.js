@@ -559,7 +559,7 @@ export class NethackGame {
         };
 
         // Run game startup
-        await loadExtensions();
+        await (this._loadModules ?? loadExtensions)();
         await newgame(this._nethackrc);
     }
 

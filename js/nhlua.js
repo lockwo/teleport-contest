@@ -94,7 +94,7 @@ import { flip_level } from './sp_lev.js';
 import { gx, gy } from './sp_lev.js';
 import { parse_conf_str, l_get_config_errors } from './cfgfiles.js';
 import { moveloop_core } from './allmain.js';
-import { pline, verbalize, impossible, topl_more } from './display.js';
+import { pline, verbalize, impossible, topl_more, levl_glyph } from './display.js';
 
 const TRUE = true, FALSE = false;
 
@@ -684,9 +684,7 @@ export function nhl_getmap(...args) {
         const t = {};
 
         /* FIXME: some should be boolean values */
-        /* C's rm.glyph is the hero's memory of the square; this port keeps that
-           as remembered_glyph/glyph_symidx rather than one packed int. */
-        nhl_add_table_entry_int(t, 'glyph', loc.glyph_symidx);
+        nhl_add_table_entry_int(t, 'glyph', levl_glyph(loc));
         nhl_add_table_entry_int(t, 'typ', loc.typ);
         nhl_add_table_entry_str(t, 'typ_name', _levltyp_to_name(loc.typ));
         nhl_add_table_entry_str(t, 'mapchr', splev_typ2chr(loc.typ));

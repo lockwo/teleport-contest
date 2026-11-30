@@ -2220,11 +2220,9 @@ export async function arti_invoke_cost(obj) {
 // invoke_* helpers, each of which calls the real port in its own module.
 export async function arti_invoke(obj) {
     if (!obj) return ECMD_OK;                    /* C: impossible() */
-    if (objects[obj.otyp]?.mod_id && objects[obj.otyp].invokable) {
-        if (!await (await import('./extensions.js')).extensionObjectEvent(obj,'invoke'))
-            await pline('Nothing happens.');
+    if (objects[obj.otyp]?.invokable
+        && await (await import('./extensions.js')).extensionObjectEvent(obj, 'invoke'))
         return ECMD_TIME;
-    }
     const oart = get_artifact(obj);
     if (oart === NONART() || !oart.inv_prop) {
         /* a plain crystal ball goes to apply.c use_crystal_ball() */

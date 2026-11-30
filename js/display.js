@@ -5,7 +5,7 @@ import { has_innate } from './exper.js';
 import { mimic_obj_corpsenm, H_UNK, H_IBM, H_DEC, H_UTF8 } from './const.js';
 import { Blind_telepat, Detect_monsters_hero, Deaf_hero, Invis_hero, See_invisible_hero, Levitation_hero, Flying_hero } from './youprop.js';
 import { game, hooks, register_process_static } from './gstate.js';
-import { undo_roots, undo_vars } from './undo.js';
+import { undo_roots, undo_vars, undo_levels_changed } from './undo.js';
 
 import { SYMBOL_BYTES, UTF8_SYMBOLS, SYMSET_META } from './symset-data.js';
 import { cansee, couldsee, Blind, Infravision, vision_recalc,
@@ -679,7 +679,7 @@ export function furniture_mimic_glyph(sym) {
         drawbridgemask: 0,
         waslit: sym === S_litcorr,
     };
-    return terrain_glyph(fake, 0, 0);
+    return native_terrain_glyph(fake, 0, 0);
 }
 
 // C ref: display.c display_monster() — a mimic seen PHYSICALLY_SEEN posing as
@@ -1356,8 +1356,16 @@ export function terrain_glyph(loc, x, y) {
     const desc = game.level?.mapDescriptions?.[`${x},${y}`];
     if (!desc || loc.typ !== game.level.at(x, y)?.typ) return base;
     let glyph = base;
-    if (desc.glyph?.startsWith('S_')) glyph = furniture_mimic_glyph(game.extensions.symbols[desc.glyph]);
-    else if (desc.glyph) glyph = { ...base, ch: desc.glyph, dec: false };
+    if (desc.glyph?.startsWith('S_')) {
+        const symbols = game.extensions.symbols, idx = symbols[desc.glyph];
+        const override = symOverrideChar(desc.glyph, true);
+        // The DEC and Rogue terrain variants are drawn by the furniture painter.
+        // Traps and effects have cmap symbols, but no corresponding terrain type.
+        const symbol = override != null ? { ch: override, dec: false }
+            : _CMAP_TO_TYPE[idx] !== undefined && (useDECgraphics() || rogue_symset())
+                ? furniture_mimic_glyph(idx) : { ch: symbols.defsyms[idx].sym, dec: false };
+        glyph = { ...base, ch: symbol.ch, dec: symbol.dec };
+    } else if (desc.glyph) glyph = { ...base, ch: desc.glyph, dec: false };
     if (desc.color && game.iflags?.use_color !== false) {
         const color = game.extensions.matchColor(desc.color, true);
         glyph = { ...glyph, color: color === 0 ? CLR_BLACK : color };
@@ -7238,7 +7246,7 @@ function _suppress_map_output() {
 }
 // C ref: rm.h struct rm.glyph — the hero's NUMERIC map memory.  See this
 // section's header: the live path uses loc.remembered_glyph instead.
-function levl_glyph(loc) {
+export function levl_glyph(loc) {
     return (loc && loc.glyph != null) ? loc.glyph : GLYPH_UNEXPLORED;
 }
 
@@ -7292,13 +7300,15 @@ export function knowninvisible(mon) {
 
 // C ref: display.c:279 map_background(x, y, show).
 export function map_background(x, y, show) {
+    const loc = game.level?.at(x, y);
+    if (!loc) return;
     const glyph = back_to_glyph(x, y);
-    if (game.level?.flags?.hero_memory) {
-        const lev = game.level.at(x, y);
-        if (lev) lev.glyph = glyph;
-    }
-    if (show)
+    const bg = terrain_background_glyph(loc, x, y);
+    if (game.level.flags.hero_memory) remember_bg(loc, bg, glyph);
+    if (show) {
         show_glyph(x, y, glyph);
+        show_bg_glyph(x, y, bg);
+    }
 }
 
 // C ref: display.c:313 map_engraving(ep, show).
@@ -8060,6 +8070,7 @@ export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors = tru
     };
     const levels = [game.level];
     for (const e of Object.values(game._level_store || {})) levels.push(e?.level);
+    undo_levels_changed();   // stored levels' squares are re-rendered too
     for (const lvl of new Set(levels)) {
         if (!lvl?.at) continue;
         for (let x = 1; x < COLNO; x++)

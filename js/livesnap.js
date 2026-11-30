@@ -44,7 +44,9 @@
 //   exportPresentation() fill the global and presentation parts.
 //
 // Import walk (applyLivesnap, "IMPORT ENTRY" section)
-//   RNG streams, identity, dungeon, object overlays, progress and module state;
+//   withDefaults() first fills in every field a canonical record leaves out
+//   because it equals its schema default (FIELDS.md 1, "Default elision").
+//   Then RNG streams, identity, dungeon, object overlays, progress and module state;
 //   then objects (importObjects: everything else links to them by id); then
 //   each level part through importLevel() into a bundle, the current one
 //   installed as game.level/game.stairs/..., the rest into game._level_store;
@@ -83,6 +85,7 @@ import { monster_by_pmidx } from './makemon.js';
 import { cls, docrt, flush_screen, msghist, remembered_cell, glyph_parts, glyph_from_parts, m_at, Hallucination_u,
     canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, bg_attr, status_restored_init, has_color_or_default } from './display.js';
 import { NO_COLOR } from './terminal.js';
+import { def_oc_syms } from './symbols.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
     OBJ_INVENT, MV_KNOWS_EGG, TIMEOUT, TIMER_OBJECT, MELT_ICE_AWAY, materialnm, CMDQ_KEY, CMDQ_EXTCMD, CMDQ_DIR,
@@ -92,6 +95,7 @@ import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBA
 // types, achievements, properties, object and monster keys, object state
 // kinds, ...) come from it, indexed by their C numbering.
 import REGISTRY from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
+import SCHEMA from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import { GameMap } from './game.js';
 import { ledger_no, maxledgerno } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
@@ -104,6 +108,9 @@ import { create_region, mark_gas_cloud } from './region.js';
 import { water_statics } from './mkmaze.js';
 import { LUA_VER } from './version.js';
 import { NUMMONS } from './disprng.js';
+import { loadSavedModules } from './restore.js';
+import { restoreExtensionReflections } from './extensions.js';
+import { wish_history_list, set_wish_history } from './zap.js';
 
 // ---------------------------------------------------------------- CODECS
 // (FIELDS.md 1 "Field descriptor conventions"; registry enums in
@@ -147,6 +154,7 @@ const letters = (list, codes) => [(v) => list[codes.indexOf(v)], (k) => codes[li
 const CODECS = {
     i: [(v) => v | 0, (v) => v],
     s: [(v) => String(Math.trunc(Number(v ?? 0))), Number],
+    u: [(v) => String(v >>> 0), Number], // an unsigned long (mstrategy's STRAT_APPEARMSG is bit 31)
     b: [(v) => !!v, (v) => v],
     nb: [(v) => !v, (v) => !v],
     str: [(v) => (typeof v === 'string' ? v : ''), (v) => v],
@@ -205,7 +213,16 @@ const CODECS = {
     exclusion: enumOf('down stair|up stair|portal|branch|teleport|up teleport|down teleport|monster generation'),
     corpstat: [(v) => CORPSTAT[v & 3] ?? 'unspecified', (k) => CORPSTAT.indexOf(k)],
     candy: enumOf(vocab('candyWrapper')), // read.c candy_wrappers[], by obj->spe
+    light: enumOf([true, false]), // spe 1 a new candle or lamp, 0 one from a special light
+    flag: enumOf([false, true]),
+    box: enumOf('ordinary|Schrodinger\'s cat|royal coffers'),
+    scare: enumOf('untouched|picked up'),
+    mail: enumOf('normal|bones or wish|written'),
+    terrain: enumOf(vocab('terrain')),
     classes: [(v) => v.map((c) => OBJECT_CLASSES[c]), (ks) => ks.map((k) => OBJECT_CLASSES.indexOf(k))],
+    // flags.pickup_types: the classes' symbols, in the order the option gave them
+    symbols: [(s) => [...(s || '')].map((c) => OBJECT_CLASSES[def_oc_syms.findIndex((o) => o.sym === c)]),
+        (ks) => ks.map((k) => def_oc_syms[OBJECT_CLASSES.indexOf(k)].sym).join('')],
     runmodes: keyed(valued('commandRunMode'), 'none'),
     disco: letters(vocab('discoverySort'), 'osca'),
     loot: letters(vocab('lootSort'), 'nlf'),
@@ -484,7 +501,7 @@ tameness mtame
 fleeTurns mfleetim
 blindTurns mblinded
 frozenTurns mfrozen
-strategy mstrategy s
+strategy mstrategy u
 trapKnowledge mtrapseen s
 intrinsicResistances mintrinsics s
 extrinsicResistances mextrinsics s
@@ -617,6 +634,7 @@ suppressAlertsBefore suppress_alert version
 discoverySort discosort disco="o"
 lootSort sortloot loot="l"
 inventoryClassOrder inv_order classes=${JSON.stringify(OBJECT_CLASS_ORDER)}
+pickupClasses pickup_types symbols
 menuStyle menu_style menu=2
 lootLetterStyle lootabc lootabc
 runDisplayMode runmode runmode=1
@@ -644,8 +662,8 @@ move turn s
 text = nul
 attributes flags gamelog
 `);
-// FIELDS.md 12.2 HistoryState: the message ring and pending line are
-// handled in exportHistory()/applyHistory(); these are the scalars.
+// FIELDS.md 12.2 HistoryState: the message ring, pending line and wish ring
+// (zap.js) are handled in exportHistory()/applyHistory(); these are the scalars.
 const HISTORY = fields(`
 repeatSuppressionMessage _prevmsg str
 versionInformationInitialized lua_ver luaver
@@ -653,6 +671,8 @@ lastMessageKind last_msg msgkind
 lastHidingMonster last_hider monster
 warningArtifactVisibleMonsterCount warn_obj_cnt
 lastCannibalismCheckMove _ate_brains s
+whatDoesIntroShown _dowhatdoes_once b
+lastMentionedDecor iflags.prev_decor terrain
 `);
 // FIELDS.md 4.2 IdentityState: id counters (C's context.ident, hero_seq).
 const IDENTITY = fields(`
@@ -851,6 +871,14 @@ const STATE_FIELDS = {
     'potion origin': fields('fromSink fromsink b'),
     'spellbook study': fields('studyCount spestudied'),
     novel: fields('novelIndex novelidx i=-1\nstudyCount spestudied'),
+    // the kinds C keeps in obj->spe as one of a few values (mkobj.c mksobj(),
+    // mkroom.c's royal coffers, pickup.c, objnam.c, write.c)
+    'light origin': fields('transformedFromSpecialLight spe light'),
+    'special container': fields('specialContents spe box'),
+    'scare monster scroll': fields('pickupState spe scare'),
+    'mail scroll': fields('provenance spe mail'),
+    venom: fields('createdByHero spe flag'),
+    'stack variant': fields('stackVariant spe'),
 };
 const GENERIC_OBJECTS = 18; // objects[1..17] are the per-class generic entries
 const TIN_PREPARATIONS = vocab('tinPreparation');
@@ -947,6 +975,7 @@ const objectOf = (r) => (r ? objectsById.get(r.$ref.split('/').pop()) ?? null : 
 const entityMap = (list, id, rec) => Object.fromEntries(list.map((x) => [id(x), rec(x)]));
 const SPECIES_OBJECTS = new Set(['corpse', 'statue', 'figurine', 'egg', 'tin']);
 const artifactKey = (i) => (i ? modKey(artilist[i]) ?? artilist[i]?.name ?? null : null);
+const artifactIndex = key => artilist.findIndex((_, i) => artifactKey(i) === key);
 function exportObject(o, placement) {
     const kind = stateKind(o.otyp), state = STATE_FIELDS[kind] ?? [];
     const rec = exportFields(o, OBJECT, {
@@ -1010,7 +1039,7 @@ function importObject(rec) {
     if (rec.tinContents) o.spe = rec.tinContents === 'spinach' ? 1 : rec.preparation ? -1 - TIN_PREPARATIONS.indexOf(rec.preparation) : 0;
     if (rec.position) [o.ox, o.oy] = rec.position;
     if (rec.placement.kind === 'migrating') importMigrationPlacement(o, rec.placement);
-    if (rec.artifact) o.oartifact = artilist.findIndex((_, i) => artifactKey(i) === rec.artifact);
+    if (rec.artifact) o.oartifact = artifactIndex(rec.artifact);
     if (rec.condition?.hazardActive) o[o.oclass === 2 ? 'opoisoned' : 'otrapped'] = true;
     const { givenName, attachedMonster, associatedIdentity, billingWeight } = rec.extra ?? {};
     if (givenName || attachedMonster || associatedIdentity || billingWeight) o.oextra = { oname: givenName || null, omailcmd: null,
@@ -1894,6 +1923,7 @@ function exportProgress() {
             deityGender: gender(game.quest_status?.godgend ?? +(align_gtitle(game.initrole, game.u.ualignbase[1]).toLowerCase() === 'goddess')) },
         artifacts: Object.fromEntries(artilist.slice(1).filter((a) => a.name).map((a, i) => // exists: artifact.js arti_exists()
             [artifactKey(i + 1), exportFields({ ...info[i + 1], exists: game.artiexist?.has(i + 1) }, ARTIFACT)])),
+        artifactDiscoveryOrder: (game.artidisco ?? []).filter(Boolean).map(artifactKey),
         monsterVitality: Object.fromEntries([...monsterIndexMap().values()].map((i) =>
             [monsterKey(i), exportFields(game.mvitals?.[i] ?? {}, VITALS)])),
         castleTune: (game.tune ?? []).filter((c) => c && c !== '\0').join(''),
@@ -1948,6 +1978,7 @@ function importProgress(p) {
     importFields(game.quest_status ??= {}, QUEST, p.quest).godgend = gender(p.quest.deityGender);
     game.artiinfo = artilist.map((a, i) => importFields({}, ARTIFACT, p.artifacts?.[artifactKey(i)] ?? {}));
     game.artiexist = new Set(artilist.map((a, i) => (p.artifacts?.[artifactKey(i)]?.exists ? i : 0)).filter(Boolean));
+    game.artidisco = (p.artifactDiscoveryOrder ?? []).map(artifactIndex);
     game.mvitals = [];
     for (const [species, v] of Object.entries(p.monsterVitality ?? {}))
         if (v.born || v.died || v.genocided || v.extinct || v.seenClose || v.photographed)
@@ -2033,7 +2064,27 @@ function importPresentation(p, glyphs) {
 }
 
 // ---------------------------------------------------------------- IMPORT ENTRY
-// applyLivesnap() and its helpers: message history, boot options.
+// applyLivesnap() and its helpers: default expansion, message history, boot options.
+
+// FIELDS.md 1 "Default elision": a canonical record leaves out each field
+// equal to its schema default (x-livesnap-default), and a reader expands
+// them.  A value may match any arm of a oneOf/anyOf; the arms whose `const`
+// members it contradicts are skipped, and no two arms default a field
+// differently.
+const schemaArms = (n) => (n?.$ref ? schemaArms(SCHEMA.$defs[n.$ref.slice(8)]) : (n?.oneOf ?? n?.anyOf)?.flatMap(schemaArms) ?? [n]);
+function expandDefaults(v, node) {
+    if (!v || typeof v !== 'object') return v;
+    const all = schemaArms(node).filter(Boolean);
+    if (Array.isArray(v)) { const items = all.find((a) => a.items)?.items; return items ? v.map((x) => expandDefaults(x, items)) : v; }
+    const fits = all.filter((a) => Object.entries(a.properties ?? {}).every(([k, p]) => !('const' in p) || !(k in v) || p.const === v[k]));
+    const arms = fits.length ? fits : all, props = Object.assign({}, ...arms.map((a) => a.properties).reverse());
+    const extra = arms.find((a) => typeof a.additionalProperties === 'object')?.additionalProperties;
+    const out = {};
+    for (const [k, p] of Object.entries(props)) if (!(k in v) && p['x-livesnap-default']) out[k] = structuredClone(p.default);
+    for (const [k, x] of Object.entries(v)) out[k] = props[k] ?? extra ? expandDefaults(x, props[k] ?? extra) : x;
+    return out;
+}
+export const withDefaults = (record) => ({ ...record, game: expandDefaults(record.game, SCHEMA.$defs.bundle) });
 
 // FIELDS.md 12.2: the ^P ring oldest first, and gt.toplines waiting to join
 // it.  The restored message window starts empty (section 14, "Presentation
@@ -2055,6 +2106,7 @@ function applyHistory(h) {
     game._toplines_move = move(h.pendingMessage);
     importFields(game, HISTORY, h);
     game.gamelog = (h.gameLog ?? []).map((e) => importFields({}, LOG_ENTRY, e));
+    set_wish_history(h.wishHistory ?? []);
     game._toplin = 0;
     game._pending_message = '';
 }
@@ -2072,6 +2124,11 @@ export function bootOptions(record) {
         .filter(([k]) => !new RegExp(`\\b${k}\\s*:`, 'i').test(rc)).map(([k, v]) => `${k}:${v}`);
     if (!/tutorial/i.test(rc)) opts.push('!tutorial');
     return opts.length ? `\nOPTIONS=${opts.join(',')}\n` : '';
+}
+
+export function loadRecordModules(record) {
+    const m = record.game.parts.global.extensions?.[MODULES_V1];
+    return loadSavedModules(record.config.jsModules, m?.moduleState, m?.modules ?? []);
 }
 
 // Install a record over the running game at its command boundary.  The game
@@ -2119,6 +2176,7 @@ export async function applyLivesnap(record) {
     game.migrating_mons = (g.ordering?.migratingMonsters ?? []).map((id) => importMonster(g.entities.monsters[id]));
     game.migrating_objs = (g.ordering?.migratingObjects ?? []).map((id) => objectsById.get(id));
     importHero(g.hero);
+    restoreExtensionReflections();
     importTimers(g, bundles);
     importLights(record, bundles);
     game._object_timer_id = Number(g.identity.nextTimer) - 1;
@@ -2262,6 +2320,9 @@ function exportHero() {
             .map((sp) => ({ spell: objectKey(sp.sp_id), level: sp.sp_lev, knowledge: sp.sp_know })),
     });
     hero.polymorph.appearance = { kind: 'self', value: null };
+    // FIELDS.md 5.1 HeroTrapState: a hero out of the trap (wriggled free of a
+    // bear trap, out of a web) keeps a stale u.utraptype; the kind is "none"
+    if (!u.utrap) hero.trap.kind = 'none';
     hero.riding.steed = u.usteed ? monsterRef(u.usteed) : null;
     hero.swallowing.stuckTo = u.ustuck ? monsterRef(u.ustuck) : null;
     hero.skills.skills = {};
@@ -2378,7 +2439,7 @@ function exportHistory() {
         messages: order.filter((i) => ring.data[i] != null).map((i) => message(ring.data[i], ring.moves?.[i])),
         pendingMessage: game._toplines ? message(game._toplines, game._toplines_move) : null,
         messageRecallOffset: (ring.maxrow - ring.maxcol + ring.rows) % ring.rows, oldestAtNextWrite: ring.data[ring.maxrow] != null,
-        gameLog: (game.gamelog ?? []).map((e) => exportFields(e, LOG_ENTRY)),
+        gameLog: (game.gamelog ?? []).map((e) => exportFields(e, LOG_ENTRY)), wishHistory: wish_history_list(),
     });
 }
 
@@ -2424,7 +2485,9 @@ export function exportLivesnap(config, settings) {
                     rng: { core: exportStream(game.coreCtx), display: game._dispCtx ? exportStream(game._dispCtx) : seededStream(config.seed), lua: seededStream(config.seed) },
                     time: {
                         moves, turnSequence: moves, elapsedSimulationSeconds: '0', realTimeSeconds: '0',
-                        birthDatetime: at.replace(/^(....)(..)(..)(..)(..)(..).*/, '$1-$2-$3T$4:$5:$6Z'),
+                        // FIELDS.md 4.3: config.datetime is local time; tzOffset minutes reach UTC
+                        birthDatetime: new Date(Date.parse(at.replace(/^(....)(..)(..)(..)(..)(..).*/, '$1-$2-$3T$4:$5:$6Z'))
+                            + config.tzOffset * 60000).toISOString().replace(/\.\d+/, ''),
                     },
                     identity: exportFields(game, IDENTITY, { gameId: `game:${config.seed}`,
                         nextDungeonBranch: String(game.branches.length), nextLightSource: String(game.context_ident),

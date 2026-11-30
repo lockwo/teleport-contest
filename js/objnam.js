@@ -490,7 +490,7 @@ const BUFSZ = 256;  /* global.h:389 */
 const NUMOBUF = 12; /* objnam.c:11 */
 
 /* hack.h:61-66 */
-const CXN_NORMAL = 0, CXN_SINGULAR = 1, CXN_ARTICLE = 8, CXN_NOCORPSE = 16;
+const CXN_NORMAL = 0, CXN_SINGULAR = 1, CXN_ARTICLE = 8, CXN_NOCORPSE = 16, CXN_ADDGNDR = 32;
 /* objnam.c:1217-1219 */
 const DONAME_WITH_PRICE = 1, DONAME_VAGUE_QUAN = 2, DONAME_FOR_MENU = 4;
 
@@ -1154,12 +1154,14 @@ function corpse_xname(otmp, adjective, cxn_flags) {
     if (the_prefix)
         nambuf += 'the ';
 
+    const gender = !(cxn_flags & CXN_ADDGNDR) ? ''
+        : (otmp.spe & CORPSTAT_MALE) ? 'male ' : (otmp.spe & CORPSTAT_FEMALE) ? 'female ' : '';
     if (!adjective || !adjective.length) {
-        nambuf += mnam; /* normal case:  newt corpse */
+        nambuf += gender + mnam;
     } else {
         /* adjective positioning depends upon format of monster name */
-        nambuf += possessive ? `${mnam} ${adjective}` /* Medusa's ... corpse */
-            : `${adjective} ${mnam}`;                 /* cursed troll corpse */
+        nambuf += possessive ? `${mnam} ${gender}${adjective}`
+            : `${adjective} ${gender}${mnam}`;
         nambuf = mungspaces(nambuf);
         /* doname() might include a count in the adjective argument */
         if (digit(adjective[0]))
@@ -1668,7 +1670,7 @@ export function singular(otmp, func) {
 // The two internal goto labels are hoisted out of the switch as the
 // `goto_charges` / `goto_ring` blocks below; each label is only ever entered at
 // its top and is followed by `break`, so running it after the switch is exact.
-export function doname_base(obj, doname_flags) {
+export function doname_base(obj, doname_flags, corpseGender = false) {
     let ispoisoned = false;
     const with_price = (doname_flags & DONAME_WITH_PRICE) !== 0,
           vague_quan = (doname_flags & DONAME_VAGUE_QUAN) !== 0,
@@ -1865,7 +1867,8 @@ export function doname_base(obj, doname_flags) {
         if (obj.otyp === CORPSE_) {
             /* (quan == 1) => want corpse_xname() to supply the article,
                (quan != 1) => already have a count or "some" as prefix */
-            const cxarg = (((obj.quan !== 1) ? 0 : CXN_ARTICLE) | CXN_NOCORPSE);
+            const cxarg = ((obj.quan === 1) ? CXN_ARTICLE : 0) | CXN_NOCORPSE
+                | (corpseGender ? CXN_ADDGNDR : 0);
             const save_xnamep = gx.xnamep;
 
             const cxstr = corpse_xname(obj, prefix, cxarg);

@@ -1462,9 +1462,8 @@ function is_whirly_z(ptr) {
 }
 export async function bhitm(mtmp, otmp) {
     if (!mtmp || !otmp) return 0;
-    if (game.extensions?.modules.length) {
-        if (!await extensionAttack(mtmp,extensionMagicKind(otmp))) return 0;
-    }
+    if (otmp.otyp !== WAN_NOTHING && game.extensions?.modules.length
+        && !await extensionAttack(mtmp, extensionMagicKind(otmp))) return 0;
     const u = game.u;
     let ret = 0;
     let wake = true;            /* most 'zaps' should wake monster */
@@ -6737,6 +6736,14 @@ export function wish_history_flush() {
     for (let idx = 0; idx < MAX_WISH_HISTORY_Z; ++idx)
         wish_history[idx] = null;
     wish_history_idx = 0;
+}
+
+// Livesnap HistoryState.wishHistory (FIELDS.md 12.2): the ring oldest first.
+export const wish_history_list = () =>
+    [...wish_history.slice(wish_history_idx), ...wish_history.slice(0, wish_history_idx)].filter((w) => w != null);
+export function set_wish_history(list) {
+    wish_history.fill(null).splice(0, list.length, ...list);
+    wish_history_idx = list.length % MAX_WISH_HISTORY_Z;
 }
 
 // Shows a menu of previous wishes and copies the selection into `buf`, C's

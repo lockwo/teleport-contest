@@ -3404,10 +3404,8 @@ export async function mb_trapped(mtmp, canseeit) {
     mtmp.mstun = 1;
     mtmp.mhp -= rnd(15);
     if (DEADMONSTER(mtmp)) {
-        // mondied(): mondead() detach + relobj + corpse_chance()/make_corpse.
-        // No lifesaving is modelled, so the monster stays dead.
         await mon_kill_leaving(mtmp, false);
-        return true;
+        if (DEADMONSTER(mtmp)) return true;
     }
     mon_learns_traps(mtmp, TRAPPED_DOOR);
     return false;

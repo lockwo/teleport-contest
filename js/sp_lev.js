@@ -212,7 +212,7 @@ export { makemaz_wiz_goal } from './levels/wiz_goal.js';
 import { sobj_at, stackobj, obj_extract_self, obfree } from './invent.js';
 import { flip_worm_segs_vertical, flip_worm_segs_horizontal } from './worm.js';
 import { does_block, block_point, vision_reset } from './vision.js';
-import { walkfrom, create_maze } from './mkmaze.js';
+import { walkfrom, create_maze, pick_vibrasquare_location } from './mkmaze.js';
 import { resists_ston,
          Protection_from_shape_changers } from './mon.js';
 import { m_dowear } from './worn.js';
@@ -220,6 +220,7 @@ import { christen_monst, lookup_novel } from './do_name.js';
 import { in_rooms } from './shkroom.js';
 import { roomAt } from './roomat.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
+import { newsym } from './display.js';
 
 export const gx = { xstart: 1, xsize: COLNO - 1, x_maze_max: (COLNO - 1) & ~1 };
 export const gy = { ystart: 0, ysize: ROWNO, y_maze_max: ROWNO - 1 };
@@ -1846,22 +1847,10 @@ export function fill_special_room(croom) {
     }
 }
 
-// C ref: sp_lev.c room_types[] — the des-file room-type names, in the order
-// get_table_roomtype_opt() searches them.  Only the types the ported levels
-// actually name are listed; anything else falls back to OROOM exactly as an
-// unrecognised name would.
-const ROOM_TYPE_BY_NAME = {
-    ordinary: OROOM, themed: THEMEROOM, throne: COURT, swamp: SWAMP,
-    vault: VAULT, beehive: BEEHIVE, morgue: MORGUE, barracks: BARRACKS,
-    zoo: ZOO, delphi: DELPHI, temple: TEMPLE, anthole: ANTHOLE, cocknest: COCKNEST,
-    leprehall: LEPREHALL, shop: SHOPBASE,
-};
-
-export function lspo_region({ region, type = 'ordinary', irregular = false,
-                              filled = 0, joined = true, lit = -1,
-                              contents = null }) {
+export function lspo_region(spec, fill) {
+    const { region, irregular = false, filled = 0, joined = true, lit = -1, contents } = spec;
     let [dx1, dy1, dx2, dy2] = region;
-    const rtype = ROOM_TYPE_BY_NAME[type] ?? OROOM;
+    const rtype = get_table_roomtype_opt(spec, 'type', OROOM);
     const rlit = litstate_rnd(lit);
 
     dx1 += gx.xstart;
@@ -1871,8 +1860,7 @@ export function lspo_region({ region, type = 'ordinary', irregular = false,
 
     // C ref: sp_lev.c:5651 room_not_needed — a plain rectangular ordinary
     // region only sets lighting (light_region()); no room is created.
-    // arrival_room (not modelled here) is passed by callers as irregular.
-    const room_not_needed = rtype === OROOM && !irregular
+    const room_not_needed = rtype === OROOM && !irregular && !spec.arrival_room
                             && !game.in_mk_themerooms;
     // C: `if (room_not_needed || svn.nroom >= MAXNROFROOMS)` — a full rooms[]
     // array (impossible("Too many rooms on new level!")) also degrades to a
@@ -1909,10 +1897,23 @@ export function lspo_region({ region, type = 'ordinary', irregular = false,
         EXT.topologize(croom);
     }
 
-    if (contents) contents(croom);
-    // C ref: lspo_region() tail — spo_endroom() then add_doors_to_room(troom).
+    if (spl.coder?.n_subroom > 1) return;
+    if (typeof contents === 'function') return region_contents(croom, contents);
+    fill?.(croom);
     add_doors_to_room(croom);
-    return croom;
+}
+
+async function region_contents(croom, contents) {
+    const coder = spl.coder;
+    coder.tmproomlist[coder.n_subroom] = croom;
+    coder.failed_room[coder.n_subroom++] = false;
+    update_croom();
+    try {
+        await contents(l_push_mkroom_table(null, croom));
+    } finally {
+        spo_endroom(coder);
+        add_doors_to_room(croom);
+    }
 }
 
 export function filler_region(x, y) {
@@ -1927,8 +1928,7 @@ export function filler_region(x, y) {
         type: rmtyp,
         irregular: true,
         filled: 1,
-        contents: func,
-    });
+    }, func);
 }
 
 // C ref: themerms.lua — the per-themeroom des.map() contents callback; `name`
@@ -4285,7 +4285,7 @@ const EXT_NAMES = [
     'topologize', 'makecorridors', 'mkstairs', 'level_finalize_topology',
     'makeroguerooms', 'induced_align', 'stairway_add', 'wallification',
     'mineralize', 'create_room', 'create_subroom', 'dig_corridor',
-    'mktrap', 'pick_vibrasquare_location', 'add_door',
+    'mktrap', 'add_door',
     // not ported anywhere in js/ yet
     'mkmap', 'mk_roamer', 'mk_mplayer', 'mdrop_special_objs',
     'remove_monster', 'place_monster', 'mongone', 'poly_when_stoned',
@@ -4936,9 +4936,8 @@ export async function create_trap(t, croom) {
     let mktrap_flags = MKTRAP_MAZEFLAG;
 
     if (t.type === VIBRATING_SQUARE) {
-        EXT.pick_vibrasquare_location();
-        await maketrap(game.inv_pos?.x, game.inv_pos?.y, VIBRATING_SQUARE);
-        return;
+        pick_vibrasquare_location();
+        return maketrap(game.inv_pos.x, game.inv_pos.y, VIBRATING_SQUARE);
     } else if (croom) {
         get_free_room_loc(c, croom, t.coord);
     } else {
@@ -4955,7 +4954,7 @@ export async function create_trap(t, croom) {
     if (t.seen) mktrap_flags |= MKTRAP_SEEN;
     if (t.novictim) mktrap_flags |= MKTRAP_NOVICTIM;
 
-    await EXT.mktrap(t.type, mktrap_flags, null, { x: c.x, y: c.y });
+    return EXT.mktrap(t.type, mktrap_flags, null, c);
 }
 
 // C ref: sp_lev.c:1851 -- one rn2(2).  For a neutral hero (alignment 0) it
@@ -6762,8 +6761,7 @@ export function get_traptype_byname(trapname) {
     return NO_TRAP;
 }
 
-// C ref: sp_lev.c:4396 lspo_trap() -- des.trap().  Note the C bug kept
-// verbatim: the "teledest" table writes gl.launchplace, same as "launchfrom".
+// C ref: sp_lev.c lspo_trap: teledest and launchfrom share one coordinate.
 export async function lspo_trap(...args) {
     const tmptrap = {};
     const xy = { x: -1, y: -1 };
@@ -6795,15 +6793,11 @@ export async function lspo_trap(...args) {
         tmptrap.seen = get_table_boolean_opt(t, 'seen', false);
         tmptrap.novictim = !get_table_boolean_opt(t, 'victim', true);
 
-        if (t.launchfrom != null && typeof t.launchfrom === 'object') {
-            const lc = { x: -1, y: -1 };
-            get_coord(t.launchfrom, lc);
-            game.launchplace = { x: lc.x, y: lc.y };
-        }
-        if (t.teledest != null && typeof t.teledest === 'object') {
-            const lc = { x: -1, y: -1 };
-            get_coord(t.teledest, lc);
-            game.launchplace = { x: lc.x, y: lc.y };
+        for (const point of [t.launchfrom, t.teledest]) {
+            if (point && typeof point === 'object') {
+                tmptrap.endpoint = { x: -1, y: -1 };
+                get_coord(point, tmptrap.endpoint);
+            }
         }
     }
 
@@ -6812,8 +6806,13 @@ export async function lspo_trap(...args) {
     if (xy.x === -1 && xy.y === -1) tmptrap.coord = SP_COORD_PACK_RANDOM(0);
     else tmptrap.coord = SP_COORD_PACK(xy.x, xy.y);
 
-    await create_trap(tmptrap, spl.coder?.croom);
-    game.launchplace = { x: 0, y: 0 };
+    const trap = await create_trap(tmptrap, spl.coder?.croom);
+    if (trap?.ttyp === TELEP_TRAP) {
+        const p = tmptrap.endpoint;
+        if (p && isok(p.x, p.y)) trap.teledest = { x: gx.xstart + p.x, y: gy.ystart + p.y };
+        else delete trap.teledest;
+    }
+    if (trap && game.extensions?.runtimeDes) newsym(trap.tx, trap.ty);
 
     return 0;
 }

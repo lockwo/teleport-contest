@@ -6,9 +6,10 @@
 //   createSession(config, context)  launch a game; resolves with the first
 //       observation and a session API { step, close, exportLivesnap }.
 //   importLivesnap(record, config, context)  check the record's launch
-//       settings (checkImportConfig, README "Refusing a record"), launch from
-//       them with bootOptions() appended to the rc file, play to the first
-//       command prompt, then install the record (livesnap.js applyLivesnap()).
+//       settings (checkImportConfig, README "Refusing a record"), expand the
+//       fields the record leaves at their defaults (livesnap.js withDefaults()),
+//       launch from them with bootOptions() appended to the rc file, play to
+//       the first command prompt, then install the record (applyLivesnap()).
 //
 // Session lifecycle (class Phase2Session)
 //   launch() starts _play(), which runs the engine (NethackGame.start(), then
@@ -44,7 +45,7 @@ import { serializeGrid } from './screen_serialize.js';
 import { NetHackGameOver, NetHackPanic } from './panic.js';
 import { DEC_TO_UNICODE } from './terminal.js';
 import { History, take_history_request, undo_enabled } from './undo.js';
-import { applyLivesnap, exportLivesnap, bootOptions } from './livesnap.js';
+import { applyLivesnap, exportLivesnap, bootOptions, loadRecordModules, withDefaults } from './livesnap.js';
 
 const ROWS = 24, COLS = 80;
 // Engine reads end on this message (jsmain.js runSegment); close() reuses it.
@@ -157,6 +158,7 @@ class Phase2Session {
             const { seed, datetime, nethackrc, tzOffset = 0, configfile_path, jsModules } = this._config;
             const nhGame = new NethackGame({ seed, datetime, tzOffset, nethackrc: nethackrc + (this._bootRc ?? ''),
                 configfile_path, jsModules, storage: this._storage });
+            if (this._bootRecord) nhGame._loadModules = () => loadRecordModules(this._bootRecord);
             nhGame._installCaptureHook = () => {
                 game._preNhgetchHook = () => this._capture();
                 game._animationFrameHook = () => this._captureFrame();
@@ -291,7 +293,9 @@ class Phase2Session {
         for (let i = 0; obs.phase === 'prompt' && i < 50; i++) obs = await this.step('\r');
         if (obs.phase !== 'command') throw new Error('importLivesnap: the launch never reached a command prompt');
         await applyLivesnap(record);
-        // UNDO.md: the restored boundary starts a fresh history.
+        // UNDO.md "Moves": the undo option comes from the save, and the
+        // restored boundary starts a fresh history.
+        game.iflags.undo = record.settings.historyEnabled;
         obs = { ...this._observe('command', boundaryCursor()), rng: [], animationFrames: [] };
         this._history = new History(this._config.historyLimit ?? 100);
         this._history.push(obs);
@@ -385,26 +389,24 @@ export async function createSession(config, context = {}) {
     return { session: sessionApi(session), observation };
 }
 
-// README "Refusing a record": every launch setting must match, and the
-// record's modules must be configured, in order, byte for byte.
+// README "Refusing a record": every launch setting must match.  The record's
+// modules are checked against the configured ones (in order, same id, entry
+// and file bytes) when the launch loads them: restore.js loadSavedModules().
 function checkImportConfig(saved, config) {
     for (const k of ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path']) {
         const want = saved[k] ?? (k === 'tzOffset' ? 0 : undefined), got = config[k] ?? (k === 'tzOffset' ? 0 : undefined);
         if (want !== got) throw new Error(`importLivesnap: config.${k} differs from the record`);
     }
-    const mods = saved.jsModules ?? [];
-    const ids = new Set(mods.map((m) => m.id));
-    const configured = (config.jsModules ?? []).filter((m) => ids.has(m.id));
-    if (JSON.stringify(configured) !== JSON.stringify(mods))
-        throw new Error('importLivesnap: the record\'s modules are not configured as saved');
 }
 
 export async function importLivesnap(record, config = record?.config, context = {}) {
     if (record?.format !== 'mazes-phase2-session-3') throw new Error('importLivesnap: not a mazes-phase2-session-3 record');
     checkImportConfig(record.config, config);
+    record = withDefaults(record);
     if (activeSession) await activeSession.close();
     const session = new Phase2Session(config, context.storage || null);
     session._bootRc = bootOptions(record);
+    session._bootRecord = record;
     activeSession = session;
     try {
         return { session: sessionApi(session), observation: await session.resume(record, await session.launch()) };

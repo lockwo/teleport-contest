@@ -23,7 +23,7 @@ import { trap_predicament } from './insight.js';
 import { t_at as t_at_hk, trapname as trapname_hk, crawl_destination, Levitation_fu, Flying_fu, invocation_pos } from './trap.js';
 import { domove, blocksMove, test_move_quiet, getpos_walkdir, getpos_rushdir, getpos_movecmd_effects, getpos_hint_chars, readchar_core, waterbody_name, cmd_from_func, cmd_visctrl, redraw_cmd } from './cmd.js';
 import { Cmd_spkey, NHKF } from './cmd.js';
-import { moveloop_turn, moveloop_input_redraw, end_turn_callbacks } from './allmain.js';
+import { moveloop_turn, moveloop_input_redraw, end_turn_callbacks, post_command_goto } from './allmain.js';
 import { exercise } from './attrib.js';
 import { A_CON, PICK_ONE, is_pool_or_lava, is_pool, CQ_CANNED, CQ_REPEAT, CMDQ_KEY, CMDQ_DIR, JUMPING, INTRINSIC, DOMOVE_WALK } from './const.js';
 import { objects } from './mkobj.js';
@@ -534,20 +534,7 @@ export function run_stop_for_monster_at(x, y) {
 // Run the per-turn machinery for the step that just elapsed.  C: the top of
 // allmain.c moveloop_core() runs this when svc.context.move is set.
 async function takeTurn() {
-    if (game._lvltport_dest) {
-        const { run_deferred_lvltport } = await import('./do.js');
-        await run_deferred_lvltport();
-    }
-    // C ref: allmain.c moveloop_core():538 `if (u.utotype) deferred_goto();` —
-    // runs right after the hero's move (rhack() or the context.mv continuation
-    // domove()) and BEFORE the next iteration's once-per-turn monster/turn work,
-    // so a portal step that scheduled a level change leaves the level before the
-    // old level's monsters get their turn.  The inline run/travel loops would
-    // otherwise have taken that turn first (bl000 step 1144, magic portal).
-    if (game.u.utotype) {
-        const { deferred_goto } = await import('./do.js');
-        await deferred_goto();
-    }
+    if (!game.extensions?.modules.length) await post_command_goto();
     // C ref: allmain.c:200 — the next moveloop_core() iteration re-enters a
     // wish deferred by term_gone before its context.move block.
     if (game.context?.resume_wish) {
@@ -1059,6 +1046,17 @@ function findtravelpath(mode) {
     return false;
 }
 
+// Native travel charges its first attempt even on a failed path. A module's
+// explicit hero_step veto is free, and end_turn must see the final cost.
+async function travel_step(dx, dy, first) {
+    const result = await domove(dx, dy, first);
+    const charge = first && result !== false;
+    const extended = game.extensions?.modules.length;
+    if (charge && extended) game.context.move = 1;
+    await end_turn_callbacks();
+    if (charge && !extended) game.context.move = 1;
+}
+
 // C ref: cmd.c dotravel_target() feeding hack.c:1268 findtravelpath()'s
 // TRAVP_TRAVEL "if travel to adjacent, reachable location, use normal movement
 // rules" fast path.  There end_running(FALSE) clears context.run and nomul(0)
@@ -1102,15 +1100,8 @@ export async function travel_adjacent_step(tx, ty) {
         c.travel = c.travel1 = c.mv = 0;
         // hack.c:1279 — the fast path zeroes travelcc before taking the step.
         (game.iflags = game.iflags || {}).travelcc = { x: 0, y: 0 };
-        await domove(dx, dy);
-        await end_turn_callbacks();    // allmain.c:558, end of this iteration
-        // C ref: cmd.c rhack():3819 — dotravel_target() returns ECMD_TIME and rhack()
-        // then forces svc.context.move back to TRUE, so the step costs a turn even
-        // when domove_core() refused it (a Stunned/Confused hero's confdir() sent
-        // it diagonally out of a doorway, test_move() zeroing context.move).
-        // travel_walk() below does the same for its first step.
-        c.move = 1;
-        await takeTurn();              // the elapsed turn, taken inline
+        await travel_step(dx, dy, true);
+        if (c.move) await takeTurn();
         // C: reset_cmd_vars() at the top of the next rhack().
         c.run = 0; c.travel = c.travel1 = c.mv = 0;
         // C: nopick is cleared by rhack()'s reset_cmd_vars, not by the end of travel; a hero
@@ -1183,9 +1174,7 @@ async function travel_walk(fastPathFailed = false) {
             // direction the hero really walks), then test_move() onto the hero's
             // own square succeeds and the turn is spent.
             if (!first) c.move = 1;
-            await domove(0, 0, first);
-            await end_turn_callbacks();
-            if (first) { first = false; c.move = 1; }
+            await travel_step(0, 0, first);
             if (c.move) await takeTurn();
             break;
         }
@@ -1196,9 +1185,8 @@ async function travel_walk(fastPathFailed = false) {
         // smudge/bubble block never runs (see domove()'s comment in cmd.js).
         // `first` is still this iteration's pre-update value, true on exactly
         // the one domove() dotravel_target() dispatches fresh.
-        await domove(u.dx, u.dy, first);
-        await end_turn_callbacks();     // allmain.c:558, end of this iteration
-        if (first) { first = false; c.move = 1; }
+        await travel_step(u.dx, u.dy, first);
+        first = false;
         if (!c.move) { game._travel_leftover = false; break; } // blocked move: no turn, travel stops
         await takeTurn();            // the elapsed turn, taken inline
         if ((game.multi ?? 0) <= 0) break;

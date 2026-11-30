@@ -7843,7 +7843,7 @@ export async function mktrap(num, mktrapflags, croom, tm) {
         }
         mktrap_victim(t);
     }
-    return;
+    return t;
 }
 
 // C ref: mklev.c:2316 — a sink, if a free non-doorway square can be found.

@@ -44,7 +44,7 @@ import { check_special_room } from './shkroom.js';
 import { restore_doorindex, restore_level_chains } from './mkroom.js';
 import { encumber_msg, xname, useup, uwep_unweapon } from './invent.js';
 import { change_luck } from './attrib.js';
-import { read_engr_at } from './engrave.js';
+import { read_engr_at, save_engravings } from './engrave.js';
 import { run_object_timers, requeue_level_timers, requeue_global_timers, place_object, next_ident, newoextra, newomonst,
          newomid, new_omailcmd, OMID, has_omid, has_omonst, free_omid,
          SLIME_MOLD, ICE_BOX, age_is_relative, clear_no_charge_on_getlev } from './mkobj.js';
@@ -305,7 +305,7 @@ async function restore_preamble_messages() {
 const UNSAVED_GLOBALS = [
     /* process / option state (rc re-read by the restoring process) */
     'program_state', 'a11y', 'keybind', 'spkeys', 'menu_cmd_alias', 'symset', 'roguesymset',
-    'symoverride', 'apelist', 'preferred_pet', 'plnamelen', 'wsettings',
+    'symoverride', 'apelist', 'preferred_pet', 'plnamelen', 'wsettings', 'configfile_path',
     /* options.c gp.plinemsg_types, gm.menu_colorings, status and condition
        hilites and gr.rfilter: rc-file globals that savegamestate() never
        writes (a RegExp also cannot survive the save blob) */
@@ -405,7 +405,7 @@ function reset_iflags_type_options(fresh) {
 
 // Compare against the configured files before importing any code. A save
 // records a subsequence of the installed modules, never a new source of code.
-async function loadSavedModules(records = [], state = {}) {
+export async function loadSavedModules(records = [], state = {}, identities) {
     const configured = game.extensions?.choices || [];
     const modsSetInConfig = game.extensions?.modsSetInConfig;
     if (!Array.isArray(records) || !isRecord(state))
@@ -424,6 +424,8 @@ async function loadSavedModules(records = [], state = {}) {
             fail('missing or invalid saved state');
         if (Object.hasOwn(entry, 'schema_version') && entry.schema_version !== choice.version)
             fail(`saved schema_version ${entry.schema_version} differs from version ${choice.version}`);
+        if (identities && (identities[enabled.size]?.id !== id || identities[enabled.size].version !== choice.version))
+            fail('saved module identity differs');
         if (!isRecord(rec.files)
             || Object.keys(rec).length !== 3 || rec.entry !== choice.entry
             || Object.keys(rec.files).length !== Object.keys(files).length
@@ -433,10 +435,13 @@ async function loadSavedModules(records = [], state = {}) {
         enabled.add(id);
     }
     if (Object.keys(state).some(id => !enabled.has(id))) throw new TypeError('Unexpected module in saved state');
+    if (identities && identities.length !== enabled.size) throw new TypeError('Unexpected saved module identity');
     configureExtensions(configured.map(choice => choice.record));
     game.extensions.modsSetInConfig = modsSetInConfig;
     for (const choice of game.extensions.choices) choice.enabled = enabled.has(choice.id);
     await loadExtensions();
+    if (identities) for (const [i,m] of game.extensions.modules.entries())
+        if (identities[i].namespace !== (m.content?.namespace ?? null)) extensionError(m.id)('saved namespace differs');
 }
 
 // C ref: restore.c dorecover() + unixmain.c restore_saved_game(), followed by
@@ -705,6 +710,8 @@ export async function dorestore() {
     // for a floor corpse whose rot timer came due on a turn the port's own
     // nh_timeout did not reap.
     await run_object_timers();
+    // restore.c:965 checkpoints the current level, resetting engraving text offsets.
+    if (game.flags.checkpoint !== false) await save_engravings(WRITING);
 
     // C ref: restore.c:933-942. Preserve early raw output before docrt erases it.
     if (game.early_raw_messages && !game.program_state?.beyond_savefile_load) {

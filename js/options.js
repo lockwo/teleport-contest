@@ -54,7 +54,7 @@ let conditions = [], condition_aliases = [];
 // launch config names it (config.configfile_path, default
 // /home/rodney/.nethackrc, phase2/README.md); tty_putstr()'s
 // line-break-on-overflow (ported below as wput()) splits on its exact length.
-function configfile() {
+export function configfile() {
     return game.configfile_path || '/home/rodney/.nethackrc';
 }
 
@@ -241,8 +241,7 @@ export function option_help_lines() {
     wput(L, '');
     wput(L, '                 NetHack Options Help:');
     wput(L, '');
-    wput(L, 'Set options as OPTIONS=<options> in');
-    wput(L, configfile());
+    wput(L, `Set options as OPTIONS=<options> in ${configfile()}`.slice(0, BUFSZ - 1));
     wput(L, 'or use `NETHACKOPTIONS="<options>"\' in your environment');
     wput(L, '(<options> is a list of options separated by commas)');
     wput(L, 'or press "O" while playing and use the menu.');

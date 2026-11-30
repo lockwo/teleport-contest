@@ -4,15 +4,32 @@
 // moves terrain, entities and attached coordinates together, including saved
 // map descriptions, and refreshes walls, vision and the screen.
 import { game } from './gstate.js';
-import { COLNO, ROWNO, STONE, ROOM, CORR, IS_DRAWBRIDGE, DB_DIR,
+import { COLNO, ROWNO, STONE, IS_DRAWBRIDGE, DB_DIR,
     DB_NORTH, DB_SOUTH, DB_EAST, DB_WEST, isok, u_at, xdir, ydir } from './const.js';
-import { show_glyph_cell, newsym, flush_screen, nh_delay_output, docrt,
-    display_nhwindow_message } from './display.js';
+import { show_glyph_cell, show_remembered_glyph_at, glyph_parts, flush_screen,
+    bg_attr, remembered_cell, symOverrideChar, nh_delay_output, docrt, display_nhwindow_message } from './display.js';
+import { S_stone, S_room, S_darkroom, S_corr, S_litcorr } from './symbols.js';
 import { vision_recalc, vision_reset } from './vision.js';
 
 const zero = { x: 0, y: 0 };
 const bridgeWall = { [DB_NORTH]:[0,-1], [DB_SOUTH]:[0,1], [DB_EAST]:[1,0], [DB_WEST]:[-1,0] };
 const launchPoints = trap => [trap.launch, trap.launch2, trap.teledest];
+const openGround = new Set([S_stone, S_room, S_darkroom, S_corr, S_litcorr]);
+
+function displaysOpenGround(loc, x, y) {
+    // Memory identifies the native glyph beneath a projected landmark. It
+    // does not identify a creature, reflection or transient overlay above it.
+    if (u_at(x, y) || loc.disp_monster || loc.disp_warning || loc.disp_region
+        || loc.disp_objotyp || loc.disp_hstatue || loc.disp_trap
+        || game.extensions?.reflections?.[`${x},${y}`]?.painted) return false;
+    const rg = loc.remembered_glyph;
+    return !!rg && rg.ch === loc.disp_ch && !!rg.decgfx === !!loc.disp_decgfx
+        && openGround.has(glyph_parts(loc.glyph).cmap);
+}
+
+function paintCell(x, y, c) {
+    show_glyph_cell(x, y, c.ch, c.color, c.dec, c.attr, true, c.dark, c.pile);
+}
 
 function* roomsIn(list, count) {
     for (const room of list?.slice(0, count) || []) if (room && room.hx >= 0) {
@@ -107,21 +124,26 @@ export async function permuteRectangles(rectangles, order, options = {}) {
             const isHero = u_at(r.x + x, r.y + y);
             hero ||= isHero;
             cells.push({x,y,loc,ch:loc.disp_ch??' ',color:loc.disp_color,dec:loc.disp_decgfx,attr:loc.disp_attr,dark:loc.disp_dark,
-                open:[STONE,ROOM,CORR].includes(loc.typ)&&!loc.disp_monster&&!loc.disp_objotyp&&!loc.disp_trap&&!isHero});
+                pile:loc.disp_pile,open:displaysOpenGround(loc,r.x+x,r.y+y)});
         }
         return {r,cells,hero,terrain,d:deltas[i],open:cells.every(c=>c.open)};
     });
     const moving=images.filter(im=>(im.d.x||im.d.y)&&im.terrain);
     if(moving.length) {
+        const footprints = new Set(moving);
+        const landing = new Map(moving.map(im => [at(im.r.x + im.d.x, im.r.y + im.d.y), im]));
         await display_nhwindow_message();
         const previous=new Set();
+        // The unshifted images on screen are the previous positions for frame one.
+        for (const im of moving) for (const c of im.cells)
+            previous.add((im.r.y + c.y) * COLNO + im.r.x + c.x);
         const total=steps?.reduce((a,b)=>a+b,0);
         const frames=steps?.length??Math.ceil(Math.max(...moving.map(im=>Math.max(Math.abs(im.d.x),Math.abs(im.d.y))))/step);
         let progress=0;
         const paint=(im,ox,oy,pass)=> {
             for(const c of im.cells) if(pass===undefined||c.open===pass) {
                 const x=ox+c.x,y=oy+c.y;
-                if (isok(x,y)) { show_glyph_cell(x,y,c.ch,c.color,c.dec,c.attr,false,c.dark); previous.add(y * COLNO + x); }
+                if (isok(x,y)) { paintCell(x,y,c); previous.add(y * COLNO + x); }
             }
         };
         const background = moving.filter(im => im.open && !im.hero);
@@ -130,11 +152,21 @@ export async function permuteRectangles(rectangles, order, options = {}) {
             progress+=steps?.[frame]??step;
             for(const key of previous) {
                 const x = key % COLNO, y = Math.floor(key / COLNO), i = at(x, y);
-                if(i<0) newsym(x,y);
-                else {
-                    const source=images[order.indexOf(i+1)], r=rectangles[i];
-                    const c = source.cells[(y - r.y) * width + x - r.x];
-                    show_glyph_cell(x,y,c.open?c.ch:' ',c.open?c.color:undefined,c.open&&c.dec,0,false,c.open&&c.dark);
+                if (!footprints.has(images[i])) {
+                    if (map.flags?.hero_memory) show_remembered_glyph_at(x,y);
+                    else {
+                        // Without hero memory the regular flash restorer queries
+                        // live objects. A slide restores only the stored glyph.
+                        const loc = map.at(x,y);
+                        const rg = loc.remembered_glyph ?? remembered_cell(loc.glyph,x,y);
+                        show_glyph_cell(x,y,rg?.ch ?? (symOverrideChar('S_unexplored') || ' '),
+                            rg?.color,rg?.decgfx,bg_attr(rg),false,rg?.darkroom,rg?.pile);
+                    }
+                } else {
+                    const r = rectangles[i];
+                    const c = landing.get(i)?.cells[(y - r.y) * width + x - r.x];
+                    if (c?.open) paintCell(x,y,c);
+                    else show_glyph_cell(x,y,' ');
                 }
             }
             previous.clear();

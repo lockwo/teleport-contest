@@ -7,6 +7,7 @@
 
 import { game } from './gstate.js';
 import { Is_container } from './mkobj.js';
+import { undo_levels_changed } from './undo.js';
 
 // These queries only read the installed declaration and saved module state.
 // Rendering a saved floor's overview must never enter a builder or callback.
@@ -16,6 +17,15 @@ export function extensionLevel(lev = game.u?.uz) {
     const branch = game.extensions?.branch;
     return branch && lev?.dnum === game.sokoban_dnum
         ? branch.definition.levels[branch.definition.levels.length - lev.dlevel] : null;
+}
+
+export function branchWaterName(x, y) {
+    const names = extensionLevel()?.waterNames;
+    if (names) for (const { name, area } of names) {
+        if (!area || (x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3]))
+            return name;
+    }
+    return null;
 }
 
 export function branchState(key) {
@@ -72,10 +82,12 @@ export async function retainStashes() {
     const { add_to_migration } = await import('./mkobj.js');
     const { obj_stop_timers } = await import('./timeout.js');
     const { MIGR_RANDOM } = await import('./const.js');
+    undo_levels_changed();   // the boxes leave their stored levels
     for (const { box, chain, dnum, dlevel } of stashRecords()) {
         if (chain === game.migrating_objs) continue;
         for (const obj of contentsTree([box])) await obj_stop_timers(obj);
         chain.splice(chain.indexOf(box), 1);
+        box.no_charge = 0;
         add_to_migration(box);
         box.owornmask = MIGR_RANDOM;
         box.ox = box.omigr_from_dnum = dnum;

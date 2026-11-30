@@ -1347,9 +1347,7 @@ export async function region_dialogue() {
 export async function done_timeout(how, which) {
     (game._i_special_props ||= new Set()).add(which);   /* affects final disclosure */
     const { done } = await import('./end.js');
-    const { formatkiller } = await import('./topten.js');
-    // C ref: topten.c formatkiller(), also used for the tombstone in end.c.
-    game._killer_name = formatkiller(C.BUFSZ, how, false);
+    game._killer_name = '';
     await done(how);
 
     /* life-saved */

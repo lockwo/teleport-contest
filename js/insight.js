@@ -437,7 +437,7 @@ export function vanquished_ntypes() {
     const mv = game.mvitals;
     if (!mv) return 0;
     let n = 0;
-    for (let i = 0; i < mv.length; i++) if (mv[i]?.died) n++;
+    for (let i = LOW_PM; i < NUMMONS; i++) if (mv[i]?.died) n++;
     return n;
 }
 export function anyVanquished() { return vanquished_ntypes() > 0; }

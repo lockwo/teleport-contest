@@ -14,6 +14,7 @@
 // (objnam.c:3702) and whatever maketrap() / make_grave() draw.
 
 import { game } from './gstate.js';
+import { branchWaterName } from './extension-branch.js';
 import { rn2 } from './rng.js';
 import { feel_newsym } from './display.js';
 import { maketrap, Can_fall_thru } from './trap.js';
@@ -116,12 +117,12 @@ function count_level_features() {
 
 // C ref: pager.c:561 waterbody_name(x, y) with EHalluc_resistance forced on, so
 // the hallucinatory liquid names never apply here.
-function waterbody_name_sober(lev) {
+function waterbody_name_sober(lev, x, y) {
     switch (lev.typ) {
     case LAVAPOOL: return 'molten lava';
     case ICE: return 'ice';
     case POOL: return 'pool of water';
-    case MOAT: return 'moat';
+    case MOAT: return branchWaterName(x, y) ?? 'moat';
     case WATER: return 'wall of water';
     case LAVAWALL: return 'wall of lava';
     default: return 'pool of water';
@@ -200,7 +201,7 @@ export function wizterrainwish(d, out) {
             lev.drawbridgemask = ((lev.drawbridgemask | 0) & ~DB_UNDER) | DB_MOAT;
         }
         del_engr_at(x, y);
-        if (!is_dbridge) out.push(`${An(waterbody_name_sober(lev))}.`);
+        if (!is_dbridge) out.push(`${An(waterbody_name_sober(lev, x, y))}.`);
         else dbterrainmesg(out, 'Moat', lev);
         // C ref: objnam.c:3640 water_damage_chain(level.objects[x][y], TRUE) soaks
         // the floor pile (topmost first, force FALSE: Luck's rn2(20) per object).

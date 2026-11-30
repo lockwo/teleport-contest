@@ -7,7 +7,7 @@
 import { NetHackGameOver, nh_terminate } from './panic.js';
 import { the } from './objnam.js';
 import { rawPrintBias, setFinalCursor, raw_putstr } from './rawprint.js';
-import { MGIVENNAME, OBJ_FREE } from './const.js';
+import { A_ORIGINAL, A_CURRENT, MGIVENNAME, OBJ_FREE } from './const.js';
 import { setONAME } from './const.js';
 import { game } from './gstate.js';
 import { dungeon_display_name, stashBoxes, contentsTree } from './extension-branch.js';
@@ -403,7 +403,7 @@ async function compute_ugrave_arise(mtmp) {
 }
 
 async function make_hero_corpse_and_grave(how) {
-    const BURNING = 5, DISSOLVED = 6, STONING = 8, TURNED_SLIME = 9;
+    const DISSOLVED = 6;
     if (how === PANICKED || how === BURNING || how === DISSOLVED
         || how === STONING || how === TURNED_SLIME)
         return null;
@@ -513,9 +513,13 @@ async function sync_killer_from_text(how) {
     const killer = svk_killer();
     const { killed_by_prefix, formatkiller } = await import('./topten.js');
     if (!text) {
-        /* only svk.killer was filled (explode.c's gas spore blast) */
-        if (killer.name)
-            game._killer_name = formatkiller(256, how, false);
+        if (!killer.name) {
+            // end.c:1064-1070 supplies the default before reporting death.
+            killer.name = DEATHS[how];
+            if (how === GENOCIDED) killer.format = NO_KILLER_PREFIX;
+            else if (how === STARVING || how === BURNING) killer.format = KILLED_BY;
+        }
+        game._killer_name = formatkiller(256, how, false);
         return;
     }
     if (killer.name && formatkiller(256, how, false) === text)
@@ -1266,6 +1270,10 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     if (how < PANICKED) tmp -= Math.trunc(tmp / 10);
     tmp += 50 * (deepest2 - 1);
     if (deepest2 > 20) tmp += 1000 * ((deepest2 > 30) ? 10 : deepest2 - 20);
+    if (how === ASCENDED && u.ualign.type === u.ualignbase[A_ORIGINAL]) {
+        const subtotal = (u.urexp || 0) + tmp;
+        tmp += u.ualignbase[A_CURRENT] === u.ualignbase[A_ORIGINAL] ? subtotal : Math.trunc(subtotal / 2);
+    }
     // C ref: end.c:1452-1459: score the chain populated by keepdogs(TRUE).
     const pets = (how === ESCAPED || how === ASCENDED)
         ? (game.gm?.mydogs || []) : [];
@@ -1914,7 +1922,7 @@ import {
 import { Is_container as is_container_otyp } from './mkobj.js';
 
 // hack.h:484-495 death codes end.js did not already name.
-const CHOKING = 1, POISONING = 2, STARVING = 3, DROWNING = 4;
+const CHOKING = 1, POISONING = 2, STARVING = 3, DROWNING = 4, BURNING = 5;
 const STONING = 8, TURNED_SLIME = 9, TRICKED = 12;
 // hack.h:602-604 killer.format.
 const KILLED_BY_AN = 0, KILLED_BY = 1, NO_KILLER_PREFIX = 2;

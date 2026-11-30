@@ -3363,8 +3363,8 @@ async function doforce() {
         // state — the forcelock occupation's first message then pages it with
         // "--More--".
         await update_topl(picktyp
-            ? `You force ${force_yname(uwep)} into a crack and pry.`
-            : `You start bashing it with ${force_yname(uwep)}.`);
+            ? `You force ${yname(uwep)} into a crack and pry.`
+            : `You start bashing it with ${yname(uwep)}.`);
         // Begin the forcelock occupation (set_occupation(forcelock,...)).  C
         // ref: lock.c doforce(): chance = objects[uwep->otyp].oc_wldam * 2.
         // The forcelock() occupation then runs each turn from the move loop
@@ -3376,15 +3376,6 @@ async function doforce() {
     if (chosen) game._force_box = chosen;
     else await pline('You decide not to force the issue.');
     return 1; // ECMD_TIME — a turn elapses (the move loop advances monsters)
-}
-
-// yname for the wielded weapon in the force message: "your <weapon>".  The
-// base type name comes from the objects table (objclass.h oc_name).
-function force_yname(uwep) {
-    // objects[].name is the bare oc_name; C's yname() -> xname() carries the
-    // artifact/called name ("your Sting", "your +1 war hammer").
-    if (uwep == null) return 'your weapon';
-    return `your ${xname(uwep)}`;
 }
 
 // C ref: lock.c chest_shatter_msg(otmp) — message for a forced-open chest's
@@ -4958,9 +4949,25 @@ async function prefix_got_input(txt, res) {
     return true;
 }
 
+// A queued named command has the same ext_func_tab name as at the '#' prompt.
+async function named_command_override(txt) {
+    const answer = await extensionEvent('cmd_before', txt);
+    if (answer !== false && answer !== 'handled') return null;
+    if (answer === false) {
+        const { reset_cmd_vars } = await import('./cmd.js');
+        reset_cmd_vars(true);
+    }
+    game.context.move = answer === 'handled' ? 1 : 0;
+    return game.context.move;
+}
+
 // C ref: cmd.c rhack() do_cmdq_extcmd -- a CMDQ_EXTCMD entry (queued by an
 // earlier doextcmd() for #repeat) runs its command directly, no '#' prompt.
 export async function run_extcmd_txt(txt) {
+    if (game.extensions?.listeners.has('cmd_before')) {
+        const override = await named_command_override(txt);
+        if (override !== null) return override;
+    }
     const fn = HANDLERS[txt];
     // C ref: cmd.c rhack():3728-3729. A queued extended command is dispatched
     // directly, so its f_text arms the timed occupation BEFORE the first call.
@@ -4986,11 +4993,10 @@ export async function doextcmd() {
         }
         const [txt, flags] = EXTCMDLIST[idx];
         if (game.extensions?.listeners.has('cmd_before')) {
-            const answer = await extensionEvent('cmd_before', txt);
-            if (answer === false || answer === 'handled') {
-                game.context.move = answer === 'handled' ? 1 : 0;
-                if (answer === 'handled') game._ext_tlist = txt;
-                return game.context.move;
+            const override = await named_command_override(txt);
+            if (override !== null) {
+                if (override) game._ext_tlist = txt;
+                return override;
             }
         }
         // C ref: cmd.c:463 can_do_extcmd() — a WIZMODECMD command must be

@@ -1935,6 +1935,13 @@ export async function moveloop_input_redraw() {
     }
 }
 
+// The command's deferred travel precedes its end_turn listeners. Travel
+// queued by those listeners belongs to the following pass.
+export async function post_command_goto() {
+    if (game._lvltport_dest) await (await import('./do.js')).run_deferred_lvltport();
+    if (game.u.utotype) await (await import('./do.js')).deferred_goto();
+}
+
 // C ref: allmain.c:558 — `if (gl.luacore && nhcb_counts[NHCB_END_TURN])
 // nh_callback_run("end_turn")`, the last thing every moveloop_core() iteration
 // does.  hack.js's inline run/travel loops take one iteration per step, so they
@@ -1943,6 +1950,7 @@ export async function moveloop_input_redraw() {
 export async function end_turn_callbacks() {
     const g = game;
     finish_do_repeat();
+    if (g.extensions?.modules.length) await post_command_goto();
     g._end_turn_cb_ran = true;
     // allmain.c:541 — `if (gv.vision_full_recalc) vision_recalc(0)` follows
     // every domove()/rhack() and precedes the NEXT iteration's turn work, so a
@@ -2151,6 +2159,7 @@ async function moveloop_core_body() {
     if ((g.multi ?? 0) < 0) {
         g.context = g.context || {};
         g.context.move = 1;
+        if (g.extensions?.listeners.has('end_turn')) await end_turn_callbacks();
         g._pendingTurn = true;
         return;
     }
@@ -2429,19 +2438,7 @@ async function moveloop_core_body() {
     if (countedWalk) await domove(g.u.dx, g.u.dy, false);
     else await rhack(cmd_key);
 
-    // C ref: allmain.c moveloop_core():538 — `if (u.utotype) deferred_goto();`
-    // fires immediately after rhack() returns.  doread() runs its own copy for
-    // the scroll path (the goto must follow makeknown's exercise draw); this
-    // catches every other scheduler, e.g. a level-teleport trap stepped on
-    // during domove().
-    if (g._lvltport_dest) {
-        const { run_deferred_lvltport } = await import('./do.js');
-        await run_deferred_lvltport();
-    }
-    if (g.u.utotype) {
-        const { deferred_goto } = await import('./do.js');
-        await deferred_goto();
-    }
+    if (!g.extensions?.modules.length) await post_command_goto();
 
     // C ref: allmain.c:541 — `if (gv.vision_full_recalc) vision_recalc(0);`
     // right after rhack()/deferred_goto(), before the next iteration's redraw.
@@ -2452,7 +2449,10 @@ async function moveloop_core_body() {
     // C ref: allmain.c:558 — `if (gl.luacore && nhcb_counts[NHCB_END_TURN])`
     // run nh_callback_run("end_turn") at the tail of moveloop_core(); only the
     // tutorial registers one (nhlib.lua tutorial_turn()).
-    if (!g._end_turn_cb_ran) await end_turn_callbacks();
+    // A run can process the next pass's monster phase inline, then hand back
+    // its (helpless) command half with move set and no input to read.
+    if (!g._end_turn_cb_ran || (g.multi < 0 && g.context.move && g.extensions?.listeners.has('end_turn')))
+        await end_turn_callbacks();
     g._end_turn_cb_ran = false;
 
     // A command that took game time schedules the per-turn work for the

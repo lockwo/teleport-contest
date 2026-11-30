@@ -233,6 +233,7 @@ export async function loadExtensions() {
             try { installed.content = structuredClone(mod.content); }
             catch { fail('content must contain only static data'); }
         }
+        validateContent(installed);
         installed.definition = mod.definition;
         validateDefinition(installed);
         installed.api = await extensionAPI(installed);
@@ -293,12 +294,7 @@ export async function loadExtensions() {
             });
         }
     }
-    // Allocate native table indexes in enabled module order after collecting
-    // declarations. The install view above cannot use the gameplay registry.
-    for (const mod of host.modules) {
-        validateContent(mod);
-        await registerContent(mod);
-    }
+    for (const mod of host.modules) await registerContent(mod);
 }
 
 // Event dispatch (API.md §3): await listeners in registration order and give
@@ -400,7 +396,7 @@ async function extensionAPI(mod) {
                 if(loc.typ===C.STONE && ((loc.wall_info||0)&(C.W_NONDIGGABLE|C.W_NONPASSWALL))) continue;
                 loc.seenv=C.SVALL;
                 if(!V.cansee(x,y)) loc.waslit=true;
-                if(loc.typ===C.SDOOR) loc.wall_info=0;
+                if(loc.typ===C.SDOOR) loc.flags=loc.doormask=loc.wall_info=0;
                 D.map_background(x,y,1);
                 const boulder=game.level.objects.find(o=>o.ox===x&&o.oy===y&&o.otyp===O.BOULDER);
                 if(boulder) D.map_object(boulder,1);
@@ -455,10 +451,11 @@ async function extensionAPI(mod) {
             if (!ordinaryTerrain.includes(loc.typ) && ![C.SDOOR, C.DOOR, C.IRONBARS].includes(loc.typ)) return false;
             const occupied = C.u_at(x, y) || M.mm_mon_at(x, y) || D.vobj_at(x, y);
             if ((water(loc.typ) && (occupied || waterSupport(x, y)))
-                || (loc.typ === typ && (loc.doormask || 0) === doormask)) return false;
+                || (loc.typ === typ && (loc.doormask || loc.wall_info || loc.flags || 0) === doormask)) return false;
             if (kind !== 'open door' && (C.u_at(x, y) || await CMD.obstructed(x,y,true))) return false;
             sp.set_levltyp_lit(x, y, typ, sp.SET_LIT_NOCHANGE);
             loc.doormask = doormask;
+            loc.wall_info = loc.flags = 0;
             loc.horizontal = typ === C.HWALL;
             if (typ === C.DOOR || typ === C.SDOOR) sp.set_door_orientation(x, y);
             V.recalc_block_point(x, y);
@@ -467,11 +464,11 @@ async function extensionAPI(mod) {
         setTerrain: async (x, y, kind) => {
             coordinate(x, y);
             const typ = { floor:C.ROOM, pool:C.POOL, moat:C.MOAT }[kind];
-            if (typ === undefined) invalid('terrain');
+            if (typeof typ !== 'number') invalid('terrain');
             const loc = game.level.at(x, y);
             if (typ === loc.typ || !ordinaryTerrain.includes(loc.typ)) return false;
             sp.set_levltyp_lit(x, y, typ, sp.SET_LIT_NOCHANGE);
-            loc.flags = loc.horizontal = 0;
+            loc.flags = loc.doormask = loc.wall_info = loc.horizontal = 0;
             V.recalc_block_point(x, y); game.vision_full_recalc = 1;
             if (typ !== C.ROOM) await (await import('./dig.js')).liquid_flow(x, y, typ, null);
             else {
@@ -483,7 +480,8 @@ async function extensionAPI(mod) {
         },
         reflect: async (sx, sy, x, y) => {
             coordinate(sx, sy); coordinate(x, y);
-            (game.extensions.reflections ||= {})[`${x},${y}`] = [sx, sy];
+            const source = (game.extensions.reflections ||= {})[`${x},${y}`] ||= [];
+            source[0] = sx; source[1] = sy; // retain whether the previous image needs erasing
             return D.extensionReflection(x, y);
         },
         unreflect: async (x, y) => {
@@ -505,7 +503,8 @@ async function extensionAPI(mod) {
     des.map = spec => sp.lspo_map({ ...spec, in_themerooms: false });
     des.region = (region, lit) => {
         if (!lit) return sp.lspo_region(region);
-        sp.splev_region_lit(...region._extensionBounds, lit === 'lit');
+        sel.selection_iterate(lit === 'lit' ? sel.l_selection_grow(region) : region,
+            (x, y) => sp.sel_set_lit(x, y, lit === 'lit'));
     };
     des.map_description = spec => {
         const x = spec.x + sp.gx.xstart, y = spec.y + sp.gy.ystart;
@@ -534,12 +533,7 @@ async function extensionAPI(mod) {
         sp.gx.xstart=sp.gy.ystart=0; sp.gx.xsize=80; sp.gy.ysize=21;
         game.extensions.runtimeDes=true;
         try {
-            const result=await fn(...args);
-            if(name==='trap') {
-                const t=args[0],x=t.x??t.coord?.[0],y=t.y??t.coord?.[1];
-                if(C.isok(x,y)) D.newsym(x,y);
-            }
-            return result;
+            return await fn(...args);
         } finally {
             Object.assign(state,saved); Object.assign(sp.gx,gx); Object.assign(sp.gy,gy);
             game.extensions.runtimeDes=false;
@@ -552,8 +546,7 @@ async function extensionAPI(mod) {
         yn: question => yn_function(question, 'yn', 'n', false),
         passage: async text => {
             if (typeof text !== 'string' || text.length > 65536 || /[^\x20-\x7e\n]/.test(text)) invalid('passage');
-            const { display_text_window } = await import('./pager.js');
-            await display_text_window(wrapExtensionText(text,76));
+            await I.tty_text_window(wrapExtensionText(text,76));
         },
         monster: {
             create: async (spec,x,y) => {
@@ -739,9 +732,7 @@ async function extensionAPI(mod) {
         selection: { area: (x1, y1, x2, y2) => {
             const relative = game.extensions.building || game.extensions.runtimeDes;
             const dx = relative ? sp.gx.xstart : 0, dy = relative ? sp.gy.ystart : 0;
-            const selection = sel.l_selection_fillrect(null, x1 + dx, y1 + dy, x2 + dx, y2 + dy);
-            selection._extensionBounds = [x1, y1, x2, y2];
-            return selection;
+            return sel.l_selection_fillrect(null, x1 + dx, y1 + dy, x2 + dx, y2 + dy);
         } },
         // Semantic queries and state (API.md §1).
         hero: oid => {
@@ -903,7 +894,7 @@ export function objectView(obj) {
     const type = objects[obj.otyp];
     return { oid: obj.o_id, id: type.name, type: type.mod_id ?? type.name,
         quantity: obj.quan, class: game.extensions.symbols.def_oc_syms[type.oclass].sym,
-        material: C.materialnm[type.material] === 'stone' ? 'mineral' : C.materialnm[type.material] ?? 'mysterious',
+        material: C.materialnm[type.material] ?? 'mysterious',
         called: obj.oextra?.oname ?? null, eroded: obj.oeroded || 0,
         artifact: AR?.artilist[obj.oartifact]?.mod_id ?? null, locked: !!obj.olocked, broken: !!obj.obroken };
 }
@@ -1042,7 +1033,7 @@ export function wrapExtensionText(text, width) {
     for (let line of text.replace(/\n$/,'').split('\n')) {
         while (line.length > width) {
             const space = line.lastIndexOf(' ',width);
-            const end = space > 0 ? space : width;
+            const end = space >= 0 ? space : width;
             lines.push(line.slice(0,end));
             line = line.slice(end + (line[end] === ' ' ? 1 : 0));
         }
