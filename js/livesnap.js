@@ -81,7 +81,7 @@ import { align_gtitle, roles, races, aligns } from './role.js';
 import { WEAPON_ODIR } from './monmove.js';
 import { monster_by_pmidx } from './makemon.js';
 import { cls, docrt, flush_screen, msghist, remembered_cell, glyph_parts, glyph_from_parts, m_at, Hallucination_u,
-    canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, bg_attr, status_restored_init } from './display.js';
+    canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, bg_attr, status_restored_init, has_color_or_default } from './display.js';
 import { NO_COLOR } from './terminal.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
@@ -177,6 +177,9 @@ const CODECS = {
     lootabc: either('object/inventory/both', 'a/b/c'),
     orientation: either('endpoint B upward', 'endpoint A upward'),
     room: enumOf(vocab('roomType')),
+    // mapseen_feat msalign (Amask2msa()) and shoptype; 0 none or mixed, SHOPBASE-1 untended
+    msa: enumOf([null, 'chaotic', 'neutral', 'lawful']),
+    shopseen: enumOf(vocab('roomType').map((k, i, a) => (!i ? null : a[i + 1] === 'shop base' ? 'untended' : k))),
     trap: enumOf(TRAPS),
     role: enumOf(roles.map((r) => r.name.m.toLowerCase())),
     race: enumOf(races.map((r) => r.noun)),
@@ -236,6 +239,12 @@ const CODECS = {
     roomno: [(n) => `room:${n - ROOMOFFSET}`, (id) => entityNumber(id) + ROOMOFFSET],
     rooms: [(v) => (v || []).map((n) => `room:${n - ROOMOFFSET}`), (ids) => ids.map((id) => entityNumber(id) + ROOMOFFSET)],
     endpoint: [(d) => endpoint(d), (e) => unendpoint(e)],
+    // ball.c bc_order(): BCPOS_DIFFER, BCPOS_CHAIN (on top), BCPOS_BALL
+    bcorder: [(v) => [[], ['ball', 'chain'], ['chain', 'ball']][v | 0], (a) => (a.length ? 1 + (a[0] === 'chain') : 0)],
+    // u.bglyph/u.cglyph: the remembered cell under the ball or chain, with its glyph
+    ucell: [(c) => wireGlyph(c?.glyph), (g) => { const n = glyphNumber(g); return n == null ? null : { ...remembered_cell(n), glyph: n }; }],
+    // files.c choose_passage()'s context.novel.pasg[MAXPASSAGES], the first count unused
+    pasg: [(n) => n?.pasg?.slice(0, n.count) ?? [], (a) => ({ pasg: [...a, ...Array(30 - a.length).fill(0)] })],
     oref: [(o) => objectRef(o), (r) => objectOf(r)],
     travel: [(c) => (c?.x > 0 ? [c.x, c.y] : null), (t) => (t ? { x: t[0], y: t[1] } : { x: 0, y: 0 })],
     property: [(id) => PROPERTIES[id - 1][0], (key) => PROPERTIES.findIndex(([k]) => k === key) + 1],
@@ -353,10 +362,17 @@ swallowing.swallowedTurns uswldtim
 riding.gallopTurns ugallop
 riding.totalRidingTurns urideturns s
 punishment.feltMask bc_felt
+punishment.ball uball oref
+punishment.chain uchain oref
+punishment.displayOrder bc_order bcorder
+punishment.ballUnderlyingGlyph bglyph ucell
+punishment.chainUnderlyingGlyph cglyph ucell
 mortality umortality
 moneyAtStart umoney0 s
 vaultTurns uinvault
 sleepStartMove usleep s
+lycanthropeSpecies ulycn species
+graveAriseSpecies ugrave_arise species
 confuseMonsterCharges umconf
 creamBlindnessTurns ucreamed
 inWater uinwater b
@@ -701,6 +717,7 @@ type = engr
 stylus = oref`)}
 splitObjects.parent objsplit.parent_oid oid
 splitObjects.child objsplit.child_oid oid
+novel.passageIndices novel pasg
 novel.object novel.id oid
 novel.passageCount novel.count
 ${group('achievementTracking', 'achieveo', `
@@ -1126,7 +1143,8 @@ function wireGlyph(glyph) {
         const detail = p.kind === 'corpse' ? { kind: 'corpse', species: monsterKey(p.pm) }
             : p.kind === 'statue' ? { kind: 'statue', species: monsterKey(p.pm), gender: GENDER(p.female) }
               : p.otyp > 0 && p.otyp < GENERIC_OBJECTS ? { kind: 'object class', objectClass: OBJECT_CLASSES[p.otyp] }
-                : { kind: 'object', object: objectKey(p.otyp) };
+                : isAppearance(p.otyp) ? { kind: 'appearance', appearance: objectKey(p.otyp) } // a hallucinated one
+                  : { kind: 'object', object: objectKey(p.otyp) };
         return p.pile ? { kind: 'object', detail, pileTop: true } : { kind: 'object', detail };
     }
     case 'cmap': {
@@ -1155,7 +1173,7 @@ function glyphNumber(g) {
     const pile = !!g.pileTop;
     if (d.kind === 'corpse') return glyph_from_parts({ kind: 'corpse', pile, pm: monsterByKey(d.species) });
     if (d.kind === 'statue') return glyph_from_parts({ kind: 'statue', pile, pm: monsterByKey(d.species), female: d.gender === 'female' });
-    const otyp = d.kind === 'object class' ? OBJECT_CLASSES.indexOf(d.objectClass) : objectByKey(d.object);
+    const otyp = d.kind === 'object class' ? OBJECT_CLASSES.indexOf(d.objectClass) : objectByKey(d.object ?? d.appearance);
     return glyph_from_parts({ kind: 'object', pile, otyp });
 }
 
@@ -1469,6 +1487,7 @@ const LIVE_LEVEL = { level: 'level', stairs: 'stairs', utrack: '_utrack', utcnt:
     regions: 'regions', max_regions: 'max_regions', billobjs: 'billobjs' };
 const currentBundle = () => ({ omoves: game.moves,
     ...Object.fromEntries(Object.entries(LIVE_LEVEL).map(([k, member]) => [k, game[member]])) });
+const install = (b) => Object.entries(LIVE_LEVEL).forEach(([k, member]) => { game[member] = b[k]; });
 
 function exportLevel(b, ledger) {
     const lev = b.level, levelId = `level:${ledger}`;
@@ -1728,6 +1747,8 @@ water
 lava
 ice
 shops nshop
+shopType shoptype shopseen
+altarAlignment msalign msa
 temples ntemple`)}
 ${group('flags', 'flags', `
 notReachable notreachable
@@ -1844,12 +1865,31 @@ function exportKillers() {
     for (let d = k?.next; d; d = d.next) delayed.push(exportFields(d, DELAYED_KILLER));
     return { immediateKiller: k?.name ? exportFields(k, KILLER) : null, delayedKillers: delayed };
 }
+// FIELDS.md QuestState: quest.c's svq.quest_status, under its C names.
+const QUEST = fields(`
+firstHomeReached first_start
+metLeader met_leader
+readinessRejections not_ready i
+leaderAngry pissed_off
+questAssigned got_quest
+leaderKilled killed_leader
+firstLocateReached first_locate
+goalVisits made_goal i
+metNemesis met_nemesis
+nemesisKilled killed_nemesis
+fightingNemesis in_battle
+cheatingDetected cheater
+touchedArtifact touched_artifact
+receivedThanks got_thanks
+leaderDead leader_is_dead
+leader leader_m_id monster
+`, 'b');
 function exportProgress() {
     const quest = QUEST_ROLE_DATA[roles[game.initrole].filecode] ?? {};
     const [gender] = CODECS.gender;
     const info = game.artiinfo ?? [];
     return {
-        quest: { readinessRejections: game.quest_status?.not_ready | 0, goalVisits: game.quest_status?.goal_visits | 0,
+        quest: { ...exportFields(game.quest_status ?? {}, QUEST),
             leaderGender: gender(game.quest_ldrgend ?? quest.ldrgend), nemesisGender: gender(game.quest_nemgend ?? quest.nemgend),
             deityGender: gender(game.quest_status?.godgend ?? +(align_gtitle(game.initrole, game.u.ualignbase[1]).toLowerCase() === 'goddess')) },
         artifacts: Object.fromEntries(artilist.slice(1).filter((a) => a.name).map((a, i) => // exists: artifact.js arti_exists()
@@ -1905,8 +1945,7 @@ function importProgress(p) {
     const [, gender] = CODECS.gender;
     game.quest_ldrgend = gender(p.quest.leaderGender);
     game.quest_nemgend = gender(p.quest.nemesisGender);
-    Object.assign(game.quest_status ??= {}, { godgend: gender(p.quest.deityGender),
-        not_ready: p.quest.readinessRejections, goal_visits: p.quest.goalVisits });
+    importFields(game.quest_status ??= {}, QUEST, p.quest).godgend = gender(p.quest.deityGender);
     game.artiinfo = artilist.map((a, i) => importFields({}, ARTIFACT, p.artifacts?.[artifactKey(i)] ?? {}));
     game.artiexist = new Set(artilist.map((a, i) => (p.artifacts?.[artifactKey(i)]?.exists ? i : 0)).filter(Boolean));
     game.mvitals = [];
@@ -1928,10 +1967,13 @@ function importProgress(p) {
 const monsterCell = (g, x, y) => remembered_cell(glyphNumber(g), x, y);
 const lookalike = (l, x, y) => Array.from({ length: NUMMONS }, (_, pm) => pm).find((pm) => {
     const c = monsterCell({ kind: 'monster', species: monsterKey(pm), presentation: 'normal' }, x, y);
-    return c.ch === l.disp_ch && c.color === (l.disp_glyph_color ?? l.disp_color);
+    return c.ch === l.disp_ch && has_color_or_default(c.color, true) === (l.disp_glyph_color ?? l.disp_color)
+        && !c.color === !!l.disp_dark; // CLR_BLACK draws dark
 });
 function drawnGlyph(x, y, l) {
     const u = game.u, hero = x === u.ux && y === u.uy, m = hero ? null : m_at(x, y);
+    if (l.disp_warning) return { x, y, glyph: { kind: 'warning', level: +l.disp_ch } };
+    if (l.disp_region && !hero) return { x, y, glyph: { kind: 'terrain', symbol: l.disp_region === 'poison' ? 'poison cloud' : 'cloud' } };
     if (!hero && !(l.disp_monster && m)) return null;
     const pm = hero ? u.umonnum : Hallucination_u() ? lookalike(l, x, y) ?? m.data.pmidx : m.data.pmidx;
     const female = hero ? !!game.flags.female : !!m.female;
@@ -1972,14 +2014,16 @@ mapWindow.highlightObjectPiles flags.hilite_pile b
 function importPresentation(p, glyphs) {
     const drawn = new Set((p?.drawnGlyphs ?? []).map((d) => d.y * COLNO + d.x));
     forCells(game.level, (l, x, y, i) => {
-        if (!x || l.glyph === glyphs[i]) return;
+        // also a cloud or warning docrt() drew that the exporter's screen did not show
+        if (!x || (l.glyph === glyphs[i] && !((l.disp_region || l.disp_warning) && !drawn.has(i)))) return;
         l.glyph = glyphs[i];
         const rg = l.remembered_glyph = l.glyph == null ? undefined : remembered_cell(l.glyph, x, y);
         if (rg && !drawn.has(i)) show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg), false, !!rg.darkroom);
     });
-    for (const { x, y, glyph } of Hallucination_u() ? p?.drawnGlyphs ?? [] : []) {
-        const c = glyph.kind === 'monster' && !(x === game.u.ux && y === game.u.uy) && monsterCell(glyph, x, y);
-        if (c) show_glyph_cell(x, y, c.ch, c.color, false, 0), game.level.at(x, y).disp_monster = true;
+    for (const { x, y, glyph } of p?.drawnGlyphs ?? []) {
+        const halluc = glyph.kind === 'monster' && Hallucination_u() && !(x === game.u.ux && y === game.u.uy);
+        const c = halluc ? monsterCell(glyph, x, y) : glyph.kind === 'warning' && remembered_cell(glyphNumber(glyph));
+        if (c) show_glyph_cell(x, y, c.ch, c.color, false, 0), game.level.at(x, y)[halluc ? 'disp_monster' : 'disp_warning'] = true;
     }
     const text = (p?.messageWindow?.currentMessages ?? []).join('\n');
     if (!text) return;
@@ -2067,7 +2111,7 @@ export async function applyLivesnap(record) {
         }
     }
     game._level_store = store;
-    for (const [k, member] of Object.entries(LIVE_LEVEL)) game[member] = current[k];
+    install(current);
     game.fmon = game.level.monsters;
     // 3. Global entities (FIELDS.md 10.1-10.3), hero (5.1), player and
     //    options (4.5, 4.6), command context (12.1), history (12.2),
@@ -2092,8 +2136,11 @@ export async function applyLivesnap(record) {
     importKnowledge(g.knowledge);
     // 4. Derivations the engine keeps instead of the record: drawn memory,
     //    encumbrance, vision, status line and screen.
-    // Draw remembered squares with each level's own map in place.
-    for (const b of [...Object.values(store), current]) { game.level = b.level; renderMemory(b.level); }
+    // Draw remembered squares with each level's own map, stairs and place in
+    // the dungeon (its wall colors) in effect.
+    const here = currentBundle(), uz = game.u.uz;
+    for (const [id, b] of bundles) { install(b); game.u.uz = ledgerLevel(entityNumber(id)); renderMemory(b.level); }
+    install(here); game.u.uz = uz;
     // Derived from the restored inventory (pickup.c encumber_msg()'s oldcap
     // follows the game's own last check, which saw this same load).
     game._curcap = near_capacity();
@@ -2217,7 +2264,6 @@ function exportHero() {
     hero.polymorph.appearance = { kind: 'self', value: null };
     hero.riding.steed = u.usteed ? monsterRef(u.usteed) : null;
     hero.swallowing.stuckTo = u.ustuck ? monsterRef(u.ustuck) : null;
-    hero.punishment.ballUnderlyingGlyph = hero.punishment.chainUnderlyingGlyph = { kind: 'unexplored' };
     hero.skills.skills = {};
     for (let i = 0; i < SKILL_COUNT; i++)
         hero.skills.skills[P_NAME(i, -1)] = { current: p_skill_of(i), maximum: p_max_skill_of(i), advance: p_advance_of(i) };

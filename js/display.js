@@ -1721,7 +1721,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
 // which never emit ESC[30m or ESC[37m (e.g. a goblin/Uruk-hai 'o' shows as
 // terminal default).  Map both to NO_COLOR here rather than touch the frozen
 // terminal serializer.
-function has_color_or_default(color, colorOn = game.iflags?.use_color !== false) {
+export function has_color_or_default(color, colorOn = game.iflags?.use_color !== false) {
     // C ref: display.c reset_glyphmap tail — "Turn off color if no color
     // defined, or rogue level w/o PC graphics": every glyph on the Rogue level
     // loses its colour unless HAS_ROGUE_IBM_GRAPHICS (SYMHANDLING(H_IBM)),
@@ -7041,7 +7041,8 @@ export function remembered_cell(glyph, x, y) {
     }
     case 'monster': case 'warning': {
         const mon = monster_by_pmidx(p.pm ?? 0);
-        return { ch: p.kind === 'warning' ? String(p.level) : mlet_sym(mon, 'x'), color: mon?.mcolor ?? NO_COLOR, decgfx: false };
+        return { ch: p.kind === 'warning' ? String(p.level) : mlet_sym(mon, 'x'),
+            color: p.kind === 'warning' ? WARNSYMS[p.level].color : mon?.mcolor ?? NO_COLOR, decgfx: false };
     }
     }
     const loc = game.level?.at(x, y), idx = p.cmap;
