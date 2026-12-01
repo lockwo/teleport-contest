@@ -14,12 +14,12 @@ import { rn2, rn1, rnd, rnl, d } from './rng.js';
 import { pline, newsym, m_at, show_glyph_cell, update_topl, urgent_topl, topl_more, y_n,
          bot, flush_screen, canseemon_shared, map_invisible, unmap_object, shieldeff,
          impossible, display_nhwindow_message, useDECgraphics, You_hear, You_feel, Deaf_hero,
-         Hallucination_u as Hallucination, nh_delay_output } from './display.js';
+         Hallucination_u as Hallucination, nh_delay_output, newsym_force } from './display.js';
 import { getobj, makeknown, useupall, useup, delobj, GETOBJ_SUGGEST, GETOBJ_EXCLUDE,
          GETOBJ_NOFLAGS, xname, near_capacity, check_capacity, splitobj, delobj_core, obfree,
          obj_extract_self, sobj_at, encumber_msg, is_weptool, update_inventory,
          display_minventory, worn_extrinsic, worn_blocked, yname, Ring_gone, setnotworn, body_part, distant_name_pub, display_cinventory,
-         set_cknown_lknown, newsym_force, display_binventory, stackobj, useupf, shk_your, Tobjnam, adj_abon_attrib } from './invent.js';
+         set_cknown_lknown, display_binventory, stackobj, useupf, shk_your, Tobjnam, adj_abon_attrib } from './invent.js';
 import { makeplural } from './plural.js';
 import { simpleonames } from './objnam.js';
 import { mon_mr } from './monmr_data.js';

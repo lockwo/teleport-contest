@@ -11,7 +11,7 @@ import { game, hooks, svc_context_run, register_process_static } from './gstate.
 import { Blind } from './vision.js';
 import { read_engr_at } from './engrave.js';
 import { rn2, rnd, d } from './rng.js';
-import { pline, bot, m_at, newsym, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u } from './display.js';
+import { pline, bot, m_at, newsym, newsym_force, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u } from './display.js';
 import { rndmonnam } from './do_name.js';
 import { short_oname, thesimpleoname, the, The } from './objnam.js';
 import {
@@ -41,7 +41,7 @@ import {
     SORTLOOT_LOOT, SORTLOOT_INVLET, SORTLOOT_PACK, SORTLOOT_PETRIFY,
     GETOBJ_EXCLUDE, GETOBJ_EXCLUDE_SELECTABLE, GETOBJ_DOWNPLAY, GETOBJ_SUGGEST,
     objects_at, query_objlist_menu, splitobj,
-    obj_extract_self, obfree, ynq, newsym_force, encumber_msg,
+    obj_extract_self, obfree, ynq, encumber_msg,
     stackobj, trycall, useup, useupf, hold_another_object,
     remove_worn_item, g_at, renderWindowScreen, bimanual, is_weptool, welded,
     weldmsg, setuswapwep, setuqwep,

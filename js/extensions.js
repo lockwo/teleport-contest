@@ -68,7 +68,7 @@ import { objects, NATIVE_OBJECT_COUNT, base_oc_weight, base_oc_cost,
     RING_CLASS, POTION_CLASS, SCROLL_CLASS, WAND_CLASS, SPBOOK_CLASS,
     COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS } from './mkobj.js';
 import { validateContent, validateDefinition, extensionEvents, rewriteModuleImports, checkExtensionState,
-    extensionError, fields, plain, isRecord, attacks, damages, resistances, sounds, monsterNumbers,
+    extensionError, fields, plain, isRecord, canonicalJSON, attacks, damages, resistances, sounds, monsterNumbers,
     boxPrototypes } from './extension-validate.js';
 import { undo_rebuild } from './undo.js';
 
@@ -100,10 +100,8 @@ export function configureExtensions(records = []) {
         if (table?.length > NUMMONS) table.length = NUMMONS;
     const ids = new Set();
     const choices = Array.from(records, record => {
-        const fail = extensionError(record?.id);
-        if (!isRecord(record)
-            || Object.keys(record).length !== 3 || !['id','entry','files'].every(k => Object.hasOwn(record,k)))
-            fail('expected id, entry, files');
+        const fail = extensionError(record?.id), keys = ['id', 'entry', 'files'];
+        fields(record, keys, 'module record', fail, keys);
         if (!isRecord(record.files)) fail('files must be an object');
         const paths = new Set();
         for (const [path, source] of Object.entries(record.files)) {
@@ -428,13 +426,11 @@ async function extensionAPI(mod) {
             return !!game.level.at(x, y).lit || !!(game.viz_array?.[y]?.[x] & C.TEMP_LIT);
         },
         setDescription: async (x, y, text, color, glyph) => {
-            coordinate(x, y);
             if (text === null && (color != null || glyph != null)) throw new TypeError('Cleared description has overrides');
-            validateDescription(text,color,glyph);
-            const descriptions = game.level.mapDescriptions ||= {};
+            const key = descriptionKey(x, y, text, color, glyph), descriptions = game.level.mapDescriptions ||= {};
             const value = text === null ? undefined : { text, ...(color == null ? {} : { color }),
                 ...(glyph == null ? {} : { glyph }) };
-            const key = `${x},${y}`, old = descriptions[key];
+            const old = descriptions[key];
             if (old?.text === value?.text && old?.color === value?.color && old?.glyph === value?.glyph) return false;
             if (value) descriptions[key] = value;
             else delete descriptions[key];
@@ -507,12 +503,9 @@ async function extensionAPI(mod) {
             (x, y) => sp.sel_set_lit(x, y, lit === 'lit'));
     };
     des.map_description = spec => {
-        const x = spec.x + sp.gx.xstart, y = spec.y + sp.gy.ystart;
-        coordinate(x,y);
         if (spec.text === null) throw new TypeError('Missing map description');
-        validateDescription(spec.text,spec.color,spec.glyph);
+        const key = descriptionKey(spec.x + sp.gx.xstart, spec.y + sp.gy.ystart, spec.text, spec.color, spec.glyph);
         const descriptions = game.level.mapDescriptions ||= {};
-        const key = `${x},${y}`;
         if (descriptions[key]) throw new TypeError('Duplicate map description');
         descriptions[key] = { text: spec.text, glyph: spec.glyph, color: spec.color };
     };
@@ -1000,16 +993,18 @@ export function extensionMagicKind(obj) {
 }
 
 // Map descriptions share validation between builder and runtime API paths.
-// Display and pager read overrides from game.level.mapDescriptions.
-function validateDescription(text, color, glyph) {
+// Display and pager read overrides from game.level.mapDescriptions, keyed
+// "x,y" (the key this returns).
+function descriptionKey(x, y, text, color, glyph) {
+    coordinate(x, y);
     if (text !== null && (typeof text !== 'string' || !text.length || text.length > 160 || /[\0\r\n]/.test(text)))
         invalid('map description');
     if (color != null) extensionColor(color);
-    if (glyph == null) return;
-    if (typeof glyph !== 'string') invalid('map description glyph');
     const symbols = game.extensions.symbols, symbol = symbols[glyph];
-    if (!/^[!-~]$/.test(glyph) && !(glyph.startsWith('S_') && Number.isInteger(symbol) && symbol >= 0 && symbol < symbols.MAXPCHARS))
+    if (glyph != null && (typeof glyph !== 'string' || !/^[!-~]$/.test(glyph)
+        && !(glyph.startsWith('S_') && Number.isInteger(symbol) && symbol >= 0 && symbol < symbols.MAXPCHARS)))
         invalid('map description glyph');
+    return `${x},${y}`;
 }
 
 export async function extensionDoorMessage(x, y, action, command, message) {
@@ -1043,23 +1038,15 @@ export function wrapExtensionText(text, width) {
 }
 
 // API.md "Several modules for one branch": sharing requires matching kind
-// and declaration content. Sort keys for comparison without reordering arrays.
+// and declaration content (canonicalJSON ignores key order).
 function ownsType(type, owner) {
     return !!type && (type.mod_owner === owner || !!type.mod_owners?.includes(owner));
-}
-
-function declarationText(value) {
-    const ordered = input => Array.isArray(input) ? input.map(ordered)
-        : input && typeof input === 'object'
-            ? Object.fromEntries(Object.keys(input).sort().map(key => [key,ordered(input[key])]))
-            : input;
-    return JSON.stringify(ordered(value));
 }
 
 function sharedType(spec, owner, kind) {
     const previous = game.extensions.types.get(spec.id);
     if (!previous) return null;
-    if (previous.kind !== kind || previous.text !== declarationText(spec))
+    if (previous.kind !== kind || previous.text !== canonicalJSON(spec))
         throw new TypeError(`Extension ${owner}: conflicting declaration ${spec.id}`);
     if (!previous.value.mod_owners.includes(owner)) previous.value.mod_owners.push(owner);
     return previous.value;
@@ -1067,5 +1054,5 @@ function sharedType(spec, owner, kind) {
 
 function rememberType(spec, owner, kind, value) {
     value.mod_owners = [owner];
-    game.extensions.types.set(spec.id,{kind,text:declarationText(spec),value});
+    game.extensions.types.set(spec.id,{kind,text:canonicalJSON(spec),value});
 }

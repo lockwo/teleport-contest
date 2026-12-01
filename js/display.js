@@ -2822,6 +2822,13 @@ export function newsym(x, y) {
     });
 }
 
+// C ref: display.c:1904. Redraw even when the glyph itself did not change.
+export function newsym_force(x, y) {
+    newsym(x, y);
+    const loc = game.level?.at(x, y);
+    if (loc) loc._gchg = true;
+}
+
 function newsym_core(x, y) {
     // C ref: display.c:925 — don't try to produce map output when the level is
     // in a state of flux (mklev, save, restore).

@@ -7920,10 +7920,13 @@ export async function throwit(otmp, wep_mask, twoweap = false, oldslot = null) {
             }
             return ECMD_TIME;
         }
-        // C ref: dothrow.c:1770 — the 1-in-100 failure; the weapon falls where
-        // it landed and is picked up again by walking over it (how_lost).
-        if (tethered_weapon) await land.flash.end();
-        await update_topl(`${Tobjnam(otmp, 'fail')} to return!`);
+        // C ref: dothrow.c:1809. Failed return drops the weapon at its landing spot.
+        if (tethered_weapon) {
+            await update_topl(`The tether comes off your ${body_part(0 /*ARM*/)}.`);
+            await land.flash.end();
+        } else {
+            await update_topl(`${Tobjnam(otmp, 'fail')} to return!`);
+        }
         if (u.uswallow) {
             await DT.swallowit(otmp);
             return ECMD_TIME;
@@ -10438,11 +10441,6 @@ export async function dopickup() {
     // which is where the lift/weight, corpse and scare-scroll checks live.
     return await pickup(-count);
 }
-
-// C ref: display.c newsym_force() — force a redraw of (x,y).  newsym already
-// recomputes the displayed glyph from the (now reduced) floor pile, so this is
-// the same call here.
-export function newsym_force(x, y) { newsym(x, y); }
 
 // C ref: invent.c canletgo(obj, word) — the four refusals, in C's order: a worn
 // armor piece/accessory, a cursed loadstone, a leash with a monster on it, and

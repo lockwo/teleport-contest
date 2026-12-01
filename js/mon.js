@@ -339,8 +339,7 @@ function mcalcmove_base(mon) {
     // mmove = ((rn2(2) ? 4 : 5) * mmove) / 3;`.  This DRAWS, and it draws for
     // BOTH values of m_moving (the mounted hero's u_calc_moveamt call and the
     // steed's own reallocation-loop call), one rn2(2) ahead of the rounding
-    // roll.  Nothing in this port sets u.ugallop yet (steed.js only clears it
-    // on dismount), so it is latent — but the guard is C's, not an assumption.
+    // roll. A single manual step can still have mv set after a travel refusal.
     if (mon && mon === game.u?.usteed && game.u?.ugallop && game.context?.mv)
         mmove = Math.trunc(((rn2(2) ? 4 : 5) * mmove) / 3);
     return mmove;

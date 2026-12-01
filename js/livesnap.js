@@ -32,7 +32,7 @@
 //   codec is [encode, decode] in CODECS: numbers as strings ('s'), booleans,
 //   enums by name, bitmasks as name lists or flag objects, entity ids, $refs,
 //   level ids.  Vocabularies come from the kit's ruleset registry (vocab(),
-//   valued()), so names follow C's numbering.
+//   valued()) and schema enums (choices()), so names follow C's numbering.
 //
 // Export walk (exportLivesnap, "EXPORT ENTRY" section)
 //   The current level (live members of game, currentBundle()) and every stored
@@ -110,18 +110,22 @@ import { LUA_VER } from './version.js';
 import { NUMMONS } from './disprng.js';
 import { loadSavedModules } from './restore.js';
 import { restoreExtensionReflections } from './extensions.js';
+import { canonicalJSON } from './extension-validate.js';
 import { wish_history_list, set_wish_history } from './zap.js';
 
 // ---------------------------------------------------------------- CODECS
 // (FIELDS.md 1 "Field descriptor conventions"; registry enums in
 // phase2/state/nethack-5.0.0.json)
 const entityNumber = (id) => Number(String(id).split(':').pop());
-// Vocabularies not in the registry are written "a|b|c", in the engine's numbering.
+// Vocabularies in neither the registry nor the schema are written "a|b|c", in
+// the engine's numbering.
 const words = (text) => text.split('|');
 // A registry enum's keys, each at its C index (cIndex), else in listed order;
 // and an enum whose entries carry C values (cValue) as { key: value }.
 const vocab = (name) => REGISTRY.enums[name].reduce((list, e, i) => { list[e.cIndex ?? i] = e.key; return list; }, []);
 const valued = (name) => Object.fromEntries(REGISTRY.enums[name].map((e) => [e.key, e.cValue]));
+// The schema's enum for property `prop` of $defs[def], listed in C's numbering.
+const choices = (def, prop) => SCHEMA.$defs[def].properties[prop].enum;
 // trap.c trapname() order, then the remembered trapped door and chest.
 const TRAPS = vocab('trap');
 const OBJECT_CLASSES = vocab('objectClass');
@@ -195,22 +199,19 @@ const CODECS = {
     gender: enumOf(vocab('gender')),
     handed: enumOf('right-handed|left-handed'),
     speed: enumOf('normal|slowed|fast'),
-    weapon: enumOf('no weapon wanted|need weapon|need ranged weapon|need melee weapon|need pick-axe|need axe|' +
-        'need pick or axe'),
-    utrap: enumOf('none|bear trap|pit|web|lava|embedded in floor|buried ball'),
+    weapon: enumOf(vocab('weaponCheck')),
+    utrap: enumOf(choices('heroTrapState', 'kind')),
     lost: enumOf('none|other|dropped|stolen|destroyed'),
-    engr: enumOf('none|dust|engraving|burn|mark|blood|headstone'),
+    engr: enumOf(choices('engravingContext', 'type')),
     burden: enumOf(vocab('burden')),
-    hunger: enumOf('satiated|not hungry|hungry|weak|fainting|fainted|starved'),
+    hunger: enumOf(choices('hungerState', 'category')),
     vanq: enumOf(vocab('vanquishedSort')),
     menu: enumOf(vocab('menuStyle')),
     runmode: enumOf(vocab('runDisplayMode')),
-    msgkind: enumOf('none|one item here|tower of flame|caught in explosion|enveloped in gas|object glows|' +
-        'object name only|okay do not die|back on ground|growl|hide under|monster removes item|not a specific message'),
-    killer: enumOf('killed by an|killed by|no prefix'),
-    branch: enumOf('stairs|no endpoint A|no endpoint B|portal'),
-    // FIELDS.md 3.5 ExclusionZone types, in C's LR_* order.
-    exclusion: enumOf('down stair|up stair|portal|branch|teleport|up teleport|down teleport|monster generation'),
+    msgkind: enumOf(choices('historyState', 'lastMessageKind')),
+    killer: enumOf(choices('immediateKiller', 'format')),
+    branch: enumOf(choices('branchRecord', 'type')),
+    exclusion: enumOf(choices('exclusionZone', 'type')), // FIELDS.md 3.5, C's LR_* order
     corpstat: [(v) => CORPSTAT[v & 3] ?? 'unspecified', (k) => CORPSTAT.indexOf(k)],
     candy: enumOf(vocab('candyWrapper')), // read.c candy_wrappers[], by obj->spe
     light: enumOf([true, false]), // spe 1 a new candle or lamp, 0 one from a special light
@@ -226,8 +227,8 @@ const CODECS = {
     runmodes: keyed(valued('commandRunMode'), 'none'),
     disco: letters(vocab('discoverySort'), 'osca'),
     loot: letters(vocab('lootSort'), 'nlf'),
-    prevmsg: letters(words('single message|combination|full history|reversed history'), 'scfr'),
-    disclose: letters(words('never|always|prompt yes|prompt no|always choose order|prompt choose order'), '-+yn#?'),
+    prevmsg: letters(choices('gameplayFlags', 'previousMessageDisplay'), 'scfr'),
+    disclose: letters(choices('disclosurePolicy', 'inventory'), '-+yn#?'),
     achievements: [(v) => (v ?? []).map((a) => ({ achievement: ACHIEVEMENTS[Math.abs(a)],
         gender: isRank(Math.abs(a)) ? (a < 0 ? 'female' : 'male') : null })),
     (list) => list.map(({ achievement, gender }) => {
@@ -2126,9 +2127,12 @@ export function bootOptions(record) {
     return opts.length ? `\nOPTIONS=${opts.join(',')}\n` : '';
 }
 
-export function loadRecordModules(record) {
+// FIELDS.md 4.1.1: restore.js loadSavedModules() checks the record's module
+// files and state; the loaded modules must be the ones it lists.
+export async function loadRecordModules(record) {
     const m = record.game.parts.global.extensions?.[MODULES_V1];
-    return loadSavedModules(record.config.jsModules, m?.moduleState, m?.modules ?? []);
+    await loadSavedModules(record.config.jsModules, m?.moduleState);
+    if (canonicalJSON(m?.modules ?? []) !== canonicalJSON(moduleIdentities())) throw new TypeError('Saved module identities differ');
 }
 
 // Install a record over the running game at its command boundary.  The game
@@ -2388,11 +2392,12 @@ function importHero(rec) {
 // FIELDS.md 4.1.1: the enabled extension modules with their api.state and
 // added types (global), and a level's farlook descriptions.
 const MODULES_V1 = 'ai.mazesofmenace.phase2.modules.v1', DESCRIPTIONS_V1 = 'ai.mazesofmenace.phase2.map-descriptions.v1';
+const moduleIdentities = () => game.extensions.modules.map((m) => ({ id: m.id, version: m.version, namespace: m.content?.namespace ?? null }));
 function exportModules() {
     const host = game.extensions;
     if (!host?.modules.length) return {};
     return { [MODULES_V1]: {
-        modules: host.modules.map((m) => ({ id: m.id, version: m.version, namespace: m.content?.namespace ?? null })),
+        modules: moduleIdentities(),
         moduleState: structuredClone(game.moduleState),
         objectTypes: host.objects.map((o) => ({ key: modKey(o), like: objectKey(o.mod_like) })),
         monsterTypes: host.monsters.map((m) => ({ key: modKey(m), like: monsterKey(m.mod_like) })),

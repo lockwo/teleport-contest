@@ -1228,7 +1228,10 @@ async function travel_walk(fastPathFailed = false) {
     game._travel_leftover = false;
     // C does not end the run here: findtravelpath() left run == 8 behind.
     if (leftoverRun) c.run = 0; // (not end_running()'s time_botl write)
-    end_running(true);
+    // An adjacent fast-path refusal runs end_running(FALSE): multi is zero
+    // but mv survives. The next rhack clears travel/travel1, not mv (cmd.c).
+    end_running(false);
+    c.travel = c.travel1 = 0;
     if (leftoverRun) c.run_leftover8 = 2; // 2 = set by the command now finishing
     // C: nopick survives until rhack() runs again, which a helpless hero (multi < 0, e.g. a
     // life-saved one regurgitated onto an object pile) does not do for several turns.

@@ -12,6 +12,7 @@ import { extensionBump, extensionDoorMessage, extensionStep, extensionPickLock, 
 import { branchWaterName, sokoName } from './extension-branch.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import { maybe_adjust_hero_bubble, water_friction } from './mkmaze.js';
+import { newsym_force } from './display.js';
 import { newsym, flush_screen, pline, m_at, update_topl, y_n, topl_more, wrap_topl, see_nearby_objects, map_invisible, unmap_object, map_object, canseemon_shared, wall_shows_as_stone, feel_location, stairway_at, stairs_go_down, known_branch_stairs, docrt, docrt_flags, trap_glyph, feel_newsym, covers_objects, show_glyph_cell, hero_glyph, display_nhwindow_message, remember_topl, yn_prompt_history, key2txt, is_cmap_engraving_at, remembered_glyph_sig, displayed_glyph_sig, You_feel, You_hear } from './display.js';
 import { vision_recalc, cansee, recalc_block_point, block_point, Blind, vision_reset } from './vision.js';
 import { hliquid, Some_Monnam, m_monnam, YMonnam, y_monnam } from './do_name.js';
@@ -2440,8 +2441,11 @@ export async function rhack(key) {
     // That reset_cmd_vars() also frees gt.travelmap, which a cancelled `_`
     // (ECMD_CANCEL after getpos' TRAVP_VALID probes) would otherwise leave
     // marking squares as already "visited" for the next travel.
-    if (!badCommand && !npBad && repeatName && !game.context.move)
+    if (!badCommand && !npBad && repeatName && !game.context.move) {
         game.travelmap = null;
+        if (!travelTimed && !isMovementKey(ch) && !isRunKey(ch) && !(repeatBind?.flags & PREFIXCMD))
+            game.context.mv = false;
+    }
     // C ref: cmd.c:3810-3815 reset_cmd_vars() clears both forcefight and
     // domove_attempting after a completed no-time command. Leaving WALK set
     // after a failed command makes the next rush take just one step.
@@ -6090,7 +6094,7 @@ async function autopickup_after_move(x, y) {
     // C ref: pickup.c:899 — `if (n_picked) newsym_force(u.ux, u.uy)` once, after
     // the whole loop (pick_obj() already newsym()'d each lifted object's
     // square); a per-object repaint drew an extra hallucinated glyph.
-    if (nPicked) newsym(x, y);
+    if (nPicked) newsym_force(x, y);
     return nPicked;
 }
 

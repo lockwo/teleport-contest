@@ -381,12 +381,14 @@ function sessionApi(session) {
 
 // The engine keeps one game in module state, so a new session ends any
 // session still open.
-export async function createSession(config, context = {}) {
+async function openSession(config, context) {
     if (activeSession) await activeSession.close();
-    const session = new Phase2Session(config, context.storage || null);
-    activeSession = session;
-    const observation = await session.launch();
-    return { session: sessionApi(session), observation };
+    return (activeSession = new Phase2Session(config, context.storage || null));
+}
+
+export async function createSession(config, context = {}) {
+    const session = await openSession(config, context);
+    return { session: sessionApi(session), observation: await session.launch() };
 }
 
 // README "Refusing a record": every launch setting must match.  The record's
@@ -394,8 +396,8 @@ export async function createSession(config, context = {}) {
 // and file bytes) when the launch loads them: restore.js loadSavedModules().
 function checkImportConfig(saved, config) {
     for (const k of ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path']) {
-        const want = saved[k] ?? (k === 'tzOffset' ? 0 : undefined), got = config[k] ?? (k === 'tzOffset' ? 0 : undefined);
-        if (want !== got) throw new Error(`importLivesnap: config.${k} differs from the record`);
+        const omitted = k === 'tzOffset' ? 0 : undefined;
+        if ((saved[k] ?? omitted) !== (config[k] ?? omitted)) throw new Error(`importLivesnap: config.${k} differs from the record`);
     }
 }
 
@@ -403,11 +405,9 @@ export async function importLivesnap(record, config = record?.config, context = 
     if (record?.format !== 'mazes-phase2-session-3') throw new Error('importLivesnap: not a mazes-phase2-session-3 record');
     checkImportConfig(record.config, config);
     record = withDefaults(record);
-    if (activeSession) await activeSession.close();
-    const session = new Phase2Session(config, context.storage || null);
+    const session = await openSession(config, context);
     session._bootRc = bootOptions(record);
     session._bootRecord = record;
-    activeSession = session;
     try {
         return { session: sessionApi(session), observation: await session.resume(record, await session.launch()) };
     } catch (e) {

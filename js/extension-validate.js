@@ -130,6 +130,16 @@ export function fields(record, allowed, label, fail, required = []) {
         || required.some(key => !Object.hasOwn(record, key))) fail(`invalid ${label} fields`);
 }
 
+// JSON with object keys sorted (arrays keep their order): equal for records
+// that differ only in key order.
+export function canonicalJSON(value) {
+    const ordered = input => Array.isArray(input) ? input.map(ordered)
+        : input && typeof input === 'object'
+            ? Object.fromEntries(Object.keys(input).sort().map(key => [key,ordered(input[key])]))
+            : input;
+    return JSON.stringify(ordered(value));
+}
+
 // Content field tables also define the allowed keys. null defers validation
 // to the registry, where native prototypes and engine color names are known.
 function typeFields(spec, rules, kind, fail) {

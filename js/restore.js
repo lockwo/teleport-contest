@@ -22,7 +22,7 @@
 import { ledger_no } from './dungeon.js';
 import { game } from './gstate.js';
 import { configureExtensions, loadExtensions, restoreExtensionReflections } from './extensions.js';
-import { checkExtensionState, isRecord, extensionError } from './extension-validate.js';
+import { checkExtensionState, isRecord, extensionError, canonicalJSON } from './extension-validate.js';
 import { GameMap } from './game.js';
 import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
@@ -405,7 +405,7 @@ function reset_iflags_type_options(fresh) {
 
 // Compare against the configured files before importing any code. A save
 // records a subsequence of the installed modules, never a new source of code.
-export async function loadSavedModules(records = [], state = {}, identities) {
+export async function loadSavedModules(records = [], state = {}) {
     const configured = game.extensions?.choices || [];
     const modsSetInConfig = game.extensions?.modsSetInConfig;
     if (!Array.isArray(records) || !isRecord(state))
@@ -418,30 +418,19 @@ export async function loadSavedModules(records = [], state = {}, identities) {
         while (pos < configured.length && configured[pos].id !== id) pos++;
         const choice = configured[pos++];
         if (!choice) fail('not configured in saved module order');
-        const files = choice.record.files;
         const entry = state[id];
-        if (!Object.hasOwn(state, id) || !isRecord(entry) || entry.__host_enabled !== true)
-            fail('missing or invalid saved state');
+        if (!isRecord(entry) || entry.__host_enabled !== true) fail('missing or invalid saved state');
         if (Object.hasOwn(entry, 'schema_version') && entry.schema_version !== choice.version)
             fail(`saved schema_version ${entry.schema_version} differs from version ${choice.version}`);
-        if (identities && (identities[enabled.size]?.id !== id || identities[enabled.size].version !== choice.version))
-            fail('saved module identity differs');
-        if (!isRecord(rec.files)
-            || Object.keys(rec).length !== 3 || rec.entry !== choice.entry
-            || Object.keys(rec.files).length !== Object.keys(files).length
-            || Object.keys(files).some(k => !Object.hasOwn(rec.files, k) || rec.files[k] !== files[k]))
-            fail('saved module files differ from configuration');
+        if (canonicalJSON(rec) !== canonicalJSON(choice.record)) fail('saved module files differ from configuration');
         for (const [key, value] of Object.entries(entry)) checkExtensionState(key, value);
         enabled.add(id);
     }
     if (Object.keys(state).some(id => !enabled.has(id))) throw new TypeError('Unexpected module in saved state');
-    if (identities && identities.length !== enabled.size) throw new TypeError('Unexpected saved module identity');
     configureExtensions(configured.map(choice => choice.record));
     game.extensions.modsSetInConfig = modsSetInConfig;
     for (const choice of game.extensions.choices) choice.enabled = enabled.has(choice.id);
     await loadExtensions();
-    if (identities) for (const [i,m] of game.extensions.modules.entries())
-        if (identities[i].namespace !== (m.content?.namespace ?? null)) extensionError(m.id)('saved namespace differs');
 }
 
 // C ref: restore.c dorecover() + unixmain.c restore_saved_game(), followed by
@@ -463,11 +452,7 @@ export async function dorestore() {
         note_topl('Restoring save file...');
 
     const graph = JSON.parse(blob);
-    // Older native saves placed these two fields in the pointer graph.
-    const legacy = graph.nodes[graph.root.$r]?.$o;
-    const meta = graph.extensionModules === undefined && (legacy?.extensionModules || legacy?.moduleState)
-        ? decodeGameState(graph) : graph;
-    await loadSavedModules(meta.extensionModules, meta.moduleState);
+    await loadSavedModules(graph.extensionModules, graph.moduleState);
     const saved = decodeGameState(graph); // canonical permonst types are installed now
 
     // Splice the restored state into the live game object, but preserve the
