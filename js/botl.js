@@ -19,6 +19,7 @@
 
 import { Wounded_legs_hero, Deaf_hero, Stunned_hero, Levitation_hero, Flying_hero } from './youprop.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
+import { undo_roots, undo_vars } from './undo.js';
 import { Blind } from './vision.js';
 import {
     ANY_INT, ANY_UINT, ANY_LONG, ANY_ULONG, ANY_STR, ANY_MASK32,
@@ -52,6 +53,7 @@ import { helm_simple_name } from './do_wear.js';
 import { humanoid, mflags1_of, M1_FLY } from './monflags_data.js';
 import { sticks } from './monattk_data.js';
 import { endgamelevelname } from './dungeon.js';
+import { dungeon_display_name } from './extension-branch.js';
 import { depth, highc, upstart } from './hacklib.js';
 import { fuzzymatch, strstri } from './objnam.js';
 import { clr2colorname, query_color, query_attr } from './coloratt.js';
@@ -390,7 +392,8 @@ function In_tutorial(uz) {
     return uz != null && game.tutorial_dnum != null && uz.dnum === game.tutorial_dnum;
 }
 function Is_knox(uz) { return !!Is_knox_level(uz); }
-function dname_of(uz) { return game.dungeons?.[uz?.dnum]?.dname || ''; }
+// extensions/API.md "Branch name in game text": a replacement branch's displayName.
+function dname_of(uz) { return dungeon_display_name(game.dungeons?.[uz?.dnum]) || ''; }
 
 /* C reads gu.urole directly; the port's game.urole.rank is only the cached
    current title ({ m }, see exper.js update_rank), so the nine-entry rank
@@ -2417,6 +2420,9 @@ register_process_static(() => {
         c.choice = condtests_initial[k].choice;
     });
 });
+undo_roots(gb, gn, gv, gu, gc, condtests, cache_avail, cache_reslt, tty_hl);
+undo_vars(() => [cache_nomovemsg, cache_multi_reason, _oldrndencode, _oldgoldsym],
+          (v) => [cache_nomovemsg, cache_multi_reason, _oldrndencode, _oldgoldsym] = v);
 
 /* C ref: botl.c:3417 */
 export function status_hilite_linestr_add(fld, hl, mask, str) {

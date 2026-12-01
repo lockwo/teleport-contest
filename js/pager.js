@@ -23,6 +23,7 @@ import { on_qstart_level, ok_to_quest } from './questok.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { worm_known } from './worm.js';
 import { key2txt, displayed_corr_is_lit, mon_to_glyph_pub, render_map_to_grid, match_warn_of_mon, pline, topl_more, flush_screen, canspotself, useDECgraphics, obj_is_generic, remembered_glyph_otyp, remember_topl, yn_prompt_history, yn_cmdq_answer, yn_cmdq_save, displayed_doormask, symOverrideChar, symsetHighByte, wall_angle, page_topline_before_window, docrt, note_corner_window, apply_utf8_forget } from './display.js';
+import { decgfxMapChar } from './display.js';
 import { renderWindowScreen, dismiss_invent_screen, distant_name_pub, floor_object_name, doname_vague_quan, ice_descr, paintMenuLine } from './invent.js';
 import { observe_object } from './o_init.js';
 import { doextversion } from './version.js';
@@ -601,12 +602,18 @@ function buildHelpItems() {
     const wizard = !!game.flags?.debug;
     const items = [];
     let ch = 'a';
-    for (const it of HELP_MENU_ITEMS) {
+    const notices = (game.extensions?.modules || []).flatMap(module => module.notices || []);
+    const topics = HELP_MENU_ITEMS.flatMap(topic => topic.fn !== dispfile_license ? [topic] : [
+        topic, ...notices.map(({ title, text }) => ({
+            text: title, fn: () => display_file(text.replace(/\n$/, '').split('\n')),
+        })),
+    ]);
+    for (const it of topics) {
         if (it.wizonly && !wizard) continue;
         const text = it.fn === dispfile_optmenu
             ? it.text.replace('%s', setopt_cmd()) : it.text;
         items.push({ accel: ch, text, fn: it.fn });
-        ch = ch === 'z' ? 'A' : String.fromCharCode(ch.charCodeAt(0) + 1);
+        ch = ch === 'z' ? 'A' : ch === 'Z' ? 'a' : String.fromCharCode(ch.charCodeAt(0) + 1);
     }
     return items;
 }
@@ -623,6 +630,20 @@ function buildHelpItems() {
 export async function dohelp() {
     await page_topline_before_window();
     const items = buildHelpItems();
+    // The license list may grow past a page. Use the tty's ordinary menu
+    // geometry and dismissal before opening the chosen file or topic.
+    if (game.extensions?.modules.some(mod => mod.notices?.length)) {
+        const { create_nhwindow, start_menu, add_menu, end_menu, select_menu, destroy_nhwindow } = await import('./windows.js');
+        const { NHW_MENU, PICK_ONE } = await import('./const.js');
+        const win = create_nhwindow(NHW_MENU), picks = [];
+        start_menu(win, 0);
+        for (const topic of items) add_menu(win, null, { topic }, topic.accel, 0, 0, NO_COLOR, topic.text, 0);
+        end_menu(win, 'Select one item:');
+        await select_menu(win, PICK_ONE, picks);
+        destroy_nhwindow(win);
+        if (picks.length) await picks[0].item.topic.fn();
+        return 0;
+    }
 
     // Menu line list, in display order: title, blank, then one line per item.
     // The prompt/title carries iflags.menu_headings (default "no-color&inverse")
@@ -1412,7 +1433,7 @@ function pg_self_lookat() {
 function create_nhwindow_text() { return { lines: [] }; }
 function putstr(win, _attr, str) { if (win) win.lines.push(str); }
 const putmixed = putstr;    /* the encglyph escape decodes to the bare char */
-function encglyph(glyph) { return glyph?.sym ?? ' '; }
+function encglyph(glyph) { return glyph?.dec ? decgfxMapChar(glyph.sym, true) : (glyph?.sym ?? ' '); }
 
 // C ref: windows.c decode_mixed() — the text half of putmixed().  A backslash
 // escapes the character after it, so a lone `\` is DROPPED and the next
@@ -1981,6 +2002,8 @@ export function lookat(x, y) {
             buf = defsyms[symidx]?.explanation || '';
             break;
         }
+        if (game.level?.mapDescriptions?.[`${x},${y}`])
+            buf = game.level.mapDescriptions[`${x},${y}`].text;
     } else {                                        /* not mon, obj, trap, cmap */
         buf = 'unexplored area';
     }

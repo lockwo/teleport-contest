@@ -1,12 +1,9 @@
-// invent.js - Inventory and look-here support.
-// C ref: src/invent.c
-//
-// This file intentionally keeps one JavaScript function for each C function
-// in invent.c.  Many game systems that invent.c calls into are still outside
-// the JS port; those call sites are represented by local TODO stubs or by
-// conservative no-op behavior so downstream porters have a stable 1:1 map.
+// Inventory, item selection, equipment commands and look-here support.
+// C refs: src/invent.c, do_wear.c, wield.c and dothrow.c.
 
 import { game, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
+import { branchWaterName, dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
 import { panic } from './panic.js';
 import { ONAME, has_oname, setONAME } from './const.js';
@@ -96,6 +93,8 @@ import {
     has_omonst, has_omid, has_omailcmd, OMAILCMD,
     free_omid,
 } from './mkobj.js';
+import { Is_container as is_container_otyp } from './mkobj.js';
+import { extensionAttack } from './extensions.js';
 import { delete_contents as shk_delete_contents } from './shk.js';
 import { maybe_reset_pick } from './lock.js';
 import { book_disappears } from './spell.js';
@@ -103,7 +102,7 @@ import { book_disappears } from './spell.js';
 import { getpos, getpos_menu, getpos_render, travel_adjacent_step, ia_checkfile_name, checkfile, nomul } from './hack.js';
 import { observe_object as disco_observe_object, build_discoveries_rows, discoveries_title, discover_object, undiscover_object } from './o_init.js';
 import { monster_by_pmidx, pmname_of_pmidx, name_to_pmidx, little_to_big, dead_species } from './makemon.js';
-import { ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, MV_KNOWS_EGG, NON_PM, GFILTER_VIEW, GLOC_INTERESTING, A_CURRENT, A_ORIGINAL, is_pool_or_lava, is_pool, is_lava, is_ice, is_pool as here_pool, is_lava as here_lava } from './const.js';
+import { ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, MV_KNOWS_EGG, NON_PM, GFILTER_VIEW, GLOC_INTERESTING, A_CURRENT, A_ORIGINAL, CORPSTAT_FEMALE, CORPSTAT_MALE, is_pool_or_lava, is_pool, is_lava, is_ice, is_pool as here_pool, is_lava as here_lava } from './const.js';
 import { FROMOUTSIDE as FROMOUTSIDE_PROP, FIG_TRANSFORM } from './const.js';
 import { SHOPBASE as SHOPBASE_PO } from './const.js';
 import { strongmonst_flag as strongmonst, throws_rocks_flag, is_were_flag, hates_silver,
@@ -341,6 +340,8 @@ register_process_static(() => {
     perminv_flags = 0; in_perm_invent_toggled = false; wri_info = {};
     safeq_xprn_ctx = { let: '\0', dot: false };
 });
+undo_vars(() => [perminv_flags, in_perm_invent_toggled, wri_info],
+          (v) => [perminv_flags, in_perm_invent_toggled, wri_info] = v);
 
 // TODO(invent-port): replace these local shims as their owning C files land.
 function impossible(...args) { if (game.debugImpossible) console.warn('impossible:', ...args); }
@@ -419,8 +420,7 @@ function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 // disjunct made every object with contents one, which C does not).
 const LARGE_BOX_OTYP = 214, BAG_OF_TRICKS_OTYP = 220;
 function Is_container(obj) {
-    const t = obj?.otyp;
-    return t >= LARGE_BOX_OTYP && t <= BAG_OF_TRICKS_OTYP;
+    return is_container_otyp(obj?.otyp);
 }
 function Is_pudding(obj) { return !!obj?.globby; }
 function Is_candle(obj) { return obj?.otyp === 224 || obj?.otyp === 225; }
@@ -1864,6 +1864,26 @@ function reassign_if_nofixinv() {
     if (flags().invlet_constant === false && inventoryArray().length) reassign();
 }
 
+// invent.c:2706: name the sex of otherwise ambiguous non-merging corpses.
+function menu_object_namer(list) {
+    let species, sex;
+    for (const o of list) {
+        if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm)) continue;
+        const index = invletter_value(o.invlet) - 2;
+        if (index < 0 || index >= invlet_basic) continue;
+        species ??= new Int32Array(invlet_basic);
+        sex ??= new Uint8Array(invlet_basic);
+        species[index] = o.corpsenm;
+        sex[index] = (o.spe & CORPSTAT_MALE) ? CORPSTAT_MALE : CORPSTAT_FEMALE;
+    }
+    if (!species) return on_doname_base;
+    const show = new Uint8Array(invlet_basic);
+    for (let i = 0; i < invlet_basic; i++)
+        for (let j = i + 1; j < invlet_basic; j++)
+            if (species[i] === species[j] && sex[i] !== sex[j]) show[i] = show[j] = 1;
+    return (o, price = 0) => on_doname_base(o, price, !!show[invletter_value(o.invlet) - 2]);
+}
+
 function inventoryRows(lets = null, ofilter = null, wantReply = false) {
     reassign_if_nofixinv();
     // There used to be a touristFallbackRows() short-circuit here returning a
@@ -1878,7 +1898,8 @@ function inventoryRows(lets = null, ofilter = null, wantReply = false) {
     const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
         | (flags().sortpack !== false ? SORTLOOT_PACK : 0);
     // C sorts the whole pack before filtering displayed inventory letters.
-    const inv = sortloot(inventoryArray(), sortflags).map((entry) => entry.obj)
+    const pack = inventoryArray(), menuName = menu_object_namer(pack);
+    const inv = sortloot(pack, sortflags).map((entry) => entry.obj)
         .filter((obj) => obj && (!lets || String(lets).includes(obj.invlet))
             && (!ofilter || ofilter(obj)));
     if (!inv.length) return [];
@@ -1897,7 +1918,7 @@ function inventoryRows(lets = null, ofilter = null, wantReply = false) {
             // once from the display RNG (flash_obj_glyph == obj_to_glyph's
             // cell form, object_glyph() when not hallucinating).
             const og = flash_obj_glyph(obj);
-            group.push(`${obj.invlet || obj_to_let(obj)} - ${doname_invent(obj)}`);
+            group.push(`${obj.invlet || obj_to_let(obj)} - ${menuName(obj)}`);
             group.syms.push(menu_glyph_sym(og));
         }
         rows.push(group);
@@ -1917,7 +1938,7 @@ function inventoryRows(lets = null, ofilter = null, wantReply = false) {
             const og = flash_obj_glyph(obj);
             syms.push(menu_glyph_sym(og));
             const letter = obj.invlet || obj_to_let(obj);
-            return `${letter} - ${doname_invent(obj)}`;
+            return `${letter} - ${menuName(obj)}`;
         })];
         row.syms = syms;
         rows.push(row);
@@ -1955,6 +1976,7 @@ function inuseRows(lets = null, altLabel = null) {
     }
     const sorted = sortloot(list, SORTLOOT_INUSE, false, is_inuse);
     if (fake && sorted[0]?.obj === fake && !sorted[1]?.obj) return [];
+    const menuName = menu_object_namer(list);
     const rows = [];
     let cur = null, prevorderclass = 0, inusecount = 0;
     for (const sli of sorted) {
@@ -1969,7 +1991,7 @@ function inuseRows(lets = null, altLabel = null) {
         }
         const text = (obj === fake)
             ? `${game.uarmg ? 'gloved' : 'bare'} ${makeplural(body_part(6 /*HAND*/))} (no weapon)`
-            : (obj_to_glyph(obj), doname_invent(obj));
+            : (obj_to_glyph(obj), menuName(obj));
         cur.push(`${obj.invlet || obj_to_let(obj)} - ${text}`);
     }
     return rows;
@@ -2028,7 +2050,7 @@ export function paintMenuLine(display, x, y, line, isMenu = false) {
     paintMenuLineBody(display, x, y, line, isMenu);
     if (line.symColor !== undefined)
         display.setCell(x + 2, y, line.text[2],
-                        (line.symColor === CLR_GRAY || line.symColor === 0) ? NO_COLOR : line.symColor, 0);
+                        line.symColor === CLR_GRAY ? NO_COLOR : line.symColor, 0);
 }
 
 function paintMenuLineBody(display, x, y, line, isMenu = false) {
@@ -4364,6 +4386,7 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             game._pending_message = qbufPlain;
             remember_topl();
             game._toplines = qbufPlain;
+            game._toplines_move = null;
             ilet = (lets || altlets.length) ? '?' : '*';
             key = ilet.charCodeAt(0);
             oneloop = true;  // C ref: invent.c getobj():1929
@@ -4658,7 +4681,7 @@ for (let otyp = 89; otyp <= 100; otyp++) ARMOR_OC_DELAY.set(otyp, 1);
 
 // C ref: objects.h objects[otyp].oc_delay — the donning/doffing delay, read by
 // steal.c's ARMOR_CLASS branch (`armordelay = objects[otmp->otyp].oc_delay`).
-export function oc_delay(otyp) { return ARMOR_OC_DELAY.get(otyp) || 0; }
+export function oc_delay(otyp) { return ARMOR_OC_DELAY.get(objects[otyp]?.mod_like ?? otyp) || 0; }
 ARMOR_OC_DELAY.set(FEDORA, 0);   // fedora: HELM() delay field 0
 ARMOR_OC_DELAY.set(95, 0);       // dented pot (no named otyp constant here): delay 0
 
@@ -4666,19 +4689,15 @@ ARMOR_OC_DELAY.set(95, 0);       // dented pot (no named otyp constant here): de
 // by the slot it occupies, returning its WA_* mask (0 if not wearable armor).
 function armor_slot_mask(obj) {
     if (!obj || obj.oclass !== ARMOR_CLASS) return 0;
-    // C ref: obj.h:280-298 is_shield/is_helmet/is_cloak/is_gloves/is_boots/
-    // is_shirt test objects[].oc_armcat, which this port's table lacks.  These
-    // are objects.h's contiguous blocks (identical to js/objnam.js o_ranges).
-    // The old per-otyp switch enumerated only the armor the public 44 wear, so
-    // every other shield/helm/cloak/glove landed in the body-armor slot.
-    const t = obj.otyp;
-    if (t >= 136 && t <= 137) return WA_ARMU; // HAWAIIAN_SHIRT..T_SHIRT
-    if (t >= 138 && t <= 149) return WA_ARMC; // MUMMY_WRAPPING..CLOAK_OF_DISPLACEMENT
-    if (t >= 89 && t <= 100)  return WA_ARMH; // ELVEN_LEATHER_HELM..HELM_OF_TELEPATHY
-    if (t >= 150 && t <= 158) return WA_ARMS; // SMALL_SHIELD..SHIELD_OF_REFLECTION
-    if (t >= 159 && t <= 162) return WA_ARMG; // LEATHER_GLOVES..GAUNTLETS_OF_DEXTERITY
-    if (t >= 163 && t <= 172) return WA_ARMF; // LOW_BOOTS..LEVITATION_BOOTS
-    return WA_ARM;                            // suits, incl. dragon scales/mail
+    switch (base_armcat(obj.otyp)) {
+    case 1: return WA_ARMS;
+    case 2: return WA_ARMH;
+    case 3: return WA_ARMG;
+    case 4: return WA_ARMF;
+    case 5: return WA_ARMC;
+    case 6: return WA_ARMU;
+    default: return WA_ARM;
+    }
 }
 
 function worn_slot_get(mask) {
@@ -5681,23 +5700,13 @@ async function accessory_or_armor_on(obj) {
     // AFTER this turn's monsters move.  Refreshing it inline flips mhitu.c:709's
     // AC_VALUE() rnd() draw one turn early (a negative AC draws, a
     // non-negative one does not).
-    const delay = ARMOR_OC_DELAY.get(obj.otyp) || 0;
+    const delay = oc_delay(obj.otyp);
     // C ref: do_wear.c:2404 — wearing armor discards any interrupted 'A' state.
     { const t = takeoff_ctx(); t.mask = t.what = 0; }
     if (delay) {
-        // C ref: do_wear.c accessory_or_armor_on() — nomul(-delay) makes the hero
-        // busy `delay` game turns (nomovemsg shown on finish); while multi<0 the
-        // moveloop skips intrinsic autosearch (allmain.c:342 guard
-        // `gm.multi >= 0`). In C the 'W' command's getobj() reads the
-        // object-letter key, then nomul(-delay) runs the moveloop's elapsed
-        // turns before the next keystroke poll — all within processing that one
-        // key, so the recorded screen shows "You finish your dressing
-        // maneuver". run_dress_occupation() mirrors this: advances exactly
-        // `delay` turns with multi<0, clears multi when done. do_wear.c sets
-        // ga.afternmv to the slot's *_on routine before nomul(); unmul() runs it
-        // after: Boots_on (speed-up message + makeknown for speed boots) or
-        // Armor_on (dragon scale mail's dragon_armor_handling) for the suit;
-        // other slots' afternmv effects aren't exercised by scored sessions.
+        // do_wear.c: this command takes time and leaves multi negative.
+        // moveloop_core runs its command tail, then one pass per helpless
+        // hero move. unmul runs the slot's *_on routine when the delay ends.
         game._dressing_obj = obj;
         game._dressing_off = false;
         const on_fn_after = armor_on_fn(mask);
@@ -5706,9 +5715,9 @@ async function accessory_or_armor_on(obj) {
             if (on_fn_after) await on_fn_after();
         };
         afternmv.armor_on = on_fn_after;
-        await run_dress_occupation(delay, 'You finish your dressing maneuver.', afternmv);
+        start_dress_delay(delay, 'dressing up', 'You finish your dressing maneuver.', afternmv);
         if (game._allow_inventory_update !== undefined) update_inventory();
-        return ECMD_OK;
+        return ECMD_TIME;
     }
     // C ref: do_wear.c accessory_or_armor_on() — with no delay, unmul("") runs
     // the afternmv IMMEDIATELY and then on_msg().  Cloaks, shields and shirts all
@@ -5740,52 +5749,6 @@ function armor_on_fn(mask) {
 // *_on routine it stands for by accessory_or_armor_on().
 function dressing_boots_on() {
     return game.afternmv?.armor_on === Boots_on;
-}
-
-// C ref: hack.c nomul(-delay, msg) + allmain.c moveloop_core() multi<0
-// occupation loop.  Register nomovemsg and afternmv before beginning the
-// occupation: unmul() runs both inside the final once-per-turn block, before
-// allmain's once-per-hero seer_turn roll.
-async function run_dress_occupation(delay, msg, afternmv) {
-    const g = game;
-    nomul(-delay);   /* ends any run/rush in progress (end_running) */
-    g.multi = -delay;
-    g.multi_reason = 'dressing up';
-    g.nomovemsg = msg || '';
-    g.afternmv = afternmv || null;
-    if (g.u && g.u.umovement == null) g.u.umovement = 12; // NORMAL_SPEED
-    // C ref: cmd.c rhack() epilogue — `if ((res & ECMD_TIME) && func != dokick)
-    // gk.kickedloc = 0` runs when the wear/take-off command returns, BEFORE
-    // moveloop_core() moves any monster; the dressing turns run inline here, so
-    // reset it now or pets keep avoiding the square the hero kicked.
-    g.kickedloc = { x: 0, y: 0 };
-    let guard = 0;
-    // C ref: allmain.c:380 — `++gm.multi` runs at the end of each elapsed
-    // turn.  A moveloop_turn() may only spend leftover monster movement, so
-    // only its own multi countdown determines when the occupation completes.
-    while (g.multi < 0 && guard++ < 60) {
-        await moveloop_turn();
-        // C ref: allmain.c:452-470 — each elapsed turn is its own
-        // moveloop_core() iteration, whose once-per-input head runs find_ac()
-        // and, for a hallucinating / telepathic / warned hero, the see_monsters()
-        // redraw (a warned monster that just went invisible shows its warning
-        // number, not the 'I' map_invisible() stamped).  The iteration after the
-        // LAST turn is the caller's own moveloop_core(), so only redraw here
-        // while the hero is still helpless.
-        if (g.multi < 0) {
-            await moveloop_input_redraw();
-            // C ref: allmain.c:473-479 — the same iteration then runs
-            // `if (disp.botl || disp.botlx) { bot(); curs_on_u(); } else if
-            // (disp.time_botl) { timebot(); curs_on_u(); }`, so an AC change
-            // find_ac() just made is published (and its hilite clock started)
-            // on this helpless turn, not when the dressing finishes.
-            const dirty = !!(g.botl || g.botlx || g.time_botl);
-            await bot();
-            if (dirty) await flush_screen(1);
-        } else find_ac();
-    }
-    if (g.multi < 0) g.multi = 0; // safety: never leave the hero stuck busy
-    g.multi_reason = null;
 }
 
 // C ref: do_wear.c dowear() — the 'W' command.
@@ -5859,7 +5822,7 @@ function armor_off_fn(otmp) {
 }
 
 async function armoroff(otmp) {
-    const delay = ARMOR_OC_DELAY.get(otmp.otyp) || 0;
+    const delay = oc_delay(otmp.otyp);
     const off_fn = armor_off_fn(otmp);
     if (delay) {
         // C: nomul(-delay) + nomovemsg "You finish taking off your <what>."
@@ -5871,7 +5834,7 @@ async function armoroff(otmp) {
         // item's own name, so a pair of leather gloves reads "your gloves".
         game._dressing_obj = otmp;
         game._dressing_off = true;
-        start_occupation(delay, `You finish taking off your ${armor_simple_name(otmp)}.`,
+        start_dress_delay(delay, 'disrobing', `You finish taking off your ${armor_simple_name(otmp)}.`,
             async () => {
                 game._dressing_obj = null;
                 game._dressing_off = false;
@@ -6184,18 +6147,12 @@ export async function doremring() {
     return await armor_or_accessory_off(otmp);
 }
 
-// C ref: hack.c nomul(nval) + the occupation machinery — make the hero busy
-// for `delay` extra turns, running `afternmv` (and printing `msg`) when the
-// occupation completes.  The moveloop advances monsters each elapsed turn.
-function start_occupation(delay, msg, afternmv) {
-    // C ref: do_wear.c armoroff()/armor_on() call nomul(-oc_delay): multi is
-    // NEGATIVE (helpless) and the callback hangs off ga.afternmv.  This used to
-    // set a POSITIVE multi and a `_afternmv` field nothing reads, so a
-    // delay-bearing piece (leather gloves, boots, any real suit) was never
-    // actually taken off and its "You finish ..." line never printed.
+// do_wear.c: both donning and doffing leave the countdown to allmain,
+// not to the continuing-occupation branch (which skips end_turn).
+function start_dress_delay(delay, reason, msg, afternmv) {
     nomul(-delay);   /* ends any run/rush in progress (end_running) */
     game.multi = -delay;
-    game.multi_reason = 'disrobing';
+    game.multi_reason = reason;
     game.nomovemsg = msg;
     game.afternmv = afternmv || null;
 }
@@ -6444,7 +6401,7 @@ const BIMANUAL_OTYPS = new Set([
 ]);
 export function bimanual(obj) {
     return !!obj && (obj.oclass === WEAPON_CLASS || obj.oclass === TOOL_CLASS)
-        && BIMANUAL_OTYPS.has(obj.otyp);
+        && BIMANUAL_OTYPS.has(objects[obj.otyp]?.mod_like ?? obj.otyp);
 }
 // C ref: obj.h is_sword(otmp) — WEAPON_CLASS with oc_skill in
 // P_SHORT_SWORD..P_SABER.  The range here was P_BROAD_SWORD..P_TWO_HANDED_SWORD
@@ -6952,6 +6909,7 @@ async function bhit_thrown_landing(dx, dy, range, obj, tethered = false, returni
         const nx = bx + dx, ny = by + dy;
         if (!throw_isok(nx, ny)) break;
         bx = nx; by = ny;
+        game.bhitpos = { x: bx, y: by };
         // C ref: zap.c:3883 bhit() — `if (is_pick(obj) && inside_shop(x, y) &&
         // (mtmp = shkcatch(obj, x, y)) != 0) { result = mtmp; goto bhit_done; }`
         // A shopkeeper next to the path nimbly catches a thrown pick-axe.
@@ -6970,7 +6928,6 @@ async function bhit_thrown_landing(dx, dy, range, obj, tethered = false, returni
         // lights the squares it passes over (vision recalc + flush_screen), so
         // the hero remembers whatever the light reveals.
         if (obj?.lamplit && !Blind_for_wear()) {
-            game.bhitpos = { x: bx, y: by }; /* C: gb.bhitpos, read by show_transient_light */
             await show_transient_light(obj, bx, by);
         }
         // C ref: zap.c:3906 — iron bars block anything big enough and break
@@ -7336,6 +7293,7 @@ async function thitmonst(mon, obj) {
     }
 
     const dieroll = rnd(20);
+    await U.check_caitiff(mon);
 
     if (obj.oclass === WEAPON_CLASS || is_weptool(obj)
         || obj.oclass === GEM_CLASS) {
@@ -7380,6 +7338,7 @@ async function thitmonst(mon, obj) {
 
             /* attack hits mon */
             if (hmode === HMON_APPLIED) {
+                if (mon.data.mod_id && !await extensionAttack(mon, 'projectile', false)) return false;
                 if (!u.uconduct) u.uconduct = {};
                 u.uconduct.weaphit = (u.uconduct.weaphit || 0) + 1;
             }
@@ -7442,6 +7401,7 @@ async function thitmonst(mon, obj) {
     } else if (obj.oclass === POTION_CLASS
                && (guaranteed_hit || acurr_eff(A_DEX) > rnd(25))) {
         const { potionhit } = await import('./potion.js');
+        if (mon.data.mod_id && !await extensionAttack(mon, 'projectile', false)) return false;
         await potionhit(mon, obj, 1 /* POTHIT_HERO_THROW */);
         return true;
 
@@ -7960,10 +7920,13 @@ export async function throwit(otmp, wep_mask, twoweap = false, oldslot = null) {
             }
             return ECMD_TIME;
         }
-        // C ref: dothrow.c:1770 — the 1-in-100 failure; the weapon falls where
-        // it landed and is picked up again by walking over it (how_lost).
-        if (tethered_weapon) await land.flash.end();
-        await update_topl(`${Tobjnam(otmp, 'fail')} to return!`);
+        // C ref: dothrow.c:1809. Failed return drops the weapon at its landing spot.
+        if (tethered_weapon) {
+            await update_topl(`The tether comes off your ${body_part(0 /*ARM*/)}.`);
+            await land.flash.end();
+        } else {
+            await update_topl(`${Tobjnam(otmp, 'fail')} to return!`);
+        }
         if (u.uswallow) {
             await DT.swallowit(otmp);
             return ECMD_TIME;
@@ -9596,6 +9559,7 @@ export async function query_objlist_menu(qstr, olist, qflags, how, allow) {
          | (flags().sortpack !== false ? SORTLOOT_PACK : 0));
     const sortedolist = sortloot(chain, sortflags, by_nexthere, allow)
         .map((sli) => sli.obj).filter(Boolean);
+    const menuName = menu_object_namer(chain);
 
     const pack = classOrder().slice();
     if (qflags & INCLUDE_VENOM) pack.push(VENOM_CLASS);
@@ -9623,7 +9587,7 @@ export async function query_objlist_menu(qstr, olist, qflags, how, allow) {
             // PAGE starting from 'a' (see tty_select_menu).
             const selector = (qflags & USE_INVLET) ? curr.invlet
                 : ((first && curr.oclass === COIN_CLASS) ? GOLD_SYM : null);
-            items.push({ selector, desc: doname_with_price(curr), obj: curr,
+            items.push({ selector, desc: menuName(curr, 1), obj: curr,
                          selected: false, count: -1,
                          gselector: def_oc_syms[curr.oclass]?.sym,
                          sym: menu_glyph_sym(og),
@@ -9957,7 +9921,7 @@ async function pay_billed_items(shkp, ibill, stashed_gold, paidRef) {
     // flags.menu_style defaults to MENU_FULL, so via_menu starts TRUE; the 'm'
     // prefix (iflags.menu_requested) inverts it, which for a non-Traditional
     // style is the only way to reach the item-by-item ynq prompts.
-    let via_menu = !game.flags?.menu_traditional;
+    let via_menu = menu_style() !== MENU_TRADITIONAL;
     if (game.iflags?.menu_requested) via_menu = !via_menu;
     let itemize = false, queuedpay = false;
     do {
@@ -10477,11 +10441,6 @@ export async function dopickup() {
     // which is where the lift/weight, corpse and scare-scroll checks live.
     return await pickup(-count);
 }
-
-// C ref: display.c newsym_force() — force a redraw of (x,y).  newsym already
-// recomputes the displayed glyph from the (now reduced) floor pile, so this is
-// the same call here.
-export function newsym_force(x, y) { newsym(x, y); }
 
 // C ref: invent.c canletgo(obj, word) — the four refusals, in C's order: a worn
 // armor piece/accessory, a cursed loadstone, a leash with a monster on it, and
@@ -11122,13 +11081,12 @@ export async function learn_unseen_invent() {
     if (invupdated) update_inventory();
 }
 export function update_inventory() { if (!program_state().in_moveloop && !game._allow_inventory_update) return; }
-// C ref: invent.c doperminv() — the '|' #perminv command.  This port's
-// windowport (js/wintty.js) never sets WC_PERM_INVENT (persistent inventory
-// display is a curses/Qt/browser-port feature, not tty), so the very first
-// branch always fires: `pline("Persistent inventory display is not
-// supported by '%s'.", windowprocs.name);` with windowprocs.name=="tty".
+// C ref: invent.c doperminv() with the Phase II tty WC_PERM_INVENT capability.
 export async function doperminv() {
-    await pline("Persistent inventory display is not supported by 'tty'.");
+    if (!game.iflags?.perm_invent)
+        await pline("Persistent inventory ('perm_invent' option) is not presently enabled.");
+    else if (!inventoryArray().length)
+        await pline("Persistent inventory display is empty.");
     return ECMD_OK;
 }
 export function obj_to_let(obj) { if (!flags().invlet_constant) reassign(); return obj?.invlet || NOINVSYM; }
@@ -12812,7 +12770,7 @@ function stairs_description(sway, stcase = true) {
                || onl(game.fire_level) || onl(game.water_level))
                 ? 'to the Elemental Planes' : 'to the end game'}`;
     }
-    const dname = String(game.dungeons?.[sway.tolev.dnum]?.dname || '').replace(/^The /, 'the ');
+    const dname = (dungeon_display_name(game.dungeons?.[sway.tolev.dnum]) || '').replace(/^The /, 'the ');
     return `branch ${stairs} ${updown} to ${dname}`;
 }
 
@@ -12919,8 +12877,11 @@ export function dfeature_at(x, y, buf = '') {
 // water at (x,y).  Only the ordinary dungeon variants describe_decor() needs
 // are modelled (special-level "shallow sea"/"swamp"/"pond" and hallucinated
 // liquids are not); a plain POOL is "pool of water", a MOAT is a "moat".
-function decor_waterbody_name(ltyp) {
-    if (ltyp === MOAT) return 'moat';
+function decor_waterbody_name(ltyp, x, y) {
+    if (ltyp === MOAT) {
+        const name = branchWaterName(x, y);
+        return name && Hallucination_u() ? 'deep water' : name ?? 'moat';
+    }
     if (ltyp === WATER) return 'water';
     return 'pool of water';
 }
@@ -12966,7 +12927,7 @@ export async function describe_decor() {
     if (ltyp === prevDecor && !IS_FURNITURE(ltyp)) {
         res = false; /* same terrain as last mentioned and not furniture */
     } else if (dfeature) {
-        if (waterhere) dfeature = decor_waterbody_name(ltyp);
+        if (waterhere) dfeature = decor_waterbody_name(ltyp, x, y);
         // C: an() unless it's "swamp" or the ice descriptions (which self-name).
         if (dfeature !== 'swamp' && ltyp !== ICE) dfeature = an(dfeature);
         // C ref: pickup.c describe_decor() — !verbose drops the frame entirely
@@ -13192,13 +13153,14 @@ export async function look_here(obj_cnt = 0, lookhere_flags = 0) {
     // hero would touch ("<corpse>..."), and feel_cockatrice() follows the window.
     const itemLines = [];
     let felt_cockatrice = null;
+    const menuName = menu_object_namer(here);
     for (const o of here) {
         if (o.otyp === CORPSE && will_feel_cockatrice(o, false)) {
             felt_cockatrice = o;
-            itemLines.push(`${doname(o)}...`);
+            itemLines.push(`${menuName(o)}...`);
             break;
         }
-        itemLines.push(doname_with_price(o));
+        itemLines.push(menuName(o, 1));
     }
     // C ref: invent.c look_here() else-branch — the dfeature line goes INSIDE
     // the menu window (putstr(fbuf); putstr("")), not on the topline.
@@ -13349,6 +13311,11 @@ async function renderThingsHereMenu(header, itemLines, pre = []) {
     // autodescribe) is therefore left cut off at that column.
     if (game._pending_message)
         game._pending_message = game._pending_message.slice(0, Math.max(0, MENU_OFFX - 2));
+    if (cwOffx > 0) {
+        game._menuOffx = cwOffx;
+        game._sweepLastRow = moreRow - 1;
+        corner_menu_destroyed();
+    }
 }
 
 export async function dolook() {

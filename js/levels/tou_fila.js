@@ -38,7 +38,7 @@ import { isok } from '../hacklib.js';
 import { somexy } from '../mkroom.js';
 import { rn2, rnd } from '../rng.js';
 import {
-    bigrm_wallification, gx, gy, quest_level_init_solidfill, quest_place_stair,
+    bigrm_wallification, gx, gy, percent, quest_level_init_solidfill, quest_place_stair,
     reset_xystart_size, shuffle, wallify_map,
 } from '../sp_lev.js';
 import { quest_object_rnd, quest_trap_random } from './quest_common.js';
@@ -404,6 +404,15 @@ export async function makemaz_tou_fila() {
         for (let i = 0; i < 5; i++) quest_monster({ name: 'soldier', peaceful: false });
         quest_monster({ cls: S_GIANT, peaceful: false });
         quest_monster({ cls: S_CENTAUR, peaceful: false });
+        quest_monster({ name: 'dwarf', peaceful: 1 });
+        if (percent(50)) {
+            quest_monster({ name: 'dwarf', peaceful: 1 });
+            quest_monster({ name: 'dwarf', peaceful: 1 });
+        }
+        if (percent(50)) {
+            quest_monster({ name: 'rock troll', peaceful: 1 });
+            quest_monster({ name: 'rock troll', peaceful: 1 });
+        }
     } finally {
         g._quest_gen = false;
         g._full_mon_gen = false;

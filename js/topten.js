@@ -20,6 +20,7 @@
 // the escaped/ascended/elemental-plane wording.  A wiring pass that reaches
 // the death path must REPLACE end.js's copies, never add a second caller.
 
+import { dungeon_display_name } from './extension-branch.js';
 import {
     COLNO, NON_PM,
     KILLED_BY_AN, KILLED_BY, NO_KILLER_PREFIX,
@@ -782,7 +783,7 @@ export function outentry(rank, t1, so) {
             }
             linebuf += fmt.replace('%s', arg);
         } else {
-            linebuf += ` in ${game.dungeons?.[t1.deathdnum]?.dname}`;
+            linebuf += ` in ${dungeon_display_name(game.dungeons?.[t1.deathdnum])}`;
             if (t1.deathdnum !== knox_dnum) linebuf += ` on level ${t1.deathlev}`;
             if (t1.deathlev !== t1.maxlvl) linebuf += ` [max ${t1.maxlvl}]`;
         }

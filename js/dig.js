@@ -8,6 +8,7 @@
 // occupation (dig_check / dighole) is a separate unported subsystem.
 
 import { game, hooks } from './gstate.js';
+import { extensionDoorMessage } from './extensions.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { Invis_hero, Fumbling_hero, Deaf_hero, Passes_walls_hero, uteetering_at_seen_pit, uescaped_shaft } from './youprop.js';
 import { Breathless_hero } from './invent.js';
@@ -537,7 +538,7 @@ export async function zap_dig() {
                 room.typ = DOOR; /* doormask set below */
             } else if (cansee(zx, zy)) {
                 const { update_topl } = await import('./display.js');
-                await update_topl('The door is razed!');
+                await update_topl(await extensionDoorMessage(zx, zy, 'razed', 'magic', 'The door is razed!'));
             }
             await watch_dig(null, zx, zy, true);
             room.doormask = D_NODOOR;
@@ -1448,6 +1449,7 @@ export async function dig() {
 
     if (dg.effort > 100) {
         let digtxt = null, dmgtxt = null;
+        let brokeDoor = false;
         let obj, bobj;
         const shopedge = (await in_rooms_(dpx, dpy, SHOPBASE)).length > 0;
         const digtyp = dig_typ(uwep, dpx, dpy);
@@ -1515,11 +1517,13 @@ export async function dig() {
             } else if (lev.typ === SDOOR) {
                 cvt_sdoor_to_door(lev);  /* ->typ = DOOR */
                 digtxt = 'You break through a secret door!';
+                brokeDoor = true;
                 if (!(lev.doormask & D_TRAPPED)) lev.doormask = D_BROKEN;
             } else if (closed_door(dpx, dpy)) {
                 /* C: simpleonames(uwep) — the type name with no prefixes */
                 const { simpleonames } = await import('./objnam.js');
                 digtxt = `You break through the door with your ${simpleonames(uwep)}.`;
+                brokeDoor = true;
                 if (shopedge) {
                     const { add_damage } = await import('./shk.js');
                     await add_damage(dpx, dpy, SHOP_DOOR_COST);
@@ -1533,7 +1537,8 @@ export async function dig() {
             if (!does_block(dpx, dpy, game.level.at(dpx, dpy)))
                 unblock_point(dpx, dpy); /* vision: can see through */
             feel_newsym(dpx, dpy);
-            if (digtxt && !dg.quiet) await pline(digtxt);  /* after newsym */
+            if (digtxt && !dg.quiet) await pline(brokeDoor
+                ? await extensionDoorMessage(dpx, dpy, 'broken', 'dig', digtxt) : digtxt);
             if (dmgtxt) {
                 const { pay_for_damage } = await import('./shk.js');
                 await pay_for_damage(dmgtxt, false);
@@ -1555,7 +1560,7 @@ export async function dig() {
             if (IS_DOOR(lev.typ) && (lev.doormask & D_TRAPPED)) {
                 lev.doormask = D_NODOOR;
                 const { b_trapped } = await import('./cmd.js');
-                await b_trapped('door', -1 /* NO_PART */);
+                await b_trapped('door', -1 /* NO_PART */, {x: dpx, y: dpy, command: 'dig'});
                 recalc_block_point(dpx, dpy);
                 newsym(dpx, dpy);
             }

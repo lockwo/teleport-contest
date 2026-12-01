@@ -6,7 +6,7 @@
 //        NHW_MENU window display in win/tty/wintty.c for the "legacy" intro.
 
 import { makeplural } from './plural.js';
-import { game, hooks } from './gstate.js';
+import { game, hooks, register_process_static } from './gstate.js';
 import { s_suffix, just_an } from './hacklib.js';
 import { nhgetch, xwaitforspace_quit } from './input.js';
 import { NO_COLOR } from './terminal.js';
@@ -91,6 +91,7 @@ function convert_line(line, rolenum, alignType, female) {
 // plain "--More--" prompt on the row after the last line at column
 // offx+1.  C ref: wintty.c tty_display_nhwindow + process_text_window.
 export async function com_pager_legacy() {
+    quest_lua_init();
     const g = game;
     const disp = g.nhDisplay;
     if (!disp?.putstr) return;
@@ -2065,80 +2066,96 @@ const QUEST_TEXT = {
     },
     Tou: {
         assignquest: { o: 2, t: [
-            "\"You have indeed proven yourself a worthy %c, %p.",
+            "\"Yes, you've become a great %c since I last saw you.",
             "",
-            "\"But now your kinfolk and I must ask you to put aside your travels and",
-            "help us in our time of need.  After you left us we elected a new mayor,",
-            "%n.  He proved to be a most heinous and vile creature.",
+            "\"Sadly, things haven't been going so well here in %H.  A new",
+            "%nt was appointed, and he hosted a dinner to meet other civic",
+            "leaders.  At the door, one of his henchmen offered to look after my wallet.",
             "",
-            "\"Soon after taking office he absconded with %o",
-            "and fled town, leaving behind his henchmen to rule over us.  In order",
-            "for us to regain control of our town, you must enter %i",
-            "and recover %o.",
+            "\"I know what you're thinking:  'How kind!'  But it turns out that even in the",
+            "Thieves' Guild, there are people you can't trust.  My wallet contained -- you",
+            "know the Royal Mint has been trialing credit cards, so we won't have to carry",
+            "bags of gold around?  Most of the prototypes haven't worked, and are only",
+            "good for picking locks.  This one, %o, is",
+            "one of a kind.  As the highest spending and most often mugged resident of",
+            "%H, it was entrusted to me.  But when I got my wallet back,",
+            "the Card was missing.  I appealed to the Patrician, and he said the matter",
+            "fell under the doctrine of _detectores custodes_.",
             "",
-            "\"Do not be distracted on your quest.  If you do not return quickly I fear",
-            "that all will be lost.  Let us both pray now that %d will guide you",
-            "and keep you safe.\"",
+            "\"We believe %n has the Card, and that he's holed himself",
+            "up in %i.  With the power of",
+            "%o, the Thieves are bolder than ever.",
+            "Citizens are frightened, and tourism is down.  We need somebody to find",
+            "their way into %i and recover the Card before there",
+            "are no %cp left!",
+            "",
+            "\"So, %p, are you ready for a little Detour?\"",
         ] },
         badalign: { o: 2, t: [
-            "\"It would be an affront to %d to have one not true to the",
-            "%a path undertake her bidding.",
+            "\"Oh, %p, you haven't stayed true to the %a path.  You know",
+            "%d doesn't like it when you stray.  You can't possibly go after",
+            "%n like this!",
             "",
-            "\"You must not return to us until you have purified yourself of these",
-            "bad influences on your actions.  Remember, only by following the %a",
-            "path can you hope to overcome the obstacles you will face.\"",
+            "\"Get back to the Dungeon.  Work on yourself.  Come back when you're truly",
+            "%a, and we'll talk.\"",
         ] },
         badlevel: { o: 2, t: [
-            "\"There is still too much that you have to learn before you can undertake",
-            "the next step.  Return to us as a proven %R, and perhaps then",
-            "you will be ready.",
+            "\"%pC, you're still only %ra.  I don't think you're",
+            "prepared to take on %n yet.",
             "",
-            "\"Go back now, and may the teachings of %d serve you well.\"",
+            "\"Carry on with your Tour.  Explore.  Take photos.  Learn things.  Come back",
+            "when you're a %R, and you might stand a chance.",
+            "%nC will still be here when you're ready for him.\"",
         ] },
         discourage: { l: [
-            "\"I defeated %l and I will defeat you, %p.\"",
-            "\"Where is %d now!  You must realize no one can help you here.\"",
-            "\"Beg for mercy now and I may be lenient on you.\"",
-            "\"If you were not so %a, you might have stood a chance.\"",
-            "\"Vengeance is mine at last, %p.\"",
-            "\"I only wish that %l had a more worthy %r to send against me.\"",
-            "\"With %o in my possession you cannot hope to defeat me.\"",
-            "\"%nC has never been defeated, NEVER!\"",
-            "\"Are you truly the best %H has to send against me?  I pity %l.\"",
-            "\"How do you spell %p?  I want to ensure the marker on your grave is correct as a warning to your %sp.\"",
+            "\"I beat %l real bad and I'll beat you even worse, %p.\"",
+            "\"Not even %d can help you here.\"",
+            "\"Beg for mercy, and maybe I'll consider thinking about going easy on you.\"",
+            "\"You coulda made a good Thief if you weren't so damn %a.\"",
+            "\"Write your postcards, %p.  Your Tour ends here.\"",
+            "\"Couldn't %l send me a better %c to beat up?\"",
+            "\"With %o, I'm gonna run up a bill that'll bankrupt %H.\"",
+            "\"Nobody defeats %n.  NOBODY!\"",
+            "\"Poor, naive %l.  Did he send you to ask me nicely to give %o back?\"",
+            "\"How do you spell %p?  I want to make sure your grave is spelled right.\"",
         ] },
         encourage: { l: [
-            "\"Do not be fooled by the false promises of %n.\"",
-            "\"To enter %i you must pass many traps.\"",
-            "\"If you do not return with %o, your quest will be in vain.\"",
-            "\"Do not be afraid to call upon %d if you truly need help.\"",
-            "\"If you do not destroy %n, he will follow you back here!\"",
-            "\"Take %o from %n and you may be able to defeat him.\"",
-            "\"You must hurry, %p!\"",
-            "\"You are like %Sa to me, %p.  Do not let me down.\"",
-            "\"If you are %a at all times you may succeed, %p.\"",
-            "\"Let all who meet you on your journey know that you are on a quest for %l and grant safe passage.\"",
+            "\"Who'd have thought %n would be such a criminal!\"",
+            "\"Look out for the traps on the way to %i.  Some date back to the Mage Wars!\"",
+            "\"Get %o back, and hopefully I can cancel %ns transactions.\"",
+            "\"If you're stuck, try praying to %d. %dH's whimsical, but %dh sometimes helps %cp out.\"",
+            "\"You have to defeat %n, or %nh'll follow you back here!\"",
+            "\"If you can grab %o from %n, it might help you beat %ni.\"",
+            "\"Hurry, %p!  We're all depending on you.\"",
+            "\"I know you won't let me down, %p!\"",
+            "\"Stay %a.  Remember, %cp don't take sides, we take photos.\"",
+            "\"If anybody gives you trouble, remember: a smile can go a long way.\"",
         ] },
         firsttime: { o: 2, t: [
-            "You breathe a sigh of relief as you find yourself back in the familiar",
-            "surroundings of %H.",
+            "You come round to find yourself looking at the familiar sights of",
+            "%H.  You breathe a sigh of relief, taking in the polluted air.",
             "",
-            "You quickly notice that things do not appear the way they did when you",
-            "left.  The town is dark and quiet.  There are no sounds coming from",
-            "behind the town walls, and no campfires burning in the fields.  As a",
-            "matter of fact, you do not %x any movement in the fields at all, and",
-            "the crops seem as though they have been untended for many weeks.",
+            "But this isn't %H as you remember it.  The streets are... quiet?",
+            "Doors close, curtains twitch, and a few residents scurry about nervously, but",
+            "you can't hear the hawkers selling their ropy meat pies, or the cargo barges",
+            "bulldozing their way along the river.  A whiff of rotten cabbages suggests",
+            "that the fields outside the city aren't being tended properly.",
+            "",
+            "Something isn't right.  Hopefully, it's all some sort of misunderstanding.",
+            "%lC will sort it out, when you find him.",
         ] },
-        goal_alt: { t: ["You have returned to %ns lair."] },
-        goal_first: { t: ["You sense the presence of %o."] },
+        goal_alt: { t: [
+            "You're back at %ns lair.",
+        ] },
+        goal_first: { t: [
+            "You feel the presence of %o nearby.",
+        ] },
         goal_next: { t: [
-            "You gain confidence, knowing that you may soon be united with",
-            "%o.",
+            "You'll find %o this time, for sure!",
         ] },
         gotit: { o: 2, t: [
-            "As you pick up %o, you feel a great",
-            "weight has been lifted from your shoulders.  Your only thoughts are",
-            "to quickly return to %H and find %l.",
+            "You feel a rich contentment as you pick up %o.",
+            "That'll do nicely!  You'd better return it to %l as soon as possible.",
         ] },
         guardtalk_after: { l: [
             "\"Gehennom on 5 zorkmids a day -- more like 500 a day if you ask me.\"",
@@ -2155,91 +2172,107 @@ const QUEST_TEXT = {
             "\"They told me that this was the off season!\"",
         ] },
         hasamulet: { o: 2, t: [
-            "\"Stand back and let me look at you, %p.",
-            "Now that you have recovered the Amulet of Yendor, I'm afraid living",
-            "out your days in %H would seem pretty tame.",
+            "\"%pC!  And you found the Amulet of Yendor?  Amazing!",
             "",
-            "\"You have come too far to stop now, for there are still more tasks that",
-            "our oral history foretells for you.  Forever more, though, your name shall",
-            "be spoken by the %gP with awe.  You are truly an inspiration to your",
-            "%sp!\"",
+            "\"But you can't keep it here in %H.  It won't be safe!",
+            "",
+            "\"Besides, the Amulet isn't for us %cp, it's for %d.  I've heard",
+            "%dh has a temple on the Astral Plane, which incidentally is a gorgeous place",
+            "to visit this time of year.  Find your way there, then offer it to %d",
+            "on %dj high altar.  %dH'll be delighted to have it to %dIself at last!",
+            "",
+            "Safe journey, %p.\"",
         ] },
         killed_nemesis: { o: 2, t: [
-            "You turn in the direction of %n.  As his earthly body begins",
-            "to vanish before your eyes, you hear him curse:",
+            "%nC' body buckles.  As he gasps for breath, %nh manages to",
+            "curse:",
             "",
-            "    \"You shall never be rid of me, %p!",
-            "    I will find you where ever you go and regain what is rightly mine.\"",
+            "\"You won't get away, %p!  My guys will come after you wherever",
+            "you go, and take %o back for the Thieves.\"",
+            "And he's gone.",
+            "",
+            "For a moment, a black cloaked figure flickers in the corner of your eye, and",
+            "you thought you could hear hoofbeats.",
         ] },
         leader_first: { o: 2, t: [
-            "\"Is it really you, %p!  I had given up hope for your return.",
-            "As you can %x, we are desperately in need of your talents.  Someone must",
-            "defeat %n if our town is to become what it once was.",
+            "\"Aloha %p, it's so good to see you!  How goes your Tour?",
             "",
-            "\"Let me see if you are ready to be that someone.\"",
+            "Listen, I'm so sorry to cut your vacation short, but we've got a little bit",
+            "of a situation here.  Somebody has to do something about",
+            "%n!  Could that somebody be you?",
+            "Let me take a look at you...\"",
         ] },
         leader_last: { o: 2, t: [
-            "\"It is too late, %p.  You are not even worthy to die amongst us.",
-            "Leave %H and never return.\"",
+            "\"Oh, no, %p.  You're no %c.  Leave %H, and don't show your",
+            "face here again.  Your membership of the %H Guild of Trespassers",
+            "is revoked.  Aloha.\"",
         ] },
-        leader_next: { t: ["\"Things are getting worse, %p.  I hope that this time you are ready.\""] },
-        leader_other: { t: ["\"I hope that for the sake of %H you have prepared yourself this time.\""] },
+        leader_next: { t: [
+            "\"Aloha again, %p.  Feeling ready this time?\"",
+        ] },
+        leader_other: { t: [
+            "\"I hope you've prepared yourself this time.\"",
+        ] },
         locate_first: { o: 2, t: [
-            "Only your faith in %d keeps you from trembling.  You %x",
-            "the handiwork of %ns henchlings everywhere.",
+            "This isn't the friendliest part of town.  There are Thieves' marks",
+            "everywhere, and %ns flunkies creep along the alleyways.",
         ] },
-        locate_next: { t: ["You know that this time you must find and destroy %n."] },
+        locate_next: { t: [
+            "You know that this time you'll have to destroy %n.",
+        ] },
         nemesis_first: { o: 2, t: [
-            "\"So, %p, %l thinks that you can wrest",
-            "%o from me!",
+            "\"So, %p, %l thinks you're gonna take",
+            "%o from me.  How cute is that?",
             "",
-            "\"It only proves how desperate he has become that he sends %ra to",
-            "try to defeat me.  When this day is over, I will have you enslaved",
-            "in the mines where you will rue the day that you ever entered",
-            "%i.\"",
+            "\"He sends %ra to defeat me.  Me!  When this is over, I'll put you",
+            "in cement shoes and throw you onto the river!\"",
         ] },
         nemesis_next: { t: [
-            "\"I let you live the last time because it gave me pleasure.",
-            "This time I will destroy you, %p.\"",
+            "\"I let you get away the last time, %p.  This",
+            "time, I'll destroy you.\"",
         ] },
         nemesis_other: { o: 2, t: [
-            "\"These meetings come to bore me.  You disturb my workings with",
-            "%o.",
+            "\"These meetings are starting to bore me.  You're eating into my precious",
+            "scheming time.",
             "",
-            "\"If you do not run away now, I will inflict so much suffering on you that",
-            "%l will feel guilty for ever having sent his %S to me!\"",
+            "\"If you don't run away now, I'm gonna make you suffer so bad that %l",
+            "will feel guilty for sending you here.\"",
         ] },
         nemesis_wantsit: { o: 2, t: [
-            "\"You fool.  You do not know how to call upon the powers of",
-            "%o.",
+            "\"You putz.  You don't even know how to use",
+            "%o.  Give it back to me and I'll teach you,",
+            "and together, we can rule %H.  And we really can!  I'm not just",
+            "saying that so you'll give me %o back, I",
+            "swear.  Thief's honor!",
             "",
-            "\"Return it to me and I will teach you how to use it, and together we",
-            "will rule %H.  But do so now, as my patience grows thin.\"",
+            "\"But do it now, 'cause I'm running out of patience.\"",
         ] },
-        nexttime: { t: ["Once again, you are back at %H."] },
+        nexttime: { t: [
+            "Once again, you are back at %H.",
+        ] },
         offeredit: { o: 2, t: [
-            "As %l detects the presence of %o,",
-            "he almost smiles for the first time in many a full moon.",
+            "%lC takes %o and",
+            "flexes it in his hand, then looks up and smiles.",
             "",
-            "As he looks up from %o he says:",
+            "\"%pC, while you were away, %d appeared to me, and suggested I",
+            "transfer %o to you.  Carry it with you on",
+            "your quest for the Amulet of Yendor, and you'll travel in good company.",
             "",
-            "    \"You have recovered %o.  You are its",
-            "    owner now, but not its master.  Let it work with you as you continue",
-            "    your journey.  With its help, and %d to guide you on the",
-            "    %a path, you may yet recover the Amulet of Yendor.\"",
+            "\"Remember -- there are some things gold can buy.  For everything else,",
+            "there's %o.\"",
         ] },
         offeredit2: { o: 2, t: [
-            "\"%oC is yours now.  %Z",
-            "await your return through the magic portal that brought you here.\"",
+            "\"%oC is yours.  Don't leave home without it!",
+            "%Z are right on the other side of the magic portal you used",
+            "to get here.\"",
         ] },
         othertime: { t: [
-            "You are back at %H.",
-            "Things appear to have become so bad that you fear that soon",
-            "%H will not be here to return to.",
+            "You are back at %H.  Things are looking so dead,",
+            "you feel there may soon be no %cp here at all.",
         ] },
         posthanks: { t: [
-            "\"I could not be more proud than if you were my own %S, %p!",
-            "Tell me of your adventures in quest of the Amulet of Yendor.\"",
+            "\"Just look at you, %p!  Tell me all about your Tour.  Did you",
+            "find the Amulet of Yendor yet?\"",
         ] },
     },
     Val: {
@@ -2613,7 +2646,7 @@ const MSG_FALLBACKS = {"goal_alt":"goal_next"};
 // quest_status fields (0 male, 1 female, 2 neuter) — null where the species
 // carries no gender flag and role_init picks one with rn2(100) (only Arc's
 // Minion of Huhetotl and Wiz's Dark One).
-const QUEST_ROLE_DATA = {
+export const QUEST_ROLE_DATA = {
     Arc: { homebase: 'the College of Archeology', intermed: 'the Tomb of the Toltec Kings',
            ldr: 'Lord Carnarvon', ldrgend: 0, guard: 'student',
            nem: 'the Minion of Huhetotl', nemgend: null, qarti: 'the Orb of Detection' },
@@ -2802,16 +2835,15 @@ function qt_convert_line(line) {
     return out;
 }
 
-// C ref: questpgr.c com_pager_core():487 — nhl_init() + nhl_loadlua() build a
-// FRESH sandboxed Lua state and reload quest.lua on EVERY call, so nhlib.lua's
-// top-level shuffle(align) fires per call: rn2(3) then rn2(2).  It happens
-// BEFORE the section/msgid lookup, so a msgid the role does not define still
-// costs these two draws before qt_pager() retries under `common`.
-function quest_lua_reload_shuffle() {
-    const a = ['law', 'neutral', 'chaos'];
-    for (let i = a.length; i >= 2; i--) {
-        const j = 1 + rn2(i);
-        const t = a[i - 1]; a[i - 1] = a[j - 1]; a[j - 1] = t;
+// C ref: questpgr.c:490 caches quest.lua's interpreter for this process.
+// nhlib.lua shuffles align only on the first pager call, including legacy.
+let questlua_loaded = false;
+register_process_static(() => { questlua_loaded = false; });
+function quest_lua_init() {
+    if (!questlua_loaded) {
+        rn2(3);
+        rn2(2);
+        questlua_loaded = true;
     }
 }
 
@@ -2859,11 +2891,11 @@ async function deliver_by_window(lines) {
     await flush_screen(1);
 }
 
-// C ref: questpgr.c com_pager_core(section, msgid).  Returns false when the
-// section has no such msgid (after paying the lua reload), which is what makes
-// qt_pager()'s `common` retry a SECOND pair of draws.
+// C ref: questpgr.c com_pager_core(section, msgid). Missing role messages
+// retry under common without reinitializing the cached interpreter.
 async function com_pager_core(section, msgid) {
-    quest_lua_reload_shuffle();
+    if (skip_pager(true)) return false;
+    quest_lua_init();
     const sec = QUEST_TEXT[section];
     let m = sec?.[msgid];
     // C: questtext.msg_fallbacks[msgid] names an alternate id to retry in the
@@ -3643,16 +3675,12 @@ export function skip_pager(_common) {
     return false;
 }
 
-// C ref: questpgr.c:468 com_pager_core()'s `rawtext` arm — it pays skip_pager()
-// and the full nhl_init()/nhl_loadlua() reload (hence the shuffle draws), then
-// returns questtext[section][msgid].text WITHOUT delivering it and without
-// touching the array-of-strings / output / synopsis logic.  com_pager_core()
-// above has no rawtext parameter, so the early path is repeated here; keep the
-// two in step.
+// C ref: questpgr.c:468 com_pager_core()'s rawtext arm shares the cached
+// interpreter but returns text without delivery, array selection or synopsis.
 function com_pager_core_rawtext(section, msgid) {
     if (skip_pager(true))
         return null;
-    quest_lua_reload_shuffle();
+    quest_lua_init();
     const sec = QUEST_TEXT[section];
     let m = sec?.[msgid];
     if (!m && MSG_FALLBACKS[msgid]) m = sec?.[MSG_FALLBACKS[msgid]];

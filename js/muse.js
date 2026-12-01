@@ -356,7 +356,7 @@ function m_seenres(mon, bit) { return ((mon?.seen_resistance | 0) & bit) !== 0; 
 // mkobj.js has a private copy of this; mirror it off the same two exports so the
 // bound can never drift from the table it indexes.
 function is_container_otyp(otyp) {
-    return otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS;
+    return (otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS) || !!OBJECTS[otyp]?.mod_box;
 }
 // C ref: objclass.h Is_mbag(o) / Has_contents(o) / SchroedingersBox(o).
 function is_mbag(obj) {
@@ -1678,6 +1678,8 @@ function find_mac_muse(mon) { return worn_find_mac(mon); }
 // C ref: muse.c mbhitm(mtmp, otmp) — what the monster's beam does to whatever
 // it strikes.
 async function mbhitm(mtmp, otmp, hits_you) {
+    if (!hits_you && mtmp?.data?.mod_id
+        && !await (await import('./extensions.js')).extensionAttack(mtmp,'magic:wand',false)) return 0;
     if (!hits_you && otmp.otyp !== OT().WAN_UNDEAD_TURNING) {
         mtmp.msleeping = 0;
         if (mtmp.m_ap_type) seemimicLocal(mtmp);

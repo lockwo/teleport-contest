@@ -2,9 +2,9 @@
 // sp_lev.js re-exports it; the shared special-level machinery is imported below.
 
 import { game } from '../gstate.js';
-import { CHEST } from '../mkobj.js';
+import { CHEST, STATUE } from '../mkobj.js';
 import {
-    bigrm_load_map, lspo_region, quest_create_monster, quest_create_object,
+    bigrm_load_map, lspo_region, splev_object_at, quest_create_monster, quest_create_object,
     quest_drop_default_invent, quest_end_moninvent, quest_place_stair, quest_region_light,
     quest_register_branch, quest_set_door,
     reset_xystart_size,
@@ -36,9 +36,9 @@ const TOU_STRT_MAP = [
     '.............}}.........|.|----S-|--S---|S----------S-|---S--|------|...|...',
     '..............}}}.......|...............................................|...',
     '................}}}.....----S------++--S----------S----------S-----------...',
-    '..................}}...........    ..    ...................................',
+    '..................}}...........   ....   ...................................',
     '......-------......}}}}........}}}}..}}}}..}}}}..}}}}.......................',
-    '......|.....|.......}}}}}}..}}}}   ..   }}}}..}}}}..}}}.....................',
+    '......|.....|.......}}}}}}..}}}}  ....  }}}}..}}}}..}}}.....................',
     '......|.....+...........}}}}}}........................}}}..}}}}..}}}..}}}...',
     '......|.....|...........................................}}}}..}}}..}}}}.}}}}',
     '......-------...............................................................',
@@ -106,13 +106,22 @@ export async function makemaz_tou_strt() {
         const guides = [[29, 3], [32, 4], [35, 2], [38, 3], [45, 3], [48, 2],
                         [49, 4], [51, 3], [57, 3], [62, 4], [66, 4]];
         for (const [gx2, gy2] of guides) quest_create_monster('guide', gx2, gy2, null);
-        quest_create_monster('watchman', 35, 8, null);
-        quest_create_monster('watchman', 36, 8, null);
+        quest_monster({ name: 'watchman', mx: 35, my: 8, givenName: 'Sergeant Colon', female: 0 });
+        quest_monster({ name: 'watchman', mx: 36, my: 8, givenName: 'Corporal Nobbs', female: 0 });
         quest_create_monster('giant eel', 62, 12, null);
         quest_create_monster('piranha', 47, 10, null);
         quest_create_monster('piranha', 29, 11, null);
         quest_create_monster('kraken', 34, 9, null);
         quest_create_monster('kraken', 37, 9, null);
+        quest_monster({ name: 'barbarian', peaceful: 1, givenName: 'Bravd', female: 0, keep_default_invent: false });
+        quest_monster({ name: 'rogue', peaceful: 1, givenName: 'the Weasel', female: 0, keep_default_invent: false });
+        quest_monster({ name: 'werewolf', peaceful: 1, givenName: 'Angua', female: 1 });
+        quest_monster({ name: 'rock troll', peaceful: 1, givenName: 'Detritus', female: 0 });
+        const { delete_contents } = await import('../shk.js');
+        for (const [x, y] of [[34, 8], [37, 8], [34, 10], [37, 10]]) {
+            const statue = splev_object_at({ otyp: STATUE, montype: 'wumpus', historic: 1 }, x, y);
+            if (statue) delete_contents(statue);
+        }
         for (let i = 0; i < 9; i++) await quest_trap();
     } finally {
         g._quest_gen = false;

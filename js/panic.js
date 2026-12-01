@@ -29,6 +29,14 @@ export class NetHackGameOver extends Error {
     }
 }
 
+// C ref: allmain.c nh_terminate() — the process exits.  The recorder captures
+// the screen it leaves (the capture hook), and no key is ever read again.
+export async function nh_terminate() {
+    (game.program_state = game.program_state || {}).gameover = true;
+    await game._preNhgetchHook?.();
+    throw new NetHackGameOver();
+}
+
 export function panic(msg) {
     const ps = (game.program_state = game.program_state || {});
     /* avoid loops - this should never happen */

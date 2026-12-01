@@ -1,4 +1,4 @@
-// apply.js — the #apply ('a') command.
+// apply.js: #apply, #rub, and the queued command pass after wielding a tool.
 //
 // C ref: apply.c doapply()/apply_ok()/use_stethoscope().
 //
@@ -577,6 +577,8 @@ export async function doapply() {
     const { retouch_object, arti_speak } = await import('./artifact.js');
     if (!(await retouch_object(ref, false)))
         return ECMD_TIME; /* evading your grasp costs a turn */
+    if (game.extensions?.listeners.has('object_used')
+        && await (await import('./extensions.js')).extensionObjectEvent(ref.obj, 'apply')) return ECMD_TIME;
     let res = await doapply_obj(ref.obj);
     /* This assumes that anything that potentially destroyed obj has kept
      * track of it and cleared oartifact before this point. */
@@ -588,6 +590,10 @@ export async function doapply() {
 
 // C ref: apply.c doapply()'s otyp switch for the chosen tool.
 async function doapply_obj(obj) {
+    if (objects[obj.otyp]?.mod_id && !objects[obj.otyp].mod_box) {
+        await _display.pline("Sorry, I don't know how to use that.");
+        return ECMD_OK;
+    }
 
     // C ref apply.c:4232-4240 — three class-level dispatches BEFORE the otyp
     // switch.  "You cannot apply that here." is not a NetHack string: printing
@@ -668,7 +674,7 @@ async function doapply_obj(obj) {
     if (obj.otyp === SACK_OTYP || obj.otyp === OILSKIN_SACK_OTYP
         || obj.otyp === BAG_OF_HOLDING_OTYP
         || obj.otyp === LARGE_BOX_OTYP || obj.otyp === CHEST_OTYP
-        || obj.otyp === ICE_BOX_OTYP) {
+        || obj.otyp === ICE_BOX_OTYP || objects[obj.otyp]?.mod_box) {
         // C ref: pickup.c use_container() head — a held container that is
         // locked never reaches the "Do what with" menu, and a trapped one
         // springs its trap instead.  (js/extcmd-handlers.js owns the menu
@@ -1639,9 +1645,10 @@ function find_poleable_mon(pos, min_range, max_range) {
 // thing is ONE input boundary for the player.  invent.js dofire() models the
 // same cmdq_add_ec pair this way.
 async function reapply_after_wield(obj, command = doapply) {
-    const { moveloop_turn, moveloop_input_redraw } = await import('./allmain.js');
+    const { end_turn_callbacks, moveloop_turn, moveloop_input_redraw } = await import('./allmain.js');
+    const extended = !!game.extensions?.modules.length;
     game.context = game.context || {};
-    game.context.move = 0;
+    game.context.move = extended ? 1 : 0;
     // C ref: cmd.c rhack(). The wield returned ECMD_TIME from a command
     // other than dokick, so the kicked location resets before monsters move.
     game.kickedloc = { x: 0, y: 0 };
@@ -1653,6 +1660,9 @@ async function reapply_after_wield(obj, command = doapply) {
     CM.cmdq_add_ec(CQ_CANNED, command);
     _invent.cmdq_add_key(CQ_CANNED, obj.invlet);
     const moves_before = game.moves;
+    // The command that wielded the tool spent time. Finish its pass before
+    // monsters move, while the retry and its item letter are still queued.
+    if (extended) await end_turn_callbacks();
     await moveloop_turn();
     // C ref: allmain.c moveloop_core():473-479 — in the next iteration, AFTER the
     // once-per-input redraw (a hallucinating hero's see_monsters()/see_objects()
@@ -1669,6 +1679,7 @@ async function reapply_after_wield(obj, command = doapply) {
     };
     if (game._cmdqAbandonRetry) {
         await flush_if_status_dirty();
+        if (extended && game.multi < 0) return ECMD_TIME; // next pass is helpless
         return ECMD_OK;
     }
     // C ref: the queued command is the next moveloop_core() iteration, whose
@@ -1683,6 +1694,9 @@ async function reapply_after_wield(obj, command = doapply) {
     // queued doapply (any non-KEY entry ends its drain) and leaves the invlet
     // KEY behind, which rhack() then runs as a fresh command key ('e' = eat).
     const head = game._cmdq_canned?.[0];
+    // Only a dispatched entry starts another command pass. Otherwise the
+    // wield's callback already finished the last pass for the outer loop.
+    if (extended && head) game._end_turn_cb_ran = false;
     if (!(head && head.typ === CMDQ_EXTCMD && head.ec_entry === CM.ext_func_tab_from_func(command))) {
         const cq = _invent.cmdq_pop(CQ_CANNED);
         if (cq && cq.typ === CMDQ_KEY) {
@@ -1696,6 +1710,17 @@ async function reapply_after_wield(obj, command = doapply) {
         return ECMD_OK;
     }
     _invent.cmdq_pop(CQ_CANNED); /* rhack() pops the queued command */
+    if (game.extensions?.listeners.has('cmd_before')) {
+        const answer = await (await import('./extensions.js')).extensionEvent('cmd_before', head.ec_entry.ef_txt);
+        if (answer === false) {
+            CM.reset_cmd_vars(true);
+            // The enclosing rhack must not put the vetoed retry back on CQ_REPEAT.
+            game.context._getobj_cancelled = true;
+            return ECMD_OK;
+        }
+        // The function wasn't called, so its invlet remains the next canned key.
+        if (answer === 'handled') return ECMD_TIME;
+    }
     // getobj()'s cmdq fast path pops this invlet instead of drawing a prompt.
     return await command();
 }

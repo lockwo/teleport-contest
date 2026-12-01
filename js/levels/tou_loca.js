@@ -4,7 +4,7 @@
 import { ROOM } from '../const.js';
 import { game } from '../gstate.js';
 import {
-    bigrm_load_map, gx, gy, lspo_region, quest_place_stair, quest_region_light,
+    bigrm_load_map, gx, gy, lspo_region, percent, quest_place_stair, quest_region_light,
     quest_rndcoord, quest_set_door, reset_xystart_size,
 } from '../sp_lev.js';
 import { quest_named_object_at, quest_object_rnd } from './quest_common.js';
@@ -156,6 +156,20 @@ export async function makemaz_tou_loca() {
 
         for (let i = 0; i < 16; i++) quest_monster({ name: 'giant spider' });
         for (let i = 0; i < 2; i++) quest_monster({ cls: S_SPIDER });
+        for (const [name, givenName, female = 0, keep_default_invent = false] of [
+            ['wizard', 'Rincewind'],
+            ['barbarian', 'Cohen'],
+            ['barbarian', 'Hrun'],
+            ['wizard', 'Ridcully'],
+            ['wizard', 'the Bursar'],
+            ['cleric', 'Mightily Oats'],
+            ['watch captain', 'Vimes', 0, true],
+            ['dwarf', 'Cheery', 1],
+            ['clay golem', 'Dorfl'],
+            ['clay golem', 'Gladys', 1],
+        ]) {
+            if (percent(10)) quest_monster({ name, givenName, female, keep_default_invent, peaceful: 1 });
+        }
     } finally {
         g._quest_gen = false;
         g._full_mon_gen = false;

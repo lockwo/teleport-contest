@@ -761,11 +761,9 @@ export async function selection_from_mkroom(croom) {
     return sel;
 }
 
-// C ref: selvar.c:802 selection_force_newsyms(sel) — note it starts at x == 1,
-// not 0.  newsym_force() is a display.c function that this port keeps in
-// js/invent.js:8065, hence the lazy import (and it belongs in display.js).
+// C ref: selvar.c selection_force_newsyms() skips column zero.
 export async function selection_force_newsyms(sel) {
-    const { newsym_force } = await import('./invent.js');
+    const { newsym_force } = await import('./display.js');
 
     for (let x = 1; x < sel.wid; x++)
         for (let y = 0; y < sel.hei; y++)

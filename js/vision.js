@@ -4,6 +4,7 @@
 // Contestants should port the full vision.c for complete parity.
 
 import { game, hooks } from './gstate.js';
+import { undo_roots } from './undo.js';
 import {
     COLNO, ROWNO, DOOR, SDOOR, POOL, ROOMOFFSET, isok,
     D_CLOSED, D_LOCKED, D_TRAPPED,
@@ -72,6 +73,7 @@ const circle_start = [0, 1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 66, 78, 91, 105, 1
 const viz_clear = Array.from({ length: ROWNO }, () => new Int8Array(COLNO));
 const left_ptrs = Array.from({ length: ROWNO }, () => new Int16Array(COLNO));
 const right_ptrs = Array.from({ length: ROWNO }, () => new Int16Array(COLNO));
+undo_roots(viz_clear, left_ptrs, right_ptrs);
 
 // Double-buffered COULD_SEE bitmap
 const cs_buf0 = Array.from({ length: ROWNO }, () => new Uint8Array(COLNO));

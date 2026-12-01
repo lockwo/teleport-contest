@@ -659,7 +659,7 @@ export async function makemaz_medusa1() {
     med_monster({ name: 'giant eel', mx: 11, my: 6 });
     med_monster({ name: 'giant eel', mx: 23, my: 13 });
     med_monster({ name: 'giant eel', mx: 29, my: 2 });
-    med_monster({ name: 'jellyfish', mx: 2, my: 2 });
+    med_monster({ name: 'jellyfish', mx: 3, my: 2 });
     med_monster({ name: 'jellyfish', mx: 0, my: 8 });
     med_monster({ name: 'jellyfish', mx: 4, my: 18 });
     med_monster({ name: 'water troll', mx: 51, my: 3 });

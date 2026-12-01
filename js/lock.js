@@ -110,6 +110,8 @@ export function boxlock(obj, otmp) {
 export async function doorlock(otmp, x, y) {
     const door = game.level?.at?.(x, y);
     if (!door) return false;
+    const { extensionDoorMessage, extensionDoorHear } = await import('./extensions.js');
+    const doorText = (action, message) => extensionDoorMessage(x,y,action,'magic',message);
     const { cansee, block_point, unblock_point, recalc_block_point,
             vision_recalc } = await import('./vision.js');
     const { pline, newsym, m_at, You_hear, Deaf_hero,
@@ -128,7 +130,7 @@ export async function doorlock(otmp, x, y) {
             door.typ = DOOR;
             door.doormask = D_CLOSED | (door.doormask & D_TRAPPED);
             newsym(x, y);
-            if (cansee(x, y)) await pline('A door appears in the wall!');
+            if (cansee(x, y)) await pline(await doorText('revealed','A door appears in the wall!'));
             if (otmp.otyp === WAN_OPENING || otmp.otyp === SPE_KNOCK)
                 return true;
             break;
@@ -143,24 +145,24 @@ export async function doorlock(otmp, x, y) {
         if (Is_rogue_level(game.u?.uz)) {
             const vis = cansee(x, y);
             if (vis)
-                await pline('A cloud of dust springs up in the older, more primitive doorway.');
+                await pline(await doorText('locked','A cloud of dust springs up in the older, more primitive doorway.'));
             else
-                await You_hear('a swoosh.');
+                await extensionDoorHear(x,y,'locked','magic','a swoosh.');
             if (await obstructed(x, y, mysterywand)) {
-                if (vis) await pline('The cloud quickly dissipates.');
+                if (vis) await pline(await doorText('dissipated','The cloud quickly dissipates.'));
                 return false;
             }
             block_point(x, y);
             door.typ = SDOOR;
             door.doormask = D_NODOOR;
-            if (vis) await pline('The doorway vanishes!');
+            if (vis) await pline(await doorText('locked','The doorway vanishes!'));
             newsym(x, y);
             return true;
         }
         if (await obstructed(x, y, mysterywand)) return false;
         const { t_at } = await import('./trap.js');
         if (t_at(x, y)) {
-            await pline('A cloud of dust springs up in the doorway, but quickly dissipates.');
+            await pline(await doorText('dissipated','A cloud of dust springs up in the doorway, but quickly dissipates.'));
             return false;
         }
         switch (door.doormask & ~D_TRAPPED) {
@@ -205,9 +207,9 @@ export async function doorlock(otmp, x, y) {
                 loudness = 40;
                 if (game.flags?.verbose !== false) {
                     if ((sawit || seeit) && !Unaware())
-                        await pline('KABOOM!!  You see a door explode.');
+                        await pline(await doorText('exploded','KABOOM!!  You see a door explode.'));
                     else if (!Deaf_hero())
-                        await You_hear(`a ${(game.u.ux - x) ** 2 + (game.u.uy - y) ** 2 > 49 ? 'distant' : 'nearby'} explosion.`);
+                        await extensionDoorHear(x,y,'exploded','magic',`a ${(game.u.ux - x) ** 2 + (game.u.uy - y) ** 2 > 49 ? 'distant' : 'nearby'} explosion.`);
                 }
             }
             break;
@@ -219,15 +221,16 @@ export async function doorlock(otmp, x, y) {
         newsym(x, y);
         if (game.flags?.verbose !== false) {
             if ((sawit || seeit) && !Unaware())
-                await pline('The door crashes open!');
+                await pline(await doorText('crashed_open','The door crashes open!'));
             else if (!Deaf_hero())
-                await You_hear('a crashing sound.');
+                await extensionDoorHear(x,y,'crashed_open','magic','a crashing sound.');
         }
         if (game.vision_full_recalc) vision_recalc(0);
         loudness = 20;
         break;
     }
-    if (msg && cansee(x, y)) await pline(msg);
+    if (msg && cansee(x, y)) await pline(await doorText(
+        otmp.otyp === WAN_OPENING || otmp.otyp === SPE_KNOCK ? 'unlocked' : 'locked', msg));
     if (loudness > 0) {
         await wake_nearto(x, y, loudness);
         if (in_rooms(x, y, SHOPBASE)[0]) {

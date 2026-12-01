@@ -605,7 +605,7 @@ export function init_CapMons() {
         CapMonstCnt = CapBogonCnt = 0;
 
         /* gather applicable actual monsters */
-        for (let mndx = LOW_PM_R; mndx < NUMMONS_R(); ++mndx) {
+        for (let mndx = LOW_PM_R; mndx < NUMMONS; ++mndx) {
             const mptr = monster_by_pmidx(mndx);
             if (!mptr) continue;
             if (((mptr.geno | 0) & G_UNIQ) !== 0 && !the_unique_pm_r(mptr))
@@ -708,11 +708,5 @@ function unpadline_r(line) {
     return line.slice(0, p);
 }
 
-// C ref: const.js LOW_PM (0) and mons[] length.  NUMMONS is resolved off the
-// live MONS table so a mons[] extension can't leave this loop short.
+import { NUMMONS } from './disprng.js';
 const LOW_PM_R = 0;
-function NUMMONS_R() {
-    let n = 0;
-    while (monster_by_pmidx(n)) ++n;
-    return n;
-}

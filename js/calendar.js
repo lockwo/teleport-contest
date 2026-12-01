@@ -68,7 +68,20 @@ const TZ_PARTS = new Intl.DateTimeFormat('en-US', {
     hour: '2-digit', minute: '2-digit', second: '2-digit',
 });
 
+// A Phase II launch names a fixed zone: config.tzOffset minutes added to the
+// local datetime give UTC (scripts/record-session.mjs records in Etc/GMT±N,
+// which has no DST).  Without one, the Phase I recorder's RECORDER_TZ applies.
+function tz_offset_minutes() {
+    return Number.isInteger(game.tzOffset) ? game.tzOffset : null;
+}
+
 function tz_fields(ms) {
+    const west = tz_offset_minutes();
+    if (west !== null) {
+        const d = new Date(ms - west * 60000);
+        return { y: d.getUTCFullYear(), mon: d.getUTCMonth(), mday: d.getUTCDate(),
+                 hour: d.getUTCHours(), min: d.getUTCMinutes(), sec: d.getUTCSeconds() };
+    }
     const p = {};
     for (const part of TZ_PARTS.formatToParts(new Date(ms))) p[part.type] = part.value;
     return { y: +p.year, mon: +p.month - 1, mday: +p.day,
@@ -76,18 +89,19 @@ function tz_fields(ms) {
 }
 
 // C ref: u_init.c ubirthday = getnow() — the game-start clock in seconds for
-// a session `datetime` stamp.  The recordings ran at a FIXED UTC-4 offset
-// (see js/shknam.js for the evidence), independent of the host timezone, so
-// this does not go through the host-dependent getnow() above.  Returns 0 for a
-// missing/malformed stamp.
+// a session `datetime` stamp.  The Phase I recordings ran at a FIXED UTC-4
+// offset (see js/shknam.js for the evidence), independent of the host
+// timezone, so this does not go through the host-dependent getnow() above.
+// Returns 0 for a missing/malformed stamp.
 const RECORDER_UTC_OFFSET = -4 * 3600;
 export function recorder_ubirthday(datetime) {
     const dt = String(datetime || '');
     if (!/^\d{14}$/.test(dt)) return 0;
     const n = (a, b) => +dt.slice(a, b);
-    return Math.trunc(Date.UTC(n(0, 4), n(4, 6) - 1, n(6, 8),
-                               n(8, 10), n(10, 12), n(12, 14)) / 1000)
-           - RECORDER_UTC_OFFSET;
+    const local = Math.trunc(Date.UTC(n(0, 4), n(4, 6) - 1, n(6, 8),
+                                      n(8, 10), n(10, 12), n(12, 14)) / 1000);
+    const west = tz_offset_minutes();
+    return west !== null ? local + west * 60 : local - RECORDER_UTC_OFFSET;
 }
 
 // C ref: calendar.c:40 getlt() / libc localtime(&date) — a full struct tm for

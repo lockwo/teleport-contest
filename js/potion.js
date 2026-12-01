@@ -1706,6 +1706,8 @@ export async function dodip() {
         return ECMD_CANCEL;
     if (await (await import('./do_wear.js')).inaccessible_equipment(obj, 'dip', false))
         return ECMD_OK;
+    if (objects[obj.otyp]?.mod_id
+        && await (await import('./extensions.js')).extensionObjectEvent(obj,'dip')) return ECMD_TIME;
 
     const is_hands = (obj === hands_obj);
     const verbose = game.flags?.verbose !== false;

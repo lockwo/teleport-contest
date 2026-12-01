@@ -21,6 +21,8 @@
 
 import { ledger_no } from './dungeon.js';
 import { game } from './gstate.js';
+import { configureExtensions, loadExtensions, restoreExtensionReflections } from './extensions.js';
+import { checkExtensionState, isRecord, extensionError, canonicalJSON } from './extension-validate.js';
 import { GameMap } from './game.js';
 import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
@@ -42,7 +44,7 @@ import { check_special_room } from './shkroom.js';
 import { restore_doorindex, restore_level_chains } from './mkroom.js';
 import { encumber_msg, xname, useup, uwep_unweapon } from './invent.js';
 import { change_luck } from './attrib.js';
-import { read_engr_at } from './engrave.js';
+import { read_engr_at, save_engravings } from './engrave.js';
 import { run_object_timers, requeue_level_timers, requeue_global_timers, place_object, next_ident, newoextra, newomonst,
          newomid, new_omailcmd, OMID, has_omid, has_omonst, free_omid,
          SLIME_MOLD, ICE_BOX, age_is_relative, clear_no_charge_on_getlev } from './mkobj.js';
@@ -60,7 +62,10 @@ import {
 // through cycles, then fill each shell.  Value slots are primitives, {$r:id}
 // back-references, or {$m:pmidx} permonst rebindings.
 export function deserializeGameState(str) {
-    const { root, nodes } = JSON.parse(str);
+    return decodeGameState(JSON.parse(str));
+}
+
+function decodeGameState({ root, nodes, extensionModules, moduleState }) {
     const built = new Array(nodes.length);
 
     // Pass 1: allocate shells.
@@ -100,7 +105,9 @@ export function deserializeGameState(str) {
         }
     }
 
-    return resolve(root);
+    const result = resolve(root);
+    if (extensionModules !== undefined) Object.assign(result, { extensionModules, moduleState });
+    return result;
 }
 
 const TYPED_ARRAY_CTORS = {
@@ -298,7 +305,7 @@ async function restore_preamble_messages() {
 const UNSAVED_GLOBALS = [
     /* process / option state (rc re-read by the restoring process) */
     'program_state', 'a11y', 'keybind', 'spkeys', 'menu_cmd_alias', 'symset', 'roguesymset',
-    'symoverride', 'apelist', 'preferred_pet', 'plnamelen', 'wsettings',
+    'symoverride', 'apelist', 'preferred_pet', 'plnamelen', 'wsettings', 'configfile_path',
     /* options.c gp.plinemsg_types, gm.menu_colorings, status and condition
        hilites and gr.rfilter: rc-file globals that savegamestate() never
        writes (a RegExp also cannot survive the save blob) */
@@ -336,10 +343,8 @@ const UNSAVED_GLOBALS = [
     '_pickup_encumbrance', '_helpless_at_timeout', '_end_turn_cb_ran',
     '_parse_cleared_topl', '_picklock_box', '_travel_unsure', '_travel_leftover',
     '_touch_blasted', '_ext_tlist', '_goto_familiar', '_dowhatdoes_once',
-    /* decl.c gs.simple_options_help: process global, starts FALSE.
-       gl.lua_ver (nhlua.c get_lua_version()): empty in a fresh process, so
-       the next #version reloads nhlib.lua and redraws its shuffle(align) */
-    '_simple_options_help', 'luaVersionCached',
+    /* decl.c gs.simple_options_help: process global, starts FALSE */
+    '_simple_options_help',
     '_search_occupation', '_engrave_occupation', '_wait_occupation',
     '_takeoff_occupation', '_eat_occupation', '_study_occupation',
     '_dig_occupation', 'occupation', 'occupation_txt', '_prayer', '_already_found_flag',
@@ -398,6 +403,36 @@ function reset_iflags_type_options(fresh) {
     }
 }
 
+// Compare against the configured files before importing any code. A save
+// records a subsequence of the installed modules, never a new source of code.
+export async function loadSavedModules(records = [], state = {}) {
+    const configured = game.extensions?.choices || [];
+    const modsSetInConfig = game.extensions?.modsSetInConfig;
+    if (!Array.isArray(records) || !isRecord(state))
+        throw new TypeError('Invalid saved extension records or state');
+    let pos = 0;
+    const enabled = new Set();
+    for (const rec of records) {
+        const id = rec?.id;
+        const fail = extensionError(id);
+        while (pos < configured.length && configured[pos].id !== id) pos++;
+        const choice = configured[pos++];
+        if (!choice) fail('not configured in saved module order');
+        const entry = state[id];
+        if (!isRecord(entry) || entry.__host_enabled !== true) fail('missing or invalid saved state');
+        if (Object.hasOwn(entry, 'schema_version') && entry.schema_version !== choice.version)
+            fail(`saved schema_version ${entry.schema_version} differs from version ${choice.version}`);
+        if (canonicalJSON(rec) !== canonicalJSON(choice.record)) fail('saved module files differ from configuration');
+        for (const [key, value] of Object.entries(entry)) checkExtensionState(key, value);
+        enabled.add(id);
+    }
+    if (Object.keys(state).some(id => !enabled.has(id))) throw new TypeError('Unexpected module in saved state');
+    configureExtensions(configured.map(choice => choice.record));
+    game.extensions.modsSetInConfig = modsSetInConfig;
+    for (const choice of game.extensions.choices) choice.enabled = enabled.has(choice.id);
+    await loadExtensions();
+}
+
 // C ref: restore.c dorecover() + unixmain.c restore_saved_game(), followed by
 // allmain.c moveloop_preamble(resuming=TRUE).  Returns true when a game was
 // restored (so start() skips newgame()).
@@ -416,7 +451,9 @@ export async function dorestore() {
     else
         note_topl('Restoring save file...');
 
-    const saved = deserializeGameState(blob);
+    const graph = JSON.parse(blob);
+    await loadSavedModules(graph.extensionModules, graph.moduleState);
+    const saved = decodeGameState(graph); // canonical permonst types are installed now
 
     // Splice the restored state into the live game object, but preserve the
     // restoring segment's runtime environment (these were set up by
@@ -431,7 +468,9 @@ export async function dorestore() {
     const keepDisplay = game.nhDisplay;
     const keepHook = game._preNhgetchHook;
     const keepAnimHook = game._animationFrameHook;
+    const keepExtensions = game.extensions;
     const keepDatetime = game.datetime;
+    const keepTzOffset = game.tzOffset;
     const keepStorage = game.storage;
     const keepMock = game.mockStorage;
     const keepCoreCtx = game.coreCtx;
@@ -442,12 +481,15 @@ export async function dorestore() {
     const saved_symoverride = saved.symoverride || {}, saved_roguesymoverride = saved.roguesymoverride || {};
     const saved_customcolors = saved.flags?.customcolors;
     Object.assign(game, saved);
+    game.extensions = keepExtensions;
+    if (keepExtensions?.modules.length) restoreExtensionReflections();
     reset_unsaved_globals(fresh);
     reset_iflags_type_options(fresh);
     game.nhDisplay = keepDisplay;
     game._preNhgetchHook = keepHook;
     game._animationFrameHook = keepAnimHook;
     game.datetime = keepDatetime;
+    game.tzOffset = keepTzOffset;
     game.storage = keepStorage;
     game.mockStorage = keepMock;
     game.coreCtx = keepCoreCtx;
@@ -653,6 +695,8 @@ export async function dorestore() {
     // for a floor corpse whose rot timer came due on a turn the port's own
     // nh_timeout did not reap.
     await run_object_timers();
+    // restore.c:965 checkpoints the current level, resetting engraving text offsets.
+    if (game.flags.checkpoint !== false) await save_engravings(WRITING);
 
     // C ref: restore.c:933-942. Preserve early raw output before docrt erases it.
     if (game.early_raw_messages && !game.program_state?.beyond_savefile_load) {
