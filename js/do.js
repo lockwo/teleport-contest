@@ -31,6 +31,9 @@ import { rn2, rn1, rnd, rnl, d, rnz } from './rng.js';
 import { print_dungeon, builds_up, In_hell, Is_valley, surface,
          find_hell, dunlevs_in_dungeon, single_level_branch, level_difficulty,
          at_dgn_entrance, Is_bigroom, lev_by_name, earth_sense, u_on_newpos, ledger_no, is_exclusion_zone } from './dungeon.js';
+import { find_level_substr } from './dungeon.js';
+import { extensionEvent, extensionLevel, extensionTransferLanding, restoreExtensionReflections } from './extensions.js';
+import { retainStashes } from './extension-branch.js';
 
 // insight.c record_achievement(), reached lazily: insight.js -> u_init.js ->
 // mkobj.js is a static cycle this file must not join.
@@ -79,6 +82,7 @@ import { BOULDER, run_object_timers, requeue_level_timers, mksobj, AMULET_OF_YEN
 import { vision_reset, vision_recalc, Blind, cansee,
          recalc_block_point } from './vision.js';
 import { hide_monst, DEADMONSTER, ceiling_hider, wake_nearto } from './mon.js';
+import { maybe_set_terrain_effects } from './mon.js';
 import { mflags2_of, M2_STALK, is_swimmer_flag, throws_rocks_flag,
          is_flyer_flag, mflags1_of, mflags3_of, M1_WALLWALK, M2_UNDEAD,
          M3_DISPLACES, humanoid, msound_of } from './monflags_data.js';
@@ -568,6 +572,11 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
 
     if (newlevel.dnum === u.uz.dnum && newlevel.dlevel === u.uz.dlevel)
         return; // on_level(newlevel, &u.uz): nothing to do
+    const extensionFrom = { ...u.uz };
+    if (g.extensions?.modules.length) {
+        await extensionEvent('level_leave');
+        g.extensions.reflections = {};
+    }
 
     // C ref: do.c:1593-1595 — tethered movement makes level change while
     // trapped feasible: the buried ball comes up first, before the level is saved.
@@ -791,6 +800,8 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
                 remdun_mapseen(l_idx);
     }
     if (cant_go_back) await (await import('./dog.js')).discard_migrations();
+    if (cant_go_back && !leaving_tutorial && g.extensions?.branch)
+        await retainStashes();
     clear_regions();
     g.billobjs = []; // savelev(FREEING), not part of the destination level
     // C ref: save_track() release_data() -> initrack().  Clear the live ring so
@@ -1102,6 +1113,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // before its messages, but monster announcements wait until after them.
     const { notice_mon_off, notice_mon_on, notice_all_mons } = await import('./hack.js');
     notice_mon_off();
+    if (g.extensions?.modules.length) restoreExtensionReflections();
     await docrt();
     await flush_screen(-1);
 
@@ -1323,6 +1335,10 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         const { pickup_after_move } = await import('./cmd.js');
         await pickup_after_move(u.ux, u.uy);
     }
+    if (!g.program_state?.gameover && g.extensions?.modules.length)
+        await extensionEvent('level_travel', {
+            from:extensionFrom, to:{...u.uz,x:u.ux,y:u.uy}, new_level:firstVisit,
+        });
 }
 
 // ── familiar_level_msg (C ref: do.c familiar_level_msg) ──
@@ -1548,6 +1564,7 @@ export async function doup() {
 
     // C ref: do.c doup — must be standing on an up staircase.
     if (!stway || !stway.up) {
+        if (await extensionEvent('hero_climb', {at:{x:u.ux,y:u.uy}, level:extensionLevel()?.id ?? null}) === false) return 1;
         await pline("You can't go up here.");
         return 0; // ECMD_OK
     }
@@ -1673,6 +1690,13 @@ export async function level_tele(readLevel, immediate = false) {
                 break;
             }
             if (buf == null || s === '\x1b') return; // cancelled
+            const protolev = wizard ? find_level_substr(s) : null;
+            if (protolev) {
+                newlevel = { ...protolev.dlevel };
+                newlev = depth_of_level(u.uz);
+                force_dest = true;
+                break;
+            }
             if (wizard && s === '?') { useMenu = true; break; }
             // C: `else if ((newlev = lev_by_name(buf)) == 0) newlev = atoi(buf);`
             // then the do-while repeats while newlev is 0 AND buf does not start a
@@ -3378,6 +3402,8 @@ export async function deferred_goto() {
         await goto_level(dest, !!(typmask & UTOTYPE_ATSTAIRS),
                          !!(typmask & UTOTYPE_FALLING),
                          !!(typmask & UTOTYPE_PORTAL));
+        if (game.context.extensionTransfer)
+            await extensionTransferLanding();
         if (typmask & UTOTYPE_RMPORTAL) { /* remove portal */
             const t = t_at(u.ux, u.uy);
             if (t) {
@@ -3468,6 +3494,7 @@ export async function revive_corpse(corpse) {
                     await pline(`${upstart(the_obj(cname))} disappears${effect}!`);
                 }
             }
+            maybe_set_terrain_effects(mtmp);
             break;
 
         case OBJ_MINVENT: /* probably a nymph's */

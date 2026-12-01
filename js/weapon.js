@@ -146,7 +146,7 @@ export function hitval(otmp, mon) {
         || otmp.oclass === WEAPON_CLASS || is_weptool(otmp);
 
     if (Is_weapon) tmp += otmp.spe | 0;
-    tmp += WEP_HITBON[otmp.otyp] || 0;
+    tmp += WEP_HITBON[objects[otmp.otyp]?.mod_like ?? otmp.otyp] || 0;
 
     if (Is_weapon && otmp.blessed && mon_hates_blessings(mon)) tmp += 2;
 
@@ -169,6 +169,7 @@ export function hitval(otmp, mon) {
 export function dmgval(otmp, mon) {
     if (!otmp) return 1;
     const otyp = otmp.otyp;
+    const fieldIdx = objects[otyp]?.mod_like ?? otyp;
     const ptr = mdata_of(mon);
     let tmp = 0;
     const Is_weapon = otmp.oclass === undefined
@@ -177,7 +178,7 @@ export function dmgval(otmp, mon) {
     if (otyp === W_.CREAM_PIE) return 0;
 
     if (bigmonst(ptr)) {
-        const d0 = WEP_LDAM[otyp];
+        const d0 = WEP_LDAM[fieldIdx];
         if (d0) tmp = rnd(d0);
         switch (otyp) {
         case W_.IRON_CHAIN: case W_.CROSSBOW_BOLT: case W_.MORNING_STAR:
@@ -195,7 +196,7 @@ export function dmgval(otmp, mon) {
         default: break;
         }
     } else {
-        const d0 = WEP_SDAM[otyp];
+        const d0 = WEP_SDAM[fieldIdx];
         if (d0) tmp = rnd(d0);
         switch (otyp) {
         case W_.IRON_CHAIN: case W_.CROSSBOW_BOLT: case W_.MACE:

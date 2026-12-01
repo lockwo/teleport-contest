@@ -1144,11 +1144,11 @@ function dog_goal(mtmp, edog, after, udist, whappr, g) {
         const cp = gettrack(omx, omy);
         if (cp) {
             g.gx = cp.x; g.gy = cp.y;
-            if (edog) edog.ogoal = { x: 0, y: 0 };
+            if (edog) edog.ogoal.x = 0;
         } else if (edog && edog.ogoal && edog.ogoal.x
                    && (edog.ogoal.x !== omx || edog.ogoal.y !== omy)) {
             g.gx = edog.ogoal.x; g.gy = edog.ogoal.y;
-            edog.ogoal = { x: 0, y: 0 };
+            edog.ogoal.x = 0;
         } else {
             let fardist = FARAWAY * FARAWAY;
             g.gx = g.gy = FARAWAY;
@@ -1162,7 +1162,7 @@ function dog_goal(mtmp, edog, after, udist, whappr, g) {
             }
         }
     } else if (edog) {
-        edog.ogoal = { x: 0, y: 0 };
+        edog.ogoal.x = 0;
     }
     return appr;
 }
@@ -1292,6 +1292,7 @@ export function can_carry(mtmp, obj) {
     const maxload = max_mon_load(mtmp);
     // C ref: mon.c:2007 — notake(mdat) == (mflags1 & M1_NOTAKE).
     if ((mflags1_of(mtmp.data) & M1_NOTAKE) !== 0) return 0;
+    if (OBJECTS[obj.otyp]?.fixed) return 0;
     // C ref: mon.c:2010 can_touch_safely(): a cockatrice corpse without gloves
     // or stoning resistance, a Rider corpse, a silver item for a silver-hater
     // (except the Bell of Opening for a covetous monster), and artifact touch

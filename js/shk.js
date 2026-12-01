@@ -16,6 +16,7 @@
 
 import { Invis } from './monmove.js'; /* youprop.h Invis: (HInvis || EInvis) && !BInvis */
 import { game, hooks, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
 import { s_suffix, depth as depth_of_level, strncmp, strncmpi, plur, upstart } from './hacklib.js';
 import { objects, base_oc_cost, base_oc_weight, weight, next_ident,
          mksobj, place_object, remove_object, dealloc_obj,
@@ -1792,6 +1793,7 @@ export async function deserted_shop(enterstring) {
 // inside a shop.  pickmovetime is a C `static`, hence module-level here.
 let pickmovetime = 0;
 register_process_static(() => { pickmovetime = 0; });
+undo_vars(() => [pickmovetime], (v) => [pickmovetime] = v);
 export async function pick_pick(obj) {
     if (obj.unpaid || !is_pick(obj)) return;
     const shkp = shop_keeper((game.u?.ushops || [])[0]);

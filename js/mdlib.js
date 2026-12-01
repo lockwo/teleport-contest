@@ -7,12 +7,8 @@
 // and the paged "Options compiled into this edition:" text that version.c's
 // doextversion() displays (build_options / do_runtime_info).
 //
-// INERT: nothing in the live path calls anything here yet.  js/version.js's
-// VERSION_INFO_LINES holds the same text as a frozen transcription; the
-// functions below GENERATE it from the same tables C uses, so a future wiring
-// can drop the transcription.  Verified: build_options() + doextversion()'s
-// blank-line/header filtering reproduces VERSION_INFO_LINES exactly (modulo two
-// trailing spaces that C emits and a terminal cannot show).
+// doextversion() (js/version.js) builds the '#version' window from
+// getversionstring() and do_runtime_info() below, as version.c does.
 //
 // All build-time #ifdef results are pinned as named constants in the BUILD
 // CONFIGURATION block below.  docs/recording-environment.md rules that the
@@ -20,8 +16,9 @@
 // on the recorder's build lives in that one block and nowhere else.
 
 /* ─────────────────────────── BUILD CONFIGURATION ───────────────────────────
- * The recorder is the binary described by nethack-c/build-recorder.sh: a macOS
- * clang build of NetHack 5.0.0 with the patches in nethack-c/patches/.  Each
+ * The recorder is the binary described by nethack-c/build-recorder.sh: a
+ * clang build of the Phase II reference (NetHack 5.0.1 work-in-progress,
+ * davidbau/NetHack f08b2abe) with the patches in nethack-c/patches/.  Each
  * constant below stands in for a C compile-time value that JavaScript cannot
  * observe.  Sources are named per line.
  */
@@ -29,17 +26,17 @@
 /* include/patchlevel.h */
 export const VERSION_MAJOR = 5;
 export const VERSION_MINOR = 0;
-export const PATCHLEVEL = 0;
+export const PATCHLEVEL = 1;
 export const EDITLEVEL = 0;
 export const NH_STATUS_RELEASED = 0, NH_STATUS_WIP = 1, NH_STATUS_BETA = 2,
              NH_STATUS_POSTRELEASE = 3;
-export const NH_DEVEL_STATUS = NH_STATUS_RELEASED;
-/* patchlevel.h: `#define VERSION_COMPATIBILITY 0x05000000L` is commented out */
-const VERSION_COMPATIBILITY = null;
+export const NH_DEVEL_STATUS = NH_STATUS_WIP;
+/* include/patchlevel.h:72 */
+const VERSION_COMPATIBILITY = 0x05000000;
 
-/* include/global.h:192 — #define PORT_ID "MacOS" (MACOSX).  PORT_SUB_ID is
-   not defined for this port. */
-const PORT_ID = 'MacOS';
+/* include/global.h — nethack-c/patches/009-port-name.patch pins
+   #define PORT_ID "Teleport".  PORT_SUB_ID is not defined. */
+const PORT_ID = 'Teleport';
 const PORT_SUB_ID = null;
 
 /* src/hacklib.c datamodel(0) for short=2 int=4 long=8 longlong=8 ptr=8, which
@@ -81,7 +78,7 @@ const HAVE_AMIGA_WBENCH = false;
 const HAVE_ANSI_DEFAULT = false;
 const HAVE_TTY_TILES_ESCCODES = false;
 const HAVE_LIFE = false;
-const HAVE_COMPRESS = true;
+const HAVE_COMPRESS = false;            /* config.h: disabled for recording */
 const HAVE_ZLIB_COMP = false;
 const HAVE_DLB = false;
 const HAVE_VERSION_IN_DLB_FILENAME = false;
@@ -103,7 +100,7 @@ const HAVE_NEWS = true;
 const HAVE_OVERLAY = false;
 const HAVE_UNIX = true, HAVE_DEF_PAGER = false;
 const HAVE_USE_ISAAC64 = true;
-const DEV_RANDOM = '/dev/random';       /* unixconf.h:428 */
+const DEV_RANDOM = '/dev/urandom';      /* Phase II reference Linux build */
 const HAVE_WIN32 = false, HAVE_RANDOM = false;
 const HAVE_SELECTSAVED = true;
 const HAVE_SCORE_ON_BOTL = false;

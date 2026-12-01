@@ -1632,15 +1632,14 @@ export async function feel_engraving(ep) {
     if (engr_can_be_felt(ep)) {
         ep.eread = 1;
         ep.erevealed = 1;
-        const { newsym, engraving_glyph, show_glyph_cell, bg_attr }
+        const { newsym, engraving_glyph, show_glyph_cell, bg_attr, remember_glyph, engraving_to_glyph }
             = await import('./display.js');
         const loc = game.level?.at(ep.engr_x, ep.engr_y);
         if (loc) {
             const g = engraving_glyph(loc);
             if (game.level?.flags?.hero_memory)
-                loc.remembered_glyph = { ch: g.ch, color: g.color,
-                                         decgfx: g.dec, pile: false,
-                                         bwEngr: g.bwEngr };
+                remember_glyph(loc, { ch: g.ch, color: g.color, decgfx: g.dec, pile: false,
+                                      bwEngr: g.bwEngr }, engraving_to_glyph(ep));
             show_glyph_cell(ep.engr_x, ep.engr_y, g.ch, g.color, g.dec,
                             bg_attr(g));
         }

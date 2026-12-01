@@ -18,9 +18,15 @@ export function pushKeys(keys) {
 // In replay mode, reads from the input queue.
 // In browser mode, waits for a real keypress.
 export async function nhgetch() {
+    // Phase II observation phase: 'command' only for rhack()'s top-level
+    // command read (cmd.c parse()); every other read is a 'prompt'.  Taken
+    // before the notice flush, whose own --More-- reads are prompts.
+    const atCommand = game.awaiting_command === true;
+    game.awaiting_command = false;
     // C ref: vision.c vision_recalc() tail notice_all_mons(): announcements
     // queued by the synchronous vision code print before the hero is asked for input.
     if (game._noticeQueue?.length) await hooks.flushNotices(true);
+    game.input_phase = atCommand ? 'command' : 'prompt';
     // C ref: win/tty/wintty.c tty_nhgetch() — `wins[WIN_MESSAGE]->flags &=
     // ~WIN_STOP;` unconditionally, before reading anything.  WIN_STOP (set by
     // topl_more_ext when a --More-- is dismissed with ESC, suppressing further

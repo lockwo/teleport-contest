@@ -2,6 +2,7 @@
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
 
 import { game, register_process_static } from './gstate.js';
+import { selectExtensions } from './extensions.js';
 import { panic } from './panic.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, putstr } from './windows.js';
 import { nhgetch } from './input.js';
@@ -24,7 +25,7 @@ import { objects } from './mkobj.js';
 import { name_to_mon } from './polyself.js';
 // pline()/impossible() for the same section: C's interactive option handlers
 // report through them.  display.js is likewise already evaluated (pickup.js).
-import { pline, impossible } from './display.js';
+import { pline, impossible, flush_screen } from './display.js';
 import { makeplural } from './plural.js';
 // fruitadd()'s 127-fruit overflow fallback is `return rnd(127)`.
 import { rnd } from './rng.js';
@@ -49,16 +50,13 @@ let conditions = [], condition_aliases = [];
 // seed/game state), so it reproduces C's window for every session identically.
 
 // get_configfile(): the run-time configuration file path substituted into the
-// intro line.  It comes from the RECORDING ENVIRONMENT rather than from the
-// game.  docs/recording-environment.md (upstream, 2026-08-18) documents that
-// environment and rules that "Hard-coding them is fine": the harness set HOME
-// to its own results directory and wrote each session's nethackrc to
-// $HOME/.nethackrc before every launch, so NetHack reports this same path for
-// EVERY session — held-out included.  tty_putstr()'s line-break-on-overflow
-// (ported below as wput()) splits on the string's exact length, so it has to
-// be verbatim.
-const OPT_CONFIGFILE =
-    '/Users/davidbau/git/mazesofmenace/teleport/maud/test/comparison/c-harness/results/.nethackrc';
+// intro line, the options-file error count and rejectoption().  The Phase II
+// launch config names it (config.configfile_path, default
+// /home/rodney/.nethackrc, phase2/README.md); tty_putstr()'s
+// line-break-on-overflow (ported below as wput()) splits on its exact length.
+export function configfile() {
+    return game.configfile_path || '/home/rodney/.nethackrc';
+}
 
 // Boolean option names, in allopt[] order (option_help() BoolOpt loop output).
 const OPT_BOOL = [
@@ -71,12 +69,12 @@ const OPT_BOOL = [
     'idlecheckpoint', 'ignintr', 'implicit_uncursed', 'legacy', 'lit_corridor',
     'lootabc', 'mail', 'mention_decor', 'mention_map', 'mention_walls',
     'menu_overlay', 'menucolors', 'mon_movement', 'news', 'nudist', 'null',
-    'pauper', 'pickup_stolen', 'pickup_thrown', 'price_quotes', 'pushweapon',
+    'pauper', 'perm_invent', 'pickup_stolen', 'pickup_thrown', 'price_quotes', 'pushweapon',
     'query_menu', 'quick_farsight', 'reroll', 'rest_on_space', 'safe_pet',
     'safe_wait', 'selectsaved', 'showdamage', 'showexp', 'showrace', 'showvers',
     'silent', 'sortpack', 'sounds', 'sparkle', 'spot_monsters', 'standout',
     'status_updates', 'terrainstatus', 'time', 'tips', 'tombstone', 'toptenwin',
-    'travel', 'tutorial', 'use_darkgray', 'use_inverse', 'use_truecolor',
+    'travel', 'tutorial', 'undo', 'use_darkgray', 'use_inverse', 'use_truecolor',
     'verbose', 'voices', 'weaponstatus', 'whatis_menu', 'whatis_moveskip',
 ];
 
@@ -149,6 +147,7 @@ const OPT_COMPOUND = [
     ['objects', 'list of symbols to use for objects'],
     ['packorder', 'the inventory order of the items in your pack'],
     ['paranoid_confirmation', 'extra prompting in certain situations'],
+    ['perminv_mode', 'what to show in persistent inventory window'],
     ['petattr', 'attributes for highlighting pets'],
     ['pettype', 'your preferred initial pet type'],
     ['pickup_burden', 'maximum burden picked up before prompt'],
@@ -242,8 +241,7 @@ export function option_help_lines() {
     wput(L, '');
     wput(L, '                 NetHack Options Help:');
     wput(L, '');
-    wput(L, 'Set options as OPTIONS=<options> in');
-    wput(L, OPT_CONFIGFILE);
+    wput(L, `Set options as OPTIONS=<options> in ${configfile()}`.slice(0, BUFSZ - 1));
     wput(L, 'or use `NETHACKOPTIONS="<options>"\' in your environment');
     wput(L, '(<options> is a list of options separated by commas)');
     wput(L, 'or press "O" while playing and use the menu.');
@@ -697,10 +695,7 @@ function config_error_add(buf) {
 }
 
 // C ref: cfgfiles.c config_error_done() — the trailing count line, then
-// wait_synch().  `configfile` here is the RESOLVED $HOME/.nethackrc, the same
-// string option_help() prints; docs/recording-environment.md fixes $HOME for
-// every recording and rules that hard-coding what NetHack printed from it is
-// fine, so OPT_CONFIGFILE is the value C reported.
+// wait_synch().  `configfile` here is the RESOLVED $HOME/.nethackrc.
 function config_error_done() {
     const ced = config_error_data;
     config_error_data = null;
@@ -708,7 +703,7 @@ function config_error_done() {
     const n = ced.num_errors;
     raw_print(`\n${n} error${n === 1 ? '' : 's'} `
               + `${ced.source === 'command line' ? 'on' : 'in'} `
-              + `${ced.source || OPT_CONFIGFILE}.\n`);
+              + `${ced.source || configfile()}.\n`);
     wait_synch();
     return n;
 }
@@ -1310,6 +1305,7 @@ traps||C|v
 travel||B|n
 travel_debug||B|n
 tutorial||B|n
+undo||B|n
 use_darkgray||B|n
 use_inverse||B|n
 use_truecolor|use_truecolour|B|n
@@ -1477,6 +1473,8 @@ function set_boolean(name, value, result) {
     switch (name) {
     case 'autopickup': result.flags.pickup = value; break;      // C: flags.pickup
     case 'fixinv': result.flags.invlet_constant = value; break; // C: flags.invlet_constant
+    case 'perm_invent':
+    case 'undo': result.iflags[name] = value; break;
     case 'cmdassist': result.iflags.cmdassist = value; break;
     case 'color':
         result.flags.color = value;
@@ -2209,7 +2207,7 @@ function optfn_perminv_mode(o, negated, opts, op, result) {
             if (strncmpi_eq(op, m[0], ln) || strncmpi_eq(op, m[1], ln)
                 || op[0] === String.fromCharCode(48 + i)) {
                 result.iflags.perminv_mode = i;
-                result.iflags.perm_invent = true;
+                result.iflags.perm_invent = i !== 0;
                 break;
             }
         }
@@ -4049,6 +4047,16 @@ function parseoptions(optstr, tinitial, result) {
         negated = !negated;
     }
 
+    if (tinitial && /^mods(?:\s*[:=]|$)/i.test(opts)) {
+        const value = negated ? '' : opts.replace(/^mods\s*[:=]?/i, '').trim();
+        selectExtensions(value, msg => {
+            config_error_add(msg);
+            retval = false; // keep applying valid ids, as for a partially valid list option
+        });
+        if (game.extensions) game.extensions.modsSetInConfig = true;
+        return retval;
+    }
+
     let optlen = opts.length;
     const optlen_wo_val = length_without_val(opts, optlen);
     if (optlen_wo_val < optlen) optlen = optlen_wo_val;
@@ -4393,7 +4401,7 @@ export function utf8_byte_string(s) {
     return out;
 }
 
-export async function parseNethackrc(rc) {
+export async function parseNethackrc(rc, reread = false) {
     ({ conditions, condition_aliases } = await import('./botl.js'));
     const result = {
         name: '', role: -1, race: -1, gender: -1, align: -1,
@@ -4471,7 +4479,9 @@ export async function parseNethackrc(rc) {
             }
             continue;
         }
-        parse_config_line(buf, result);
+        // cfgfiles.c:2062 disregards all statements on the deferred pass.
+        // CHOOSE and section headers above belong to the file parser itself.
+        if (!reread) parse_config_line(buf, result);
         if (symfile_read) {
             symfile_read = false;
             st.section_chosen = st.section_current = null;
@@ -4486,6 +4496,7 @@ export async function parseNethackrc(rc) {
     result.name = u_name;
     if (raw_stream.length) result.config_error_raw = raw_stream;
     raw_stream = null;
+    if (reread) return result;
     // C ref: options.c gp.plinemsg_types / gm.menu_colorings / gr.rfilter are
     // GLOBALS that parseoptions() fills in as the file is read, and the topline
     // writer, the menu renderer and js/role.js read them from there rather than
@@ -4500,6 +4511,14 @@ export async function parseNethackrc(rc) {
     if (Object.keys(result.conds).length) game.conds = result.conds;
     if (result.rfilter) game.rfilter = result.rfilter;
     return result;
+}
+
+export async function rcfile_mention_decor(rc) {
+    const { config_error_raw } = await parseNethackrc(rc, true);
+    for (const text of config_error_raw || []) {
+        if (typeof text === 'string') await pline(text);
+        else await flush_screen(0);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4600,7 +4619,7 @@ const ALLOPT_META_DATA = `
     statuslines|4S,suppress_alert|4A,symset|4M,term_cols|2A,term_rows|2A,
     terrainstatus|4A,tile_file|3A,tile_height|3A,tile_width|3A,tiled_map|4A,
     time|4S,timed_delay|2M,tips|4A,tombstone|4A,toptenwin|4A,traps|2A,
-    travel|4A,travel_debug|5A,tutorial|2A,use_darkgray|2A,use_inverse|4A,
+    travel|4A,travel_debug|5A,tutorial|2A,undo|4A,use_darkgray|2A,use_inverse|4A,
     use_truecolor|2A,vary_msgcount|3A,verbose|4A,versinfo|4A,voices|3A,
     vt_tiledata|2A,vt_sounddata|2A,warnings|2A,weaponstatus|4A,
     whatis_coord|4A,whatis_filter|4A,whatis_menu|4A,whatis_moveskip|4A,
@@ -4725,7 +4744,7 @@ const WC2_FULLSCREEN = 0x0001, WC2_SOFTKEYBOARD = 0x0002,
       WC2_EXTRACOLORS = 0x040000, WC2_EXTRASTATUS = 0x080000;
 
 // C ref: win/tty/wintty.c tty_procs.wincap / .wincap2.
-const TTY_WINCAP = WC_COLOR | WC_HILITE_PET | WC_INVERSE | WC_EIGHT_BIT_IN;
+const TTY_WINCAP = WC_COLOR | WC_HILITE_PET | WC_INVERSE | WC_EIGHT_BIT_IN | WC_PERM_INVENT;
 const TTY_WINCAP2 = WC2_SELECTSAVED
                   | WC2_HILITE_STATUS | WC2_HITPOINTBAR | WC2_FLUSH_STATUS
                   | WC2_RESET_STATUS
@@ -5098,7 +5117,7 @@ const SORTLTYPE = ['none', 'loot', 'full'];
 // C ref: options.c perminv_modes[][2] (the third column; PERMINV_MODES above
 // carries the name and its alias).  Entries 5/6 are TTY_PERM_INVENT-only and
 // so are NULL in this build.
-const PERMINV_MODE_DESCR = [
+export const PERMINV_MODE_DESCR = [
     'no permanent inventory window', 'all inventory except for gold',
     'full inventory including gold', null, null, null, null, null,
     'subset: items currently in use',
@@ -5673,8 +5692,8 @@ export async function handler_perminv_mode() {
         game.iflags.perminv_mode = new_pi;
     }
     if (n >= 0) { /* not ESC */
-        /* C: optfn_perminv_mode(..., get_val, ...) -> the mode's alias name */
-        buf = (PERMINV_MODES[new_pi] || ['none', 'off'])[1];
+        /* C: optfn_perminv_mode(..., get_val, ...) returns the description. */
+        buf = PERMINV_MODE_DESCR[new_pi];
         await pline(`'perminv_mode' `
                     + `${(new_pi !== old_pi) ? 'changed to' : 'is still'} `
                     + `'${PERMINV_MODES[new_pi][0]}' (${buf}).`);
@@ -6353,10 +6372,7 @@ function strNsubst(bp, orig, replacement, n) {
 // ---------------------------------------------------------------------------
 // doset()/#optionsfull support.
 
-// C ref: options.c can_set_perm_invent() -- called only when perm_invent is
-// False and about to become True.  tty_procs.wincap lacks WC_PERM_INVENT in
-// this build (TTY_PERM_INVENT undefined) and check_tty_wincap() agrees, so this
-// always refuses: 'perm_invent' cannot be turned on here at all.
+// C ref: options.c can_set_perm_invent(); the Phase II tty advertises it.
 export function can_set_perm_invent() {
     game.iflags = game.iflags || {};
     const old_perminv_mode = game.iflags.perminv_mode;
@@ -6435,6 +6451,8 @@ export function longest_option_name(startpass, endpass) {
 // the compound arm reads the value the parser recorded on game.flags (keep()'s
 // destination) instead of asking the option function to format it.
 export function get_option_value(optname, cnfvalid) {
+    if (optname === 'mods' && game.extensions?.choices.length)
+        return game.extensions.choices.filter(c => c.enabled).map(c => c.id).join(' ') || 'none';
     let i;
 
     for (i = 0; i < OPTCOUNT && ALLOPT[i].name; i++)
@@ -6675,7 +6693,7 @@ export function collect_menu_keys(outbuf, scrollmask, printable) {
 // C ref: options.c rejectoption() -- MICRO is undefined, so the #else text.
 export async function rejectoption(optname) {
     await pline(`${optname} can be set only from NETHACKOPTIONS or `
-                + `${OPT_CONFIGFILE}.`);
+                + `${configfile()}.`);
 }
 
 // C ref: options.c next_opt() -- prints the next boolean option name, on the
@@ -6987,6 +7005,8 @@ export async function all_options_strbuf(sbuf) {
             break;
         }
     }
+    if (game.extensions?.choices.length && game.extensions.modsSetInConfig)
+        strbuf_append(sbuf, `OPTIONS=mods:${get_option_value('mods', true)}\n`);
 
     /* cond_xyz are closer to regular options than the other 'other opts'
        so put them next; [pfx_cond_] will be set if any cond_Foo were

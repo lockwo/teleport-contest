@@ -14,7 +14,7 @@ import {
     soko_create_object_class_random, soko_mktrap, soko_region_lit_grow,
     soko_solidify_and_nondig,
 } from '../sp_lev.js';
-import { soko_exclusion_mongen, soko_flip_exclusions } from './soko1.js';
+import { soko_exclusion_mongen } from './soko1.js';
 
 // ════════════════════════════════════════════════════════════════════════
 // Sokoban levels 2-4 (dat/soko{2,3,4}-{1,2}.lua).
@@ -265,7 +265,6 @@ export async function makemaz_soko_upper(proto) {
     if (rn2(2)) flp |= 2;
     if (flp) {
         flip_level(flp);
-        soko_flip_exclusions(flp);
         // C's flip_level flips the registered lregions with the map; without
         // this soko4's branch cell stays at its pre-flip coordinate, fails
         // bad_location() and burns place_lregion's whole 200-try loop.

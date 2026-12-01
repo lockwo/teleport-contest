@@ -21,6 +21,8 @@
 // Verified index-aligned against js/mkobj.js objects[] (both 481 entries).
 // a_ac is only meaningful for ARMOR_CLASS — it aliases oc_oc1, which holds
 // something else for weapons, so callers must gate on oclass exactly as C does.
+import { objectFieldIndex } from './extension-types.js';
+
 export const OBJ_A_AC = Object.freeze([
       0,  // 0 strange object
       0,  // 1 generic strange
@@ -990,7 +992,7 @@ export const OBJ_ARMCAT = Object.freeze([
 ]);
 
 // C ref: ARM_BONUS(obj) — objects[otyp].a_ac. Gate on ARMOR_CLASS before use.
-export function base_a_ac(otyp) { return (otyp >= 0 && otyp < OBJ_A_AC.length) ? OBJ_A_AC[otyp] : 0; }
+export function base_a_ac(otyp) { return OBJ_A_AC[objectFieldIndex(otyp)] ?? 0; }
 // C ref: objects[otyp].oc_armcat — ARM_SUIT 0, ARM_SHIELD 1, ARM_HELM 2,
 // ARM_GLOVES 3, ARM_BOOTS 4, ARM_CLOAK 5, ARM_SHIRT 6 (enum obj_armor_types).
-export function base_armcat(otyp) { return (otyp >= 0 && otyp < OBJ_ARMCAT.length) ? OBJ_ARMCAT[otyp] : 0; }
+export function base_armcat(otyp) { return OBJ_ARMCAT[objectFieldIndex(otyp)] ?? 0; }

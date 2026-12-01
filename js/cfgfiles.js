@@ -215,14 +215,8 @@ export async function do_write_config_file() {
     const { paranoid_query } = await import('./eat.js');
     const { game } = await import('./gstate.js');
     const { vfsWriteFile } = await import('./storage.js');
-    const { all_options_strbuf } = await import('./options.js');
-    /* The recorded game's RC path is not reachable from the port's VFS, so
-       the name falls back to default_configfile under $HOME like C's. */
-    const name = configfile || `${nh_getenv('HOME') ?? '.'}/${default_configfile}`;
-    if (!name) {
-        await pline('Strange, could not figure out config file name.');
-        return ECMD_OK;
-    }
+    const { all_options_strbuf, configfile: configuredPath } = await import('./options.js');
+    const name = configuredPath();
     if (((game.flags?.suppress_alert) | 0) < ((3 << 24) | (7 << 16))) {
         await pline('Warning: saveoptions is highly experimental!');
         await pline('Some settings are not saved!');

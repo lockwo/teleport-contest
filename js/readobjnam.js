@@ -158,7 +158,7 @@ function gemBase() {
 function Luck() { return (game.u?.uluck | 0) + (game.u?.moreluck | 0); }
 // C ref: obj.h Is_box(o) / NON_PM.
 const NON_PM = -1, LOW_PM = 0;
-function Is_box(o) { return o.otyp === OT('LARGE_BOX') || o.otyp === OT('CHEST'); }
+function Is_box(o) { return o.otyp === OT('LARGE_BOX') || o.otyp === OT('CHEST') || !!objects[o.otyp]?.mod_box; }
 
 // C ref: objclass.h FIRST_GLASS_GEM..LAST_GLASS_GEM — the worthless glass run.
 function firstGlassGem() { return OT('WORTHLESS_WHITE_GLASS'); }
@@ -1084,7 +1084,7 @@ function finalize(d) {
         case OT('MAGIC_LAMP'): d.typ = OT('OIL_LAMP'); break;
         default:
             /* catch any other non-wishable objects (venom) */
-            if (NOWISH_SYMS.some((s) => OT(s) === d.typ)) return null;
+            if (NOWISH_SYMS.includes(objects[objects[d.typ]?.mod_like ?? d.typ]?.sym)) return null;
             break;
         }
     }

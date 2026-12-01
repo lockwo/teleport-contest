@@ -1743,7 +1743,8 @@ export async function cast_chain_lightning() {
             /* damage any monster that was hit */
             const mon = m_at(zap.x, zap.y);
 
-            if (mon) {
+            if (mon && (!mon.data.mod_id
+                || await (await import('./extensions.js')).extensionAttack(mon,'magic:lightning',false))) {
                 game.notonhead = (mon.mx !== (game.bhitpos?.x ?? mon.mx)
                                   || mon.my !== (game.bhitpos?.y ?? mon.my));
                 const dmg = await sp_zhitm(mon, BZ_U_SPELL(AD_ELEC - 1), 2);

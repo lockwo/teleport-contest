@@ -6,6 +6,7 @@ import { has_oname } from './const.js';
 import { rn2, rnd, rn1, d } from './rng.js';
 import { livelog_printf, LL_CONDUCT } from './livelog.js';
 import { monster_by_pmidx, mon_cwt, mon_cnutrit, name_to_pmidx } from './makemon.js';
+import { objectFieldIndex } from './extension-types.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { s_suffix } from './hacklib.js';
 import { pline, update_topl, y_n, note_topl, status_hold, Deaf_hero, You_feel, You_hear, flush_screen, display_nhwindow_message, Hallucination_u } from './display.js';
@@ -348,8 +349,8 @@ function foodword(otmp) {
     return FOODWORDS[oc_material(otmp.otyp)];
 }
 
-function food_delay(otyp) { const p = FOOD_PROPS[otyp]; return p ? p[0] : 0; }
-export function food_nutrit(otyp) { const p = FOOD_PROPS[otyp]; return p ? p[1] : 0; }
+function food_delay(otyp) { return FOOD_PROPS[objectFieldIndex(otyp)]?.[0] ?? 0; }
+export function food_nutrit(otyp) { return FOOD_PROPS[objectFieldIndex(otyp)]?.[1] ?? 0; }
 
 // C ref: eat.c:325 obj_nutrition(otmp) — a corpse's nutrition is the species
 // cnutrit, a glob's is its current weight, everything else is the objects[]
@@ -1587,11 +1588,9 @@ async function fprefx_default(otmp, Halluc) {
     if (otmp.otyp === APPLE && otmp.cursed
         && !(await import('./zap.js')).Sleep_resistance())
         return false;   /* skip core joke; feedback deferred to fpostfx() */
-    if (otmp.otyp === APPLE) {
-        await pline('Delicious!  Must be a Macintosh!');
-        return false;
-    }
-    if (otmp.otyp === PEAR) {
+    // C ref: eat.c:2184 — the MAC68K/MACOS apple joke is not in the Phase II
+    // reference build (PORT_ID "Teleport"); an apple gets the UNIX core joke.
+    if (otmp.otyp === APPLE || otmp.otyp === PEAR) {
         if (!Halluc) {
             await pline('Core dumped.');
         } else {
@@ -3060,7 +3059,7 @@ const MCONVEYS = [
     0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
 ];
 function mconveys_of(ptr) {
-    const i = monsndx(ptr);
+    const i = ptr?.mod_like ?? monsndx(ptr);
     return (i >= 0 && i < MCONVEYS.length) ? MCONVEYS[i] : 0;
 }
 
@@ -4107,10 +4106,11 @@ const ARMOR_CLASS_ = 3, TOOL_CLASS_ = 6, WAND_CLASS_ = 11, GEM_CLASS_ = 13;
 const GLASS_MAT = 19, GEMSTONE_MAT = 20, MINERAL_MAT = 21;
 const AMULET_OF_YENDOR_FAKE = 212;
 function oc_nutrition(otmp) {
-    const otyp = otmp.otyp;
+    const otyp = objectFieldIndex(otmp.otyp);
     if (otmp.oclass === FOOD_CLASS) return food_nutrit(otyp);
     switch (otmp.oclass) {
     case WEAPON_CLASS: case ARMOR_CLASS_: case TOOL_CLASS_:
+        if (otyp !== otmp.otyp) return _mkobj ? _mkobj.base_oc_weight({ otyp }) : 0;
         return _mkobj ? _mkobj.weight({ ...otmp, quan: 1 }) : 0;
     case RING_CLASS:   return 15;
     case AMULET_CLASS: return (otyp === AMULET_OF_YENDOR_FAKE) ? 1 : 20;

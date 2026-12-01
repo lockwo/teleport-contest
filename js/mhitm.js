@@ -639,6 +639,8 @@ export async function monkilled_mm(mdef, adtyp, cause = '') {
             await update_topl(`May ${noit_mon_nam(mdef)} ${rxt} in peace.`);
         }
     }
+    if (game.extensions?.listeners.has('monster_killed'))
+        await (await import('./extensions.js')).extensionMonsterEvent('monster_killed',mdef,{how:'other'});
 }
 
 // C ref: mhitm.c:970 explmm(magr, mdef, mattk) — an AT_EXPL monster detonates
@@ -1087,14 +1089,7 @@ async function passivemm(magr, mdef, mhitb, mdead, mwep) {
     /* assess_dmg */
     magr.mhp = (magr.mhp | 0) - tmp;
     if (magr.mhp <= 0) {
-        // monkilled(magr, "", adtyp) — the death line, then the detach/corpse.
-        let be_sad = false;
-        if (cansee(magr.mx, magr.my))
-            await emitMMmsg(`${Monnam(magr)} is ${nonliving(magr) ? 'destroyed' : 'killed'}!`, magr);
-        else
-            be_sad = !!magr.mtame;
-        await killMonster(magr);
-        if (be_sad) await emitMMmsg('You have a sad feeling for a moment, then it passes.');
+        await monkilled_mm(magr, adtyp);
         return (mdead | mhit | M_ATTK_AGR_DIED);
     }
     return (mdead | mhit);

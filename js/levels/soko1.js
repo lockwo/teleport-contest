@@ -14,7 +14,7 @@ import {
 } from '../mkobj.js';
 import { rn2, rnd } from '../rng.js';
 import {
-    add_doors_to_room, link_doors_rooms, add_sp_room, bigrm_get_level_extends, level_flip_extents, bigrm_level_init_solidfill, bigrm_load_map,
+    add_doors_to_room, link_doors_rooms, add_sp_room, bigrm_get_level_extends, bigrm_level_init_solidfill, bigrm_load_map,
     bigrm_wallification, flip_level, flood_fill_irregular, gx, gy, percent, q_absx, q_absy,
     quest_create_monster_randpos, quest_place_stair, quest_set_door, record_level_prize, shuffle,
     soko_create_object_class_random, soko_mktrap, soko_region_lit_grow,
@@ -106,26 +106,6 @@ export function soko_exclusion_mongen(x1, y1, x2, y2) {
         zonetype: LR_MONGEN,
         lx: q_absx(x1), ly: q_absy(y1), hx: q_absx(x2), hy: q_absy(y2),
     });
-}
-
-// C ref: sp_lev.c:876 flip_level() — exclusion zones are mirrored with the map
-// and then re-sorted, because FlipX/FlipY turn a lo/hi pair into hi/lo.
-export function soko_flip_exclusions(flp) {
-    const zones = game.exclusion_zones;
-    if (!zones || !zones.length) return;
-    const { minx, maxx, miny, maxy } = level_flip_extents();
-    for (const ez of zones) {
-        if (flp & 1) {
-            ez.ly = miny + maxy - ez.ly;
-            ez.hy = miny + maxy - ez.hy;
-            if (ez.ly > ez.hy) { const t = ez.ly; ez.ly = ez.hy; ez.hy = t; }
-        }
-        if (flp & 2) {
-            ez.lx = minx + maxx - ez.lx;
-            ez.hx = minx + maxx - ez.hx;
-            if (ez.lx > ez.hx) { const t = ez.lx; ez.lx = ez.hx; ez.hx = t; }
-        }
-    }
 }
 
 // C ref: sp_lev.c create_object — explicit id + coord (no location RNG) +
@@ -289,7 +269,6 @@ export async function makemaz_soko1() {
         if (rn2(2)) flp |= 2;
         if (flp) {
             flip_level(flp);
-            soko_flip_exclusions(flp);
         }
 
         // solidify_map + non_diggable/non_passwall (RNG-free; order vs. the

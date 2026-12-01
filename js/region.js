@@ -369,6 +369,18 @@ function m_poisongas_ok_u() {
     return M_POISONGAS_BAD;
 }
 
+// C ref: region.c make_gas_cloud() — what makes a region a gas cloud: its
+// inside/expire callbacks, its damage and the glyph that damage selects.
+// Also livesnap.js's rebuild of a saved cloud.
+export function mark_gas_cloud(cloud, damage) {
+    cloud.insideF = INSIDE_GAS_CLOUD;
+    cloud.expireF = EXPIRE_GAS_CLOUD;
+    cloud.arg = damage;
+    cloud.visible = true;
+    cloud.glyph = damage
+        ? { ch: '#', color: 10 /* CLR_BRIGHT_GREEN, S_poisoncloud */ }
+        : { ch: '#', color: 7 /* CLR_GRAY, S_cloud */ };
+}
 
 // C ref: region.c make_gas_cloud(cloud, damage, inside_cloud) — shared tail of
 // create_gas_cloud()/create_gas_cloud_selection(): mark the region as heros_
@@ -377,13 +389,7 @@ function m_poisongas_ok_u() {
 // the hero was already inside a cloud before this one was created.
 async function make_gas_cloud(cloud, damage, insideCloud) {
     cloud.herosFault = !game.in_mklev && !game.context?.mon_moving;
-    cloud.insideF = INSIDE_GAS_CLOUD;
-    cloud.expireF = EXPIRE_GAS_CLOUD;
-    cloud.arg = damage;
-    cloud.visible = true;
-    cloud.glyph = damage
-        ? { ch: '#', color: 10 /* CLR_BRIGHT_GREEN, S_poisoncloud */ }
-        : { ch: '#', color: 7 /* CLR_GRAY, S_cloud */ };
+    mark_gas_cloud(cloud, damage);
     await add_region(cloud);
 
     if (!game.in_mklev && !insideCloud && is_hero_inside_gas_cloud()) {
@@ -428,13 +434,7 @@ export function create_gas_cloud_selection(sel, damage) {
     // make_gas_cloud() tail; the "enveloped in steam" line is gated on
     // !in_mklev, and this form is only reachable from mklev.
     cloud.herosFault = !game.in_mklev && !game.context?.mon_moving;
-    cloud.insideF = INSIDE_GAS_CLOUD;
-    cloud.expireF = EXPIRE_GAS_CLOUD;
-    cloud.arg = damage;
-    cloud.visible = true;
-    cloud.glyph = damage
-        ? { ch: '#', color: 10 /* CLR_BRIGHT_GREEN, S_poisoncloud */ }
-        : { ch: '#', color: 7 /* CLR_GRAY, S_cloud */ };
+    mark_gas_cloud(cloud, damage);
     add_region_nodisplay(cloud);
     return cloud;
 }
