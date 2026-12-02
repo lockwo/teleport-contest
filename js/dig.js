@@ -741,11 +741,16 @@ export async function use_pick_axe(obj) {
         }
         dirsyms += dirch;
     }
+    // C's movecmd() calls above leave u.dx/u.dy/u.dz at the last direction,
+    // up; a cancelled getdir()'s movecmd() then clears u.dz (cmd.c:3933).
+    if (!u.uswallow) { u.dx = u.dy = 0; u.dz = -1; }
 
     const { getdir } = await import('./cmd.js');
     const dir = await getdir(`In what direction do you want to ${verb}? [${dirsyms}]`);
-    if (!dir)
+    if (!dir) {
+        u.dz = 0;
         return 1;                        // ECMD_CANCEL
+    }
 
     // C ref: dig.c:1155 `return use_pick_axe2(obj);` — getdir() reports its
     // answer as a return value, not a global side effect (see js/cmd.js

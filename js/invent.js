@@ -7042,6 +7042,7 @@ async function bhit_thrown_landing(dx, dy, range, obj, tethered = false, returni
         /* thrown missile has moved away from its starting spot */
         point_blank = false; /* affects passing through iron bars */
     }
+    game.bhitpos = { x: bx, y: by }; // C bhit() steps gb.bhitpos back off a wall too (zap.c:3920, 4123)
     if (stuck) end_flash = true;
     if (end_flash) await flash.end();
     // C ref: zap.c:4026-4027 bhit() — after tmp_at(DISP_END), an unseen monster

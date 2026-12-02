@@ -2749,15 +2749,18 @@ export function gather_locs(gloc, validfn, detectMode = false) {
 // Render the farlook/getpos frame: base map + status (already on the grid via
 // flush_screen) with the message line set and the cursor on the map at the
 // targeting location <cx,cy> (display column cx-1, row cy+1).
-async function getpos_render(message, cx, cy, hist = 'append') {
+async function getpos_render(message, cx, cy, hist = 'append', line = message) {
     // C ref: auto_describe() prints with custompline(SUPPRESS_HISTORY), whose
     // tty_putstr remember_topl()s the old topline without recording this one;
     // pline()-style messages ('pline') go through update_topl, which
     // remember_topl()s then records them; 'append' means `message` already
-    // includes the topline it was concatenated onto.
+    // includes the topline it was concatenated onto (`line` is the new one).
     if (hist !== 'append') remember_topl();
     if (hist !== 'suppress') game._toplines = wrap_topl(message).join('\n');
     game._pending_message = message || '';
+    // C ref: pline.c vpline():281-282 — every one of these is a vpline()
+    // message, so it becomes gp.prevmsg and resets iflags.last_msg.
+    if (line) { game._prevmsg = line; game.last_msg = 0; }
     // C ref: tty_putstr() with ATR_NOHISTORY (auto_describe()'s
     // SUPPRESS_HISTORY) calls show_topl()/addtopl(), NOT update_topl(): no
     // word-wrap and no --More--, topl_putsym() just hard-wraps at column CO-1
@@ -3397,7 +3400,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
         // !force after "Unknown direction": C's pline("Done.") APPENDS to the
         // still-unflushed topline after two spaces rather than replacing it.
         await getpos_render(unknownMsg ? `${unknownMsg}  Done.` : 'Done.', cx, cy,
-                            unknownMsg ? 'append' : 'pline');
+                            unknownMsg ? 'append' : 'pline', 'Done.');
         return null;
     }
 }
