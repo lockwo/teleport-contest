@@ -9,13 +9,14 @@ import { game } from '../gstate.js';
 import { rn2 } from '../rng.js';
 import { objects } from '../mkobj.js';
 import {
-    bigrm_load_map, bigrm_wallification, create_des_coder, flip_level, lspo_exclusion, lspo_gold, percent,
+    bigrm_load_map, bigrm_wallification, create_des_coder, flip_level, lspo_gold, percent,
     quest_create_object, quest_flip_branch, quest_level_init_solidfill,
     quest_register_branch, remove_boundary_syms, map_cleanup, shuffle,
     splev_create_monster, splev_door_at, splev_finish_object,
     splev_link_doors_rooms, splev_region_lit, vly_flip_dndest, vly_flip_updest,
     vly_non_diggable, vly_region, vly_teleport_region, vly_terrain_at, vly_trap,
 } from '../sp_lev.js';
+import { lspo_exclusion } from '../sp_lev.js';
 import { WIZ_MONSYM } from './wiz_common.js';
 
 // C ref: dat/knox.lua (Fort Ludios).  Loading nhlib.lua first runs
@@ -96,7 +97,9 @@ export async function makemaz_knox() {
             vly_terrain_at(47, 9, SDOOR);
             vly_terrain_at(47, 10, VWALL);
         }
-        vly_region(21, 8, 35, 11, 1, OROOM, 0, false);
+        // An "ordinary" region without arrival_room is no room: lspo_region()
+        // only lights it (sp_lev.c:5681 room_not_needed).
+        splev_region_lit(21, 8, 35, 11, true);
         // selection.area(21,08,35,11):iterate() is nhlsel.c l_selection_iterate():
         // y outer, x inner (unlike selvar.c's internal column-major iterate).
         for (let y = 8; y <= 11; y++)

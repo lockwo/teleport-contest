@@ -6,6 +6,7 @@
 import { search_special } from './mkroom.js';
 import { HInvis_hero, Half_physical_damage_hero, Half_spell_damage_hero, Lev_at_will_hero, Levitation_hero, Flying_hero, Swimming_hero, Passes_walls_hero, Fumbling_hero, Wwalking_hero } from './youprop.js';
 import { has_mgivenname, Trap_Effect_Finished, MON_DETACH, MON_ENDGAME_FREE } from './const.js';
+import { clear_flags as clear_flags_of } from './const.js';
 import { count_level_features } from './mklev.js';
 import { resists_ston, monstseesu, monstunseesu } from './mondata.js';
 import { level_difficulty } from './dungeon.js';
@@ -720,7 +721,8 @@ export function maketrap(x, y, typ) {
     }
     // C ref: maketrap() "[re-]initialize all fields except ntrap and <tx,ty>" —
     // tseen starts out as unhideable_trap(typ), i.e. TRUE only for a HOLE.
-    const trap = old || { tx: x, ty: y };
+    // newtrap() zeroes the rest, conjoined included (a landmine's pit keeps it).
+    const trap = old || { tx: x, ty: y, conjoined: 0 };
     trap.ttyp = typ;
     trap.tseen = unhideable_trap(typ);
     trap.once = false;
@@ -800,7 +802,7 @@ export function maketrap(x, y, typ) {
             // C's `lev->flags = 0` also resets the door state (a hole dug into an
             // open door leaves a D_NODOOR doorway).  This port keeps them as
             // separate fields, so clear all three.
-            if (clear_flags) { lev.flags = 0; lev.doormask = 0; lev.wall_info = 0; }
+            if (clear_flags) clear_flags_of(lev);
             recalc_block_point(x, y);
         }
         // C ref: trap.c maketrap():561 — `unearth_objs(x, y)`: whatever was
@@ -1453,6 +1455,7 @@ export async function fire_damage(obj, force, x, y) {
 // the next object just as C saves `nobj` before calling fire_damage().
 export async function fire_damage_chain(chain, force, _here, x, y) {
     let num = 0;
+    game.bhitpos = { x, y }; /* trap.c:4576, read by erode_obj() for floor objects */
     if (!Array.isArray(chain)) return num;
     for (let i = 0; i < chain.length;) {
         const obj = chain[i];
@@ -5800,6 +5803,7 @@ export async function launch_obj(otyp, x1, y1, x2, y2, style) {
     }
     let dist = distmin_(x1, y1, x2, y2);
     let x = x1, y = y1;
+    game.bhitpos = { x, y };   /* trap.c:3329 */
     const dx = sgn_(x2 - x1), dy = sgn_(y2 - y1);
     let used_up = false;
     if (style === (ROLL | LAUNCH_UNSEEN)) {
@@ -5846,6 +5850,7 @@ export async function launch_obj(otyp, x1, y1, x2, y2, style) {
             for (let t = delaycnt; t-- > 0; ) await nh_delay_output();
         if (!isok(x + dx, y + dy)) { x2 = x; y2 = y; break; }
         x += dx; y += dy;
+        game.bhitpos = { x, y };   /* trap.c:3407 */
         const mtmp = m_at(x, y);
         if (mtmp) {
             if (otyp === BOULDER && throws_rocks_flag(mtmp.data) && rn2(3)) {

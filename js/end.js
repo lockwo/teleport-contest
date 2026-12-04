@@ -4,10 +4,12 @@
 // Life saving restores HP and releases any holder or engulfer before the
 // interrupted turn resumes.
 
-import { NetHackGameOver, nh_terminate } from './panic.js';
+import { NetHackGameOver } from './panic.js';
+import { nh_terminate } from './panic.js';
 import { the } from './objnam.js';
 import { rawPrintBias, setFinalCursor, raw_putstr } from './rawprint.js';
-import { A_ORIGINAL, A_CURRENT, MGIVENNAME, OBJ_FREE } from './const.js';
+import { MGIVENNAME, OBJ_FREE } from './const.js';
+import { A_ORIGINAL, A_CURRENT } from './const.js';
 import { setONAME } from './const.js';
 import { game } from './gstate.js';
 import { dungeon_display_name, stashBoxes, contentsTree } from './extension-branch.js';
@@ -285,6 +287,8 @@ async function savelife(_how) {
     game.context = game.context || {};
     game.context.move = 0;
     game.multi = -1;
+    // No nomul(), so no end_running(): a travel's run == 8 outlives it.
+    if (game.context.run === 8) game._travel_leftover = true;
     // C ref: end.c:736 multi_reason for a death that follows immediately.
     game.multi_reason = game.urole?.mnum === 10 /* PM_TOURIST role index */
         ? 'being toyed with by Fate' : 'attempting to cheat Death';
@@ -433,7 +437,10 @@ async function make_hero_corpse_and_grave(how) {
         const plname = game.plname || game.u?.uname || 'Hero';
         if (corpse) setONAME(corpse, plname);
         // C: Sprintf(pbuf, "%s, ", plname); formatkiller(...); make_grave().
+        const loc = game.level.at(x, y), typ = loc.typ;
         make_grave(x, y, `${plname}, ${killer_epitaph(how)}`);
+        /* a new grave (make_grave() only ever sets GRAVE): "corpse isn't buried" (end.c:1320) */
+        if (loc.typ !== typ) loc.emptygrave = 1;
         return corpse;
     } catch {
         return null;   // never break the death sequence over a bones artifact

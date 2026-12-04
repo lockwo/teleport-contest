@@ -38,9 +38,10 @@ import { isok } from '../hacklib.js';
 import { somexy } from '../mkroom.js';
 import { rn2, rnd } from '../rng.js';
 import {
-    bigrm_wallification, gx, gy, percent, quest_level_init_solidfill, quest_place_stair,
+    bigrm_wallification, gx, gy, quest_level_init_solidfill, quest_place_stair,
     reset_xystart_size, shuffle, wallify_map,
 } from '../sp_lev.js';
+import { percent } from '../sp_lev.js';
 import { quest_object_rnd, quest_trap_random } from './quest_common.js';
 import { S_CENTAUR, quest_monster } from './quest_home_common.js';
 

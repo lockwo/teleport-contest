@@ -32,6 +32,7 @@ import {
     ROOMOFFSET, VAULT, VAULT_GUARD_TIME, FCSIZ, GD_EATGOLD, GD_DESTROYGOLD,
     SV0, SV1, SV7, SVALL, COULD_SEE, IN_SIGHT, A_LAWFUL, NEED_HTH_WEAPON,
     EGD, u_at, Upolyd, OBJ_FLOOR, OBJ_INVENT, MELT_ICE_AWAY } from './const.js';
+import { clear_flags } from './const.js';
 import {
     newsym, update_topl, pline, m_at, map_location, map_invisible, You_hear, verbalize } from './display.js';
 import { cansee, couldsee, block_point, unblock_point, recalc_block_point, Blind } from './vision.js';
@@ -1252,7 +1253,7 @@ export async function gd_move(grd) {
                         if (ACCESSIBLE(typ)) { state = 'newpos'; break scan; }
                         crm.typ = (typ === SCORR) ? CORR : DOOR;
                         if (crm.typ === DOOR) crm.doormask = D_NODOOR;
-                        else crm.flags = 0;
+                        else clear_flags(crm);
                         del_engr_at(nx, ny);
                         state = 'proceed';
                         break scan;
@@ -1300,7 +1301,7 @@ export async function gd_move(grd) {
                 }
                 break;
             }
-            if (!jumped) { crm.typ = CORR; crm.flags = 0; }
+            if (!jumped) { crm.typ = CORR; clear_flags(crm); }
             state = 'proceed';
         }
 

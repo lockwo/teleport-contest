@@ -16,10 +16,11 @@
 import { ledger_no } from './dungeon.js';
 import { rn2 } from './rng.js';
 import {
-    objects, NATIVE_OBJECT_COUNT, GemStone, MAXOCLASSES, WEAPON_CLASS, ARMOR_CLASS, COIN_CLASS, GEM_CLASS,
+    objects, GemStone, MAXOCLASSES, WEAPON_CLASS, ARMOR_CLASS, COIN_CLASS, GEM_CLASS,
     AMULET_CLASS, POTION_CLASS, RING_CLASS, SCROLL_CLASS,
     SPBOOK_CLASS, WAND_CLASS, VENOM_CLASS,
 } from './mkobj.js';
+import { NATIVE_OBJECT_COUNT } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { game, hooks } from './gstate.js';
 import { undo_roots } from './undo.js';
@@ -384,7 +385,7 @@ export function init_objects() {
 let discoBases = null;
 const discoveryOrder = new Map();
 undo_roots(discoveryOrder);
-export function getBases() {
+function getBases() {
     if (!discoBases) discoBases = computeBases();
     return discoBases;
 }
@@ -397,7 +398,7 @@ const FIRST_OBJECT = () => MAXOCLASSES;
 // OBJ_DESCR(obj): the unidentified appearance string for this object's current
 // appearance.  C: obj_descr[objects[i].oc_descr_idx].oc_descr.  After shuffling
 // oc_descr_idx points at the appearance now bound to this slot.
-export function OBJ_DESCR(otyp) {
+function OBJ_DESCR(otyp) {
     const o = objects[otyp];
     if (!o) return null;
     const idx = o.oc_descr_idx != null ? o.oc_descr_idx : otyp;
@@ -1707,3 +1708,4 @@ function def_char_to_objclass(sym) {
 void DISCO_BYCLASS; void DISCO_SORTLOOT; void DISCO_ALPHABYCLASS;
 void DISCO_ALPHABETIZED; void FOOD_CLASS; void ROCK_CLASS; void BALL_CLASS;
 void CHAIN_CLASS; void NHW_TEXT; void MENU_FULL;
+export { getBases, OBJ_DESCR };

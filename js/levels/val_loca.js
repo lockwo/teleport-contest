@@ -17,6 +17,7 @@
 
 import { game } from '../gstate.js';
 import { COLNO, FIRE_TRAP, ICE, ROOM, ROWNO, STONE } from '../const.js';
+import { clear_flags } from '../const.js';
 import { S_ANT, S_GIANT } from '../symbols.js';
 import { mkmap } from '../mkmap.js';
 import { rn2 } from '../rng.js';
@@ -44,7 +45,7 @@ export function val_lvlfill_solid(filling) {
         for (let y = 0; y <= ymax; y++) {
             if (!set_levltyp_lit(x, y, filling, lit)) continue;
             const loc = game.level?.at(x, y);
-            if (loc) { loc.flags = 0; loc.horizontal = false; loc.roomno = 0; loc.edge = false; }
+            if (loc) { clear_flags(loc); loc.horizontal = false; loc.roomno = 0; loc.edge = false; }
         }
 }
 

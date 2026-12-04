@@ -296,9 +296,8 @@ async function med_object(o, contained = false) {
     else otmp = mkobj_at(0 /* RANDOM_CLASS */, x, y, !named);
     if (!otmp) return null;
     des_object_defaults(otmp);   // sp_lev.c:2280 no `eroded` key: wipe mksobj's erosion
-    // sp_lev.c lspo_object: a STATUE/CORPSE table always gets tmpobj.spe = lflags (0 unless
-    // historic/male/female was given), which overrides mksobj_init's CORPSTAT gender.
-    if (o.otyp === STATUE && o.spe == null) otmp.spe = 0;
+    // sp_lev.c:3735-3744: no spe/historic/male/female key leaves spe random
+    // (-127), so a statue keeps mksobj's gender (create_object :2248).
     if (o.spe != null) otmp.spe = o.spe;
     switch (o.buc) {
     case 'blessed': otmp.blessed = true; otmp.cursed = false; break;
@@ -593,23 +592,15 @@ function med_finalize(lregions) {
         // the LR_BRANCH exclude=... box here) — flipping only inarea left a
         // stale, un-flipped exclusion zone that place_lregion's bad_location
         // exclusion check tested candidate spots against.
-        for (const r of lregions) {
+        // svd.dndest/svu.updest are filled before the flip here, so they
+        // take the same two flips.
+        for (const r of [...lregions, game.dndest, game.updest]) {
             med_flip_rect(r, 'lx', 'ly', 'hx', 'hy', flp);
             med_flip_rect(r, 'nlx', 'nly', 'nhx', 'nhy', flp);
         }
-        med_flip_rect(game.dndest, 'lx', 'ly', 'hx', 'hy', flp);
-        med_flip_rect(game.updest, 'lx', 'ly', 'hx', 'hy', flp);
     }
     for (const r of lregions) med_place_lregion(r);
     med_fixup_statues();
-}
-
-// C ref: lspo_teleport_region() dir="up" -> LR_UPTELE -> svu.updest.  The
-// dir="down" form is vly_teleport_region() (svd.dndest); a script may set both.
-function med_updest(mx1, my1, mx2, my2) {
-    const a = vly_abs(mx1, my1), b = vly_abs(mx2, my2);
-    game.updest = { lx: a.x, ly: a.y, hx: b.x, hy: b.y,
-                    nlx: 0, nly: 0, nhx: 0, nhy: 0 };
 }
 
 // selection:set(x,y) stores an absolute coordinate and rndcoord() hands back a
@@ -633,7 +624,7 @@ export async function makemaz_medusa1() {
     splev_region_lit(31, 12, 45, 12, 0);
 
     vly_teleport_region(1, 1, 5, 17, false, 'down');       // dir="down" -> svd.dndest
-    med_updest(26, 4, 50, 15);                     // dir="up"   -> svu.updest
+    vly_teleport_region(26, 4, 50, 15, false, 'up');  // dir="up"   -> svu.updest
 
     quest_place_stair(5, 14, true);
     quest_place_stair(36, 10, false);
@@ -648,7 +639,7 @@ export async function makemaz_medusa1() {
     vly_non_diggable(30, 6, 46, 13);
 
     await med_perseus_statue({ x: 36, y: 10 }, 75, 25);
-    for (let i = 0; i < 7; i++) await med_object({ otyp: STATUE, spe: 0, contents: 0 });
+    for (let i = 0; i < 7; i++) await med_object({ otyp: STATUE, contents: 0 });
     for (let i = 0; i < 8; i++) await med_object({});
 
     for (let i = 0; i < 5; i++) await med_trap(-1);
@@ -685,7 +676,7 @@ export async function makemaz_medusa2() {
     vly_region(67, 8, 69, 11, med_litstate_rnd(1), OROOM, 0, false);
 
     vly_teleport_region(2, 3, 5, 16, false, 'down');       // dir="down"
-    med_updest(61, 3, 72, 16);                     // dir="up"
+    vly_teleport_region(61, 3, 72, 16, false, 'up');  // dir="up"
 
     quest_place_stair(4, 9, true);
     quest_place_stair(68, 10, false);
@@ -698,7 +689,7 @@ export async function makemaz_medusa2() {
     await med_perseus_statue({ x: 68, y: 10 }, 25, 75);
     for (const [sx, sy] of [[64, 8], [65, 8], [64, 9], [65, 9],
                             [64, 10], [65, 10], [64, 11], [65, 11]])
-        await med_object({ otyp: STATUE, spe: 0, coord: { x: sx, y: sy }, contents: 0 });
+        await med_object({ otyp: STATUE, coord: { x: sx, y: sy }, contents: 0 });
     await med_object({ otyp: BOULDER, coord: { x: 4, y: 4 } });
     await med_object({ oclass: WAND_CLASS, coord: { x: 52, y: 9 } });   // des.object("/")
     await med_object({ otyp: BOULDER, coord: { x: 52, y: 9 } });
@@ -767,8 +758,8 @@ export async function makemaz_medusa3() {
     splev_feature(othloc.x, othloc.y, FOUNTAIN);
 
     await med_perseus_statue(medloc, 75, 25);
-    await med_object({ otyp: STATUE, spe: 0, coord: altloc, contents: 0 });
-    for (let i = 0; i < 6; i++) await med_object({ otyp: STATUE, spe: 0, contents: 0 });
+    await med_object({ otyp: STATUE, coord: altloc, contents: 0 });
+    for (let i = 0; i < 6; i++) await med_object({ otyp: STATUE, contents: 0 });
     for (let i = 0; i < 8; i++) await med_object({});
     await med_object({ otyp: SCR_BLANK_PAPER, coord: { x: 48, y: 18 } });
     await med_object({ otyp: SCR_BLANK_PAPER, coord: { x: 48, y: 18 } });
@@ -809,7 +800,7 @@ export async function makemaz_medusa4() {
     vly_region(13, 3, 18, 13, med_litstate_rnd(1), OROOM, 0, true);
 
     vly_teleport_region(64, 1, 74, 17, false, 'down');     // dir="down"
-    med_updest(2, 2, 18, 13);                      // dir="up"
+    vly_teleport_region(2, 2, 18, 13, false, 'up');  // dir="up"
 
     const lregions = [med_lregion(LR_UPSTAIR, 67, 1, 74, 20)];
 
@@ -824,8 +815,8 @@ export async function makemaz_medusa4() {
 
     await med_object({ otyp: CRYSTAL_BALL, coord: { x: 7, y: 8 } });
     await med_perseus_statue(medloc, 75, 25);
-    await med_object({ otyp: STATUE, spe: 0, coord: altloc, contents: 0 });
-    for (let i = 0; i < 6; i++) await med_object({ otyp: STATUE, spe: 0, contents: 0 });
+    await med_object({ otyp: STATUE, coord: altloc, contents: 0 });
+    for (let i = 0; i < 6; i++) await med_object({ otyp: STATUE, contents: 0 });
     for (let i = 0; i < 8; i++) await med_object({});
 
     for (let i = 0; i < 7; i++) await med_trap(-1);

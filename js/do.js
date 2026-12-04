@@ -27,6 +27,7 @@ import { Fumbling_hero, Flying_hero, Levitation_hero, Half_physical_damage_hero,
 import { game } from './gstate.js';
 import { exercise } from './attrib.js';
 import { A_STR, Unaware, COST_DEGRD, is_pool, is_lava, is_pool_or_lava } from './const.js';
+import { clear_flags } from './const.js';
 import { rn2, rn1, rnd, rnl, d, rnz } from './rng.js';
 import { print_dungeon, builds_up, In_hell, Is_valley, surface,
          find_hell, dunlevs_in_dungeon, single_level_branch, level_difficulty,
@@ -784,13 +785,6 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // || leaving_tutorial`; do.c:1663 then discard_migrations() drops every
     // monster/object still scheduled to migrate to a discarded level.
     const cant_go_back = (newdungeon && In_endgame(newlevel)) || leaving_tutorial;
-    // C ref: do.c:1640-1661 — leaving the tutorial: the level being left is
-    // freed rather than saved and every tutorial level file is deleted, so a
-    // later visit builds the level afresh.
-    if (leaving_tutorial) {
-        for (const k of Object.keys(g._level_store))
-            if (k.startsWith(`${g.tutorial_dnum}:`)) delete g._level_store[k];
-    }
     // C ref: do.c goto_level():1661-1664 — "mark #overview data for all dungeon
     // branches as uninteresting" when the levels are discarded.
     if (cant_go_back) {
@@ -802,6 +796,12 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     if (cant_go_back) await (await import('./dog.js')).discard_migrations();
     if (cant_go_back && !leaving_tutorial && g.extensions?.branch)
         await retainStashes();
+    // C ref: do.c:1659-1662 — the level left is freed, not saved, and every
+    // level file is deleted (only the tutorial's when leaving the tutorial).
+    const left = g._level_store[oldLedger];
+    if (cant_go_back)
+        for (const k of Object.keys(g._level_store))
+            if (!leaving_tutorial || k.startsWith(`${g.tutorial_dnum}:`)) delete g._level_store[k];
     clear_regions();
     g.billobjs = []; // savelev(FREEING), not part of the destination level
     // C ref: save_track() release_data() -> initrack().  Clear the live ring so
@@ -901,7 +901,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // C ref: save_light_sources(RANGE_LEVEL) leaves RANGE_GLOBAL entries (lit
     // lamps carried by the hero / her pets) on the one global chain, so they
     // shine on the new level too.  The per-level lists here need them moved.
-    carry_global_light_sources(g._level_store[oldLedger]?.level);
+    carry_global_light_sources(left?.level);
 
     // C ref: do.c:1715 reglyph_darkroom() — right after the level is (re)loaded
     // and BEFORE the hero is placed: u_on_newpos()'s map_location() memory of
@@ -1385,7 +1385,9 @@ async function getlev_restore(ledger) {
     if (!store) return; // level was never actually left (shouldn't happen)
     g.level = store.level;
     g.billobjs = store.billobjs || [];
-    g.stairs = restore_level_chains(g.level, store.stairs);
+    g.stairs = store.stairs;
+    restore_level_chains(g.level);
+    (await import('./restore.js')).rest_engravings_fixup(g.level.engravings);
     (await import('./light.js')).restore_light_sources_order();
     g.fmon = g.level.monsters;
     restore_doorindex(g.level); /* getlev(): doorindex recomputed from the last room */
@@ -1427,21 +1429,19 @@ async function getlev_restore(ledger) {
     const elapsed = (g.moves ?? 0) - (store.omoves ?? 0);
 
     // C ref: save.c savemonchn() -> moves_to_relative_time(&EDOG->droptime /
-    // hungrytime) and save.c:573 stasis_until, undone by restore.c:355-356 /
-    // rest_adjust_levelflags() -> relative_time_to_moves().  The level is
-    // written at moves == omoves and read back at moves == now, so each stored
-    // timestamp slides forward by the turns spent away: a pet left behind on
-    // this level does not get hungry while the hero is elsewhere.  This port's
-    // reference-swap stash has no save/restore pass, so apply the net shift.
+    // hungrytime), undone by restore.c:356-357 relative_time_to_moves().  The
+    // level is written at moves == omoves and read back at moves == now, so
+    // each stored timestamp slides forward by the turns spent away.  This
+    // port's reference-swap stash has no save/restore pass, so apply the net
+    // shift.  stasis_until nets zero: rest_adjust_levelflags() subtracts the
+    // elapsed turns relative_time_to_moves() added back (restore.c:1398-1399);
+    // so does hungrytime, which getlev() takes back for the time away (:1289).
     if (elapsed !== 0) {
         for (const mtmp of g.level.monsters) {
             const edog = mtmp.edog;
             if (!edog || mtmp === g.u?.usteed) continue;
             edog.droptime = (edog.droptime | 0) + elapsed;
-            edog.hungrytime = (edog.hungrytime | 0) + elapsed;
         }
-        if (g.level.flags && typeof g.level.flags.stasis_until === 'number')
-            g.level.flags.stasis_until += elapsed;
     }
 
     // C ref: restore.c:1181-1220 monster loop.  No monster is skipped (this is
@@ -2521,7 +2521,7 @@ export async function boulder_hits_pool(otmp, rx, ry, pushing) {
                 loc.drawbridgemask = (loc.drawbridgemask | 0) & ~DB_UNDER; /* clear lava */
                 loc.drawbridgemask |= DB_FLOOR;
             } else {
-                loc.typ = ROOM; loc.flags = 0;
+                loc.typ = ROOM; clear_flags(loc);
                 recalc_block_point(rx, ry);
             }
             // C ref: do.c:80-90 — DEADMONSTER() is tested even though we are not
@@ -2858,7 +2858,7 @@ export async function polymorph_sink() {
 
     const sinklooted = (loc.looted | 0) !== 0;
     // C's flags field also stores looted bits, kept separately in JS.
-    loc.flags = 0;
+    clear_flags(loc);
     loc.looted = 0;
     switch (rn2(4)) {
     default:

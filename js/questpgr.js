@@ -6,7 +6,8 @@
 //        NHW_MENU window display in win/tty/wintty.c for the "legacy" intro.
 
 import { makeplural } from './plural.js';
-import { game, hooks, register_process_static } from './gstate.js';
+import { game, hooks } from './gstate.js';
+import { register_process_static } from './gstate.js';
 import { s_suffix, just_an } from './hacklib.js';
 import { nhgetch, xwaitforspace_quit } from './input.js';
 import { NO_COLOR } from './terminal.js';
@@ -2646,7 +2647,7 @@ const MSG_FALLBACKS = {"goal_alt":"goal_next"};
 // quest_status fields (0 male, 1 female, 2 neuter) — null where the species
 // carries no gender flag and role_init picks one with rn2(100) (only Arc's
 // Minion of Huhetotl and Wiz's Dark One).
-export const QUEST_ROLE_DATA = {
+const QUEST_ROLE_DATA = {
     Arc: { homebase: 'the College of Archeology', intermed: 'the Tomb of the Toltec Kings',
            ldr: 'Lord Carnarvon', ldrgend: 0, guard: 'student',
            nem: 'the Minion of Huhetotl', nemgend: null, qarti: 'the Orb of Detection' },
@@ -3059,6 +3060,7 @@ async function yn_unrestricted(query) {
     // reason C's is invisible — nothing is ever printed at that column.
     g._toplin = 0;
     g._pending_message = query;
+    g._prevmsg = query + ' '; // topl.c:431 custompline() -> pline.c:282
     await flush_screen(1);
     // C ref: topl.c yn_function() — the cursor parks one column past the prompt
     // (the trailing space position), clamped to the last screen column.
@@ -3733,3 +3735,4 @@ export async function deliver_splev_message() {
         game.lev_message = null;
     }
 }
+export { QUEST_ROLE_DATA };

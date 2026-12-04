@@ -10,6 +10,7 @@ import {
     STAIRS, STATUE_TRAP, STONE, TELEP_TRAP, TRAPNUM, TRAPPED_CHEST, TRAPPED_DOOR, TREE,
     VIBRATING_SQUARE, VWALL, WATER, WEB, W_NONDIGGABLE, isok,
 } from '../const.js';
+import { clear_flags } from '../const.js';
 import { game } from '../gstate.js';
 import { makemon, mm_mon_at, monster_by_pmidx, name_to_pmidx  } from '../makemon.js';
 import { enexto_gpflags } from '../teleport.js';
@@ -154,7 +155,7 @@ function bigrm13_stamp_pillar(ox, oy) {
             if (!isok(x, y)) continue;
             const loc = game.level?.at(x, y);
             if (!loc) continue;
-            loc.flags = 0;
+            clear_flags(loc);
             loc.horizontal = false;
             loc.roomno = 0;
             loc.edge = false;
@@ -389,11 +390,11 @@ function bigrm_mazewalk(mrx, mry, dir) {
     if (dir === 1) y--; else if (dir === 2) y++;
     else if (dir === 4) x++; else if (dir === 8) x--;
     const loc = game.level?.at(x, y);
-    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ROOM; loc.flags = 0; }
+    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ROOM; clear_flags(loc); }
     if (!(x % 2)) {
         x += (dir === 4) ? 1 : -1;
         const l2 = game.level?.at(x, y);
-        if (l2) { l2.typ = ROOM; l2.flags = 0; }
+        if (l2) { l2.typ = ROOM; clear_flags(l2); }
     }
     if (!(y % 2)) y += (dir === 2) ? 1 : -1;
     walkfrom(x, y, ROOM);

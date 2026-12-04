@@ -4,8 +4,9 @@
 
 import { game } from './gstate.js';
 import { rn2, rn1, rnl } from './rng.js';
-import { objects, NATIVE_OBJECT_COUNT, MAXOCLASSES, mksobj, bcsign, SCROLL_CLASS, SPBOOK_CLASS, SCR_BLANK_PAPER,
+import { objects, MAXOCLASSES, mksobj, bcsign, SCROLL_CLASS, SPBOOK_CLASS, SCR_BLANK_PAPER,
          SPE_BLANK_PAPER, SPE_NOVEL, SPE_BOOK_OF_THE_DEAD } from './mkobj.js';
+import { NATIVE_OBJECT_COUNT } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { A_WIS, MAXULEV, ECMD_OK, ECMD_TIME, ECMD_CANCEL } from './const.js';
 import { mungspaces } from './hacklib.js';

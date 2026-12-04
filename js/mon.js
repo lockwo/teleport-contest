@@ -25,7 +25,8 @@ import { dochugw, initMonMoveState, m_next2u, hideunder, hides_under_pm, mon_reg
     m_everyturn_effect, monflee, onscary } from './monmove.js';
 import { cansee, Blind, vision_recalc } from './vision.js';
 import { any_light_source } from './light.js';
-import { t_at, Flying_fu, Levitation_fu } from './trap.js';
+import { t_at } from './trap.js';
+import { Flying_fu, Levitation_fu } from './trap.js';
 import { night, FULL_MOON } from './calendar.js';
 import { is_were_flag, is_human_flag, mflags1_of, mflags2_of, mflags3_of,
     M1_NOTAKE, M1_NOHANDS, M1_AMORPHOUS, M1_HIDE, M1_CLING, M1_FLY, M1_TPORT,
@@ -3016,7 +3017,7 @@ export function ok_to_obliterate(mtmp) {
 // first time (msgmv == 0) and draws on every later visit.
 let _elemental_clog_msgmv = 0;   /* C: mon.c elemental_clog() `static long msgmv` */
 register_process_static(() => { _elemental_clog_msgmv = 0; });
-undo_vars(() => [_elemental_clog_msgmv], (v) => [_elemental_clog_msgmv] = v);
+undo_vars(() => [_elemental_clog_msgmv], (v) => [_elemental_clog_msgmv] = v, 'elemental_clog_msgmv');
 export async function elemental_clog(mon) {
     let m_lev = 0;
     let m1 = null, m2 = null, m3 = null, m4 = null, m5 = null;

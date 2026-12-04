@@ -40,10 +40,16 @@ import { game } from './gstate.js';
 // Module-level state that outlives a command, registered by its module:
 // containers with undo_roots(), `let` variables with undo_vars(get, set),
 // where get() returns their values as an array and set(values) assigns them.
+// A variable given a `name` is also statics[name], for livesnap.js (FIELDS.md
+// 12.2: C's function statics a continuous restore keeps).
 const roots = [];
+export const statics = {};
 export function undo_roots(...objects) { roots.push(...objects); }
 class Vars { constructor(get, set) { this.get = get; this.set = set; } }
-export function undo_vars(get, set) { roots.push(new Vars(get, set)); }
+export function undo_vars(get, set, name) {
+    roots.push(new Vars(get, set));
+    if (name) Object.defineProperty(statics, name, { get: () => get()[0], set: (v) => set([v]) });
+}
 // Derived state a module rebuilds from the restored game after every restore.
 const rebuilds = [];
 export function undo_rebuild(fn) { rebuilds.push(fn); }

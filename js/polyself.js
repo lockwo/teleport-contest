@@ -1988,6 +1988,8 @@ export async function polyself(psflags) {
             return;
         }
     }
+    const old_light = emits_light(u.data);
+
     if (formrevert) {
         mntmp = ismnum(u.mcham) ? u.mcham : NON_PM;
         monsterpoly = true;
@@ -1996,7 +1998,7 @@ export async function polyself(psflags) {
     if (forcecontrol && low_control && (draconian || monsterpoly || isvamp || iswere))
         forcecontrol = false;
     if (monsterpoly && isvamp)
-        return await poly_vampyr(mntmp, controllable_poly);
+        return await poly_vampyr(mntmp, controllable_poly, old_light);
 
     if (controllable_poly || forcecontrol) {
         tryct = 5;
@@ -2057,7 +2059,7 @@ export async function polyself(psflags) {
                 } else if (iswere && (were_beastie(mntmp) === u.ulycn
                                       || mntmp === counter_were(u.ulycn)
                                       || (u.Upolyd && mntmp === PM_HUMAN))) {
-                    return await poly_shift_were(mntmp);
+                    return await poly_shift_were(mntmp, old_light);
                 } else if (!polyok_flag(mdat)
                            && !(mntmp === PM_HUMAN
                                 || (your_race_pm(mdat) && !((mdat.geno | 0) & G_UNIQ_F))
@@ -2083,17 +2085,17 @@ export async function polyself(psflags) {
         if (!tryct) await pline("That's enough tries!");
         /* allow skin merging, even when polymorph is controlled */
         if (draconian && (tryct <= 0 || mntmp === armor_to_dragon(game.uarm.otyp)))
-            return await poly_merge_dragon();
+            return await poly_merge_dragon(old_light);
         if (isvamp && (tryct <= 0 || mntmp === PM_WOLF || mntmp === PM_FOG_CLOUD
                        || is_bat(monster_by_pmidx(mntmp))))
-            return await poly_vampyr(mntmp, controllable_poly);
+            return await poly_vampyr(mntmp, controllable_poly, old_light);
     } else if (draconian) {
         /* special changes that don't require polyok() */
-        return await poly_merge_dragon();
+        return await poly_merge_dragon(old_light);
     } else if (iswere) {
-        return await poly_shift_were(mntmp);
+        return await poly_shift_were(mntmp, old_light);
     } else if (isvamp) {
-        return await poly_vampyr(mntmp, controllable_poly);
+        return await poly_vampyr(mntmp, controllable_poly, old_light);
     }
 
     if (mntmp < LOW_PM_IDX) {
@@ -2118,13 +2120,13 @@ export async function polyself(psflags) {
 
 // C ref: polyself.c polyself() `do_merge:` — dragon armor merges into skin,
 // then the shared `polymon(mntmp)` tail (no sex-change roll on this path).
-async function poly_merge_dragon() {
+async function poly_merge_dragon(old_light) {
     const mntmp = armor_to_dragon(game.uarm.otyp);
     await do_merge_dragon_armor(mntmp);
     await polymon(mntmp);
 }
 // C ref: polyself.c polyself() `do_shift:` — a lycanthrope's own form.
-async function poly_shift_were(mntmp) {
+async function poly_shift_were(mntmp, old_light) {
     const u = game.u;
     if (u.Upolyd && were_beastie(mntmp) !== u.ulycn)
         mntmp = PM_HUMAN; /* Illegal; force newman() */
@@ -2135,7 +2137,7 @@ async function poly_shift_were(mntmp) {
 }
 // C ref: polyself.c polyself() `do_vampyr:` — a vampire (or vampire in
 // bat/fog/wolf shape) picks a shifted form.
-async function poly_vampyr(mntmp, controllable_poly) {
+async function poly_vampyr(mntmp, controllable_poly, old_light) {
     const u = game.u;
     const cur = youmonst_data_pub();
     if (mntmp < LOW_PM_IDX || ((monster_by_pmidx(mntmp)?.geno | 0) & G_UNIQ_F)) {

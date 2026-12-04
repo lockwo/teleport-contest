@@ -2943,7 +2943,7 @@ export function dynamic_multi_reason(mon, verb, by_gaze) {
 // consumes nothing.
 let _cleave_clockwise = false;   /* C: uhitm.c hitum_cleave() `static boolean clockwise` */
 register_process_static(() => { _cleave_clockwise = false; });
-undo_vars(() => [_cleave_clockwise], (v) => [_cleave_clockwise] = v);
+undo_vars(() => [_cleave_clockwise], (v) => [_cleave_clockwise] = v, 'cleave_clockwise');
 export async function hitum_cleave(target, uattk) {
     const u = game.u;
     const x = u.ux, y = u.uy;

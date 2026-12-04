@@ -23,12 +23,14 @@ import { trap_predicament } from './insight.js';
 import { t_at as t_at_hk, trapname as trapname_hk, crawl_destination, Levitation_fu, Flying_fu, invocation_pos } from './trap.js';
 import { domove, blocksMove, test_move_quiet, getpos_walkdir, getpos_rushdir, getpos_movecmd_effects, getpos_hint_chars, readchar_core, waterbody_name, cmd_from_func, cmd_visctrl, redraw_cmd } from './cmd.js';
 import { Cmd_spkey, NHKF } from './cmd.js';
-import { moveloop_turn, moveloop_input_redraw, end_turn_callbacks, post_command_goto } from './allmain.js';
+import { moveloop_turn, moveloop_input_redraw, end_turn_callbacks } from './allmain.js';
+import { post_command_goto } from './allmain.js';
 import { exercise } from './attrib.js';
 import { A_CON, PICK_ONE, is_pool_or_lava, is_pool, CQ_CANNED, CQ_REPEAT, CMDQ_KEY, CMDQ_DIR, JUMPING, INTRINSIC, DOMOVE_WALK } from './const.js';
 import { objects } from './mkobj.js';
 import { Known_wwalking, Known_lwalking } from './zap.js';
 import { pending_glyph_cursor, cls_flush_messages, m_at, vobj_at, covers_objects, object_glyph, trap_glyph, flush_screen, newsym, pline, update_topl, topl_more, display_nhwindow_message, wrap_topl, topl_rows, y_n, docrt, show_glyph_cell, terrain_background_glyph, getpos_is_feature_sym, getpos_find_feature, is_cmap_engraving_at, engraving_glyph, bg_attr, feel_location, canspotself, mimic_object_glyph, furniture_mimic_glyph, obj_is_generic, remember_topl, note_topl, Hallucination_u, remembered_glyph_otyp, terrain_glyph, displayed_doormask, You_feel, note_dec_prefix_msg, nh_delay_output } from './display.js';
+import { putstr_message } from './display.js';
 import { do_screen_description, look_at_object, look_at_monster, decode_mixed, set_pager_deps, lookat, self_seen_suffix, trap_description, glyph_prefix_is_symset_meta } from './pager.js';
 import { mhidden_description } from './pager.js';
 import { MHID_PREFIX, MHID_ARTICLE, MHID_REGION } from './const.js';
@@ -3457,7 +3459,7 @@ export async function do_farlook() {
     // C ref: pager.c:1919 `putmixed(WIN_MESSAGE, 0, out_str)` — tty routes that
     // through update_topl(), so a description too wide for one row wraps and
     // blocks on --More-- before do_look returns.
-    await update_topl(desc);
+    await putstr_message(desc);
     await flush_screen(1);
     // C ref: pager.c:1941 — quick (';') only consults data.base for the ':'
     // pick (LOOK_VERBOSE), and then without asking (chkfilDontAsk).
@@ -5175,7 +5177,7 @@ export async function do_look_full() {
         if (topl_rows(text).length > 1) {
             game._toplin = 0;
             game._pending_message = '';
-            await update_topl(text);
+            await putstr_message(text);
         } else {
             game._pending_message = text;
             game._toplin = 1;        // NEED_MORE

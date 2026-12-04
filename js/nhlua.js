@@ -94,7 +94,8 @@ import { flip_level } from './sp_lev.js';
 import { gx, gy } from './sp_lev.js';
 import { parse_conf_str, l_get_config_errors } from './cfgfiles.js';
 import { moveloop_core } from './allmain.js';
-import { pline, verbalize, impossible, topl_more, levl_glyph } from './display.js';
+import { pline, verbalize, impossible, topl_more } from './display.js';
+import { levl_glyph } from './display.js';
 
 const TRUE = true, FALSE = false;
 

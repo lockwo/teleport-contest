@@ -25,7 +25,8 @@ import { objects } from './mkobj.js';
 import { name_to_mon } from './polyself.js';
 // pline()/impossible() for the same section: C's interactive option handlers
 // report through them.  display.js is likewise already evaluated (pickup.js).
-import { pline, impossible, flush_screen } from './display.js';
+import { pline, impossible } from './display.js';
+import { flush_screen } from './display.js';
 import { makeplural } from './plural.js';
 // fruitadd()'s 127-fruit overflow fallback is `return rnd(127)`.
 import { rnd } from './rng.js';
@@ -2186,7 +2187,7 @@ function optfn_paranoid_confirmation(o, opt_negated, opts, op, result) {
         if (sp < 0) break;
         op = op.slice(sp + 1);
     }
-    result.flags.paranoia_bits = bits;
+    result.flags.paranoia_bits = bits >>> 0; // flag.h:82 unsigned
     keep(o, raw, result);
     return OPTN_OK;
 }
@@ -5117,7 +5118,7 @@ const SORTLTYPE = ['none', 'loot', 'full'];
 // C ref: options.c perminv_modes[][2] (the third column; PERMINV_MODES above
 // carries the name and its alias).  Entries 5/6 are TTY_PERM_INVENT-only and
 // so are NULL in this build.
-export const PERMINV_MODE_DESCR = [
+const PERMINV_MODE_DESCR = [
     'no permanent inventory window', 'all inventory except for gold',
     'full inventory including gold', null, null, null, null, null,
     'subset: items currently in use',
@@ -7221,11 +7222,16 @@ function svb_bases_food() {
 // registered with fruitadd().  Returns the stored name so the caller can echo
 // C's "Fruit is now \"%s\"." when give_opt_msg is set.
 export function set_pl_fruit(op) {
-    let name = sanitize_name(nmcpy(mungspaces(String(op ?? '')), PL_FSIZ));
-    if (!name) name = 'slime mold';
+    op = mungspaces(String(op ?? ''));
     game.svp = game.svp || {};
+    // C ref: options.c optfn_fruit(): a new name replaces the current fruit
+    // rather than adding one while no fruit object has been made.
+    const forig = !fruit_from_name(op, false, null) && !game.flags?.made_fruit
+        ? fruit_from_name(game.svp.pl_fruit, false, null) : null;
+    let name = sanitize_name(nmcpy(op, PL_FSIZ));
+    if (!name) name = 'slime mold';
     game.svp.pl_fruit = name;
-    fruitadd(name, null);
+    fruitadd(name, forig);
     return name;
 }
 
@@ -7535,3 +7541,4 @@ export function initoptions() {
     /* gd.deferred_showpaths: -showpaths is never passed by the harness */
     initoptions_finish();
 }
+export { PERMINV_MODE_DESCR };

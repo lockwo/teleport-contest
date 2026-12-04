@@ -10,6 +10,7 @@ import { rn2, rnd } from './rng.js';
 import { objects, WEAPON_CLASS, ARMOR_CLASS, TOOL_CLASS, ROCK_CLASS,
          FOOD_CLASS, SPBOOK_CLASS, WAND_CLASS, BALL_CLASS, CHAIN_CLASS,
          CORPSE, BOULDER, STATUE, HEAVY_IRON_BALL } from './mkobj.js';
+import { OBJ_ARMCAT } from './objarmor_data.js';
 import { base_armcat } from './objarmor_data.js';
 import { monster_by_pmidx } from './makemon.js';
 import { get_atkdam_type } from './mondata.js';

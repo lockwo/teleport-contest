@@ -102,7 +102,8 @@ import { book_disappears } from './spell.js';
 import { getpos, getpos_menu, getpos_render, travel_adjacent_step, ia_checkfile_name, checkfile, nomul } from './hack.js';
 import { observe_object as disco_observe_object, build_discoveries_rows, discoveries_title, discover_object, undiscover_object } from './o_init.js';
 import { monster_by_pmidx, pmname_of_pmidx, name_to_pmidx, little_to_big, dead_species } from './makemon.js';
-import { ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, MV_KNOWS_EGG, NON_PM, GFILTER_VIEW, GLOC_INTERESTING, A_CURRENT, A_ORIGINAL, CORPSTAT_FEMALE, CORPSTAT_MALE, is_pool_or_lava, is_pool, is_lava, is_ice, is_pool as here_pool, is_lava as here_lava } from './const.js';
+import { ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, MV_KNOWS_EGG, NON_PM, GFILTER_VIEW, GLOC_INTERESTING, A_CURRENT, A_ORIGINAL, is_pool_or_lava, is_pool, is_lava, is_ice, is_pool as here_pool, is_lava as here_lava } from './const.js';
+import { CORPSTAT_FEMALE, CORPSTAT_MALE } from './const.js';
 import { FROMOUTSIDE as FROMOUTSIDE_PROP, FIG_TRANSFORM } from './const.js';
 import { SHOPBASE as SHOPBASE_PO } from './const.js';
 import { strongmonst_flag as strongmonst, throws_rocks_flag, is_were_flag, hates_silver,
@@ -3137,12 +3138,13 @@ export function sortloot_cmp(sli1, sli2) {
     return sli1.indx - sli2.indx;
 }
 
-// C ref: libc qsort() as shipped with the recorder's platform (macOS, the
-// FreeBSD qsort.c with swap_cnt).  sortloot_cmp() is not pure: loot_classify()
-// and loot_xname() call observe_object() lazily, so the ORDER in which qsort
-// hands pairs to the comparator decides which object type is "encountered"
-// first and therefore the order of the '\\' discoveries list.  V8's
-// Array.prototype.sort compares in a different sequence, so reproduce C's.
+// C ref: libc qsort() as shipped with the recorder's platform (macOS: Apple
+// Libc stdlib/FreeBSD/qsort.c, insertion sort up to 7 items, a bounded
+// insertion pass after a swap-free partition, the smaller side recursed
+// first, heapsort.c past the depth limit).  sortloot_cmp() is not pure:
+// loot_classify() and loot_xname() call observe_object() lazily, so the ORDER
+// in which qsort hands pairs to the comparator decides which object type is
+// "encountered" first and therefore the order of the '\\' discoveries list.
 export function c_qsort(arr, cmp) {
     const swap = (i, j) => { const t = arr[i]; arr[i] = arr[j]; arr[j] = t; };
     const vecswap = (i, j, n) => { for (; n > 0; n--, i++, j++) swap(i, j); };
@@ -3150,25 +3152,44 @@ export function c_qsort(arr, cmp) {
     const med3 = (a, b, c) => (CMP(a, b) < 0
         ? (CMP(b, c) < 0 ? b : (CMP(a, c) < 0 ? c : a))
         : (CMP(b, c) > 0 ? b : (CMP(a, c) < 0 ? a : c)));
-    const insertion = (a, n) => {
+    // _isort(): false once the swaps reach `limit` (0: unbounded)
+    const insertion = (a, n, limit) => {
         for (let pm = a + 1; pm < a + n; pm++)
-            for (let pl = pm; pl > a && CMP(pl - 1, pl) > 0; pl--) swap(pl, pl - 1);
+            for (let pl = pm; pl > a && CMP(pl - 1, pl) > 0; pl--) {
+                swap(pl, pl - 1);
+                if (limit && !--limit) return false;
+            }
+        return true;
     };
-    const qs = (a, n) => {
+    // heapsort.c, 1-based
+    const heapsort = (a, n) => {
+        const at = (i) => a + i - 1;
+        const child = (i, n) => { let j = 2 * i; if (j < n && CMP(at(j), at(j + 1)) < 0) j++; return j; };
+        for (let l = n >> 1; l; l--)
+            for (let i = l, j; 2 * i <= n && CMP(at(j = child(i, n)), at(i)) > 0; i = j) swap(at(i), at(j));
+        while (n > 1) {
+            const k = arr[at(n)];
+            arr[at(n--)] = arr[a];
+            let i = 1;
+            for (let j; 2 * i <= n; i = j) arr[at(i)] = arr[at(j = child(i, n))];
+            while (i > 1 && cmp(k, arr[at(i >> 1)]) >= 0) arr[at(i)] = arr[at(i >>= 1)];
+            arr[at(i)] = k;
+        }
+    };
+    const qs = (a, n, depth) => {
         for (;;) {
             let swap_cnt = 0;
-            if (n < 7) { insertion(a, n); return; }
+            if (depth-- <= 0) { heapsort(a, n); return; }
+            if (n <= 7) { insertion(a, n); return; }
             let pm = a + Math.trunc(n / 2);
-            if (n > 7) {
-                let pl = a, pn = a + n - 1;
-                if (n > 40) {
-                    const d = Math.trunc(n / 8);
-                    pl = med3(pl, pl + d, pl + 2 * d);
-                    pm = med3(pm - d, pm, pm + d);
-                    pn = med3(pn - 2 * d, pn - d, pn);
-                }
-                pm = med3(pl, pm, pn);
+            let pl = a, pn = a + n - 1;
+            if (n > 40) {
+                const d = Math.trunc(n / 8);
+                pl = med3(pl, pl + d, pl + 2 * d);
+                pm = med3(pm - d, pm, pm + d);
+                pn = med3(pn - 2 * d, pn - d, pn);
             }
+            pm = med3(pl, pm, pn);
             swap(a, pm);
             let pa = a + 1, pb = pa, pc = a + n - 1, pd = pc, r;
             for (;;) {
@@ -3186,18 +3207,19 @@ export function c_qsort(arr, cmp) {
                 swap_cnt = 1;
                 pb++; pc--;
             }
-            if (swap_cnt === 0) { insertion(a, n); return; }
-            const pn = a + n;
+            pn = a + n;
             r = Math.min(pa - a, pb - pa);
             vecswap(a, pb - r, r);
             r = Math.min(pd - pc, pn - pd - 1);
             vecswap(pb, pn - r, r);
-            if ((r = pb - pa) > 1) qs(a, r);
-            if ((r = pd - pc) > 1) { a = pn - r; n = r; continue; }
-            return;
+            if (swap_cnt === 0 && insertion(a, n, 2 + (n >> 2))) return;
+            const d1 = pb - pa, d2 = pd - pc;
+            if (d1 > d2) { if (d2 > 1) qs(pn - d2, d2, depth); n = d1; }
+            else { if (d1 > 1) qs(a, d1, depth); a = pn - d2; n = d2; }
+            if (n <= 1) return;
         }
     };
-    qs(0, arr.length);
+    qs(0, arr.length, 2 * (31 - Math.clz32(arr.length)));
     return arr;
 }
 
@@ -4006,6 +4028,7 @@ async function topline_query(prompt, addcmdq = false) {
     game._toplPromptMsg = prompt;   // show_topl() hard-wrap, see display.js
     game._toplPromptFull = prompt.endsWith(' ') ? prompt : prompt + ' '; // tty_yn_function(): query + ' '
     game._prevmsg = prompt.endsWith(' ') ? prompt : prompt + ' '; // pline.c:282 via topl.c:425 custompline
+    game.last_msg = 0; // cmd.c:5530 yn_function(): the last pline is clobbered
     await flush_screen(1);
     game._modal_screen = 'topl';
     const disp = game.nhDisplay;
@@ -4598,6 +4621,7 @@ async function getobj_get_count(inkey) {
             remember_topl();
             game._pending_message = `Count: ${cnt}`;
             game._prevmsg = game._pending_message; // pline.c:282 via custompline
+            game.last_msg = 0; // pline.c:281 PLNMSG_UNKNOWN
             await flush_screen(1);
             const disp = game?.nhDisplay;
             if (disp?.setCursor)
@@ -9375,6 +9399,7 @@ export async function yn_function_menu_ask(query, resp, def) {
        menu prompt left there by putmsghistory()) before the answer replaces it. */
     remember_topl();
     yn_prompt_history(`${query} `, key2txt(res ? res.charCodeAt(0) : 0));
+    game._prevmsg = game._toplines; // pline.c:282
     game._toplin = 0;
     game._pending_message = '';
     return res;
@@ -10990,7 +11015,14 @@ export async function wiz_identify() {
         title += ` -- unidentified or partially identified item${unid_cnt === 1 ? '' : 's'}`;
     const plan = [{ str: title }];
     const items = [];
+    const sortpack = flags().sortpack !== false;
+    const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
+        | (sortpack ? SORTLOOT_PACK : 0);
     if (!unid_cnt) {
+        // C ref: invent.c:3248 display_pickinv() sorts the pack before the
+        // wizid branch; sortloot_cmp()'s loot_classify() observes every item
+        // (invent.c:170-171) even when none is listed.
+        sortloot(inventoryArray(), sortflags);
         plan.push({ str: '(all items are permanently identified already)' });
     } else {
         // C wizcmds.c:53-60 and invent.c:3247-3249 use the live command key,
@@ -11012,9 +11044,6 @@ export async function wiz_identify() {
         const savedOverrideID = game.iflags.override_ID;
         game.iflags.override_ID = true;
         try {
-            const sortpack = flags().sortpack !== false;
-            const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
-                | (sortpack ? SORTLOOT_PACK : 0);
             const sorted = sortloot(inventoryArray(), sortflags).map((e) => e.obj)
                 .filter((o) => o && not_fully_identified(o));
             const addItem = (obj) => {
@@ -13700,6 +13729,7 @@ async function get_count_echofirst(inkey) {
             backspaced = false;
         }
         game._prevmsg = game._pending_message; // pline.c:282 via custompline
+        game.last_msg = 0; // pline.c:281 PLNMSG_UNKNOWN
         await flush_screen(1);
         const disp = game?.nhDisplay;
         if (disp?.setCursor)

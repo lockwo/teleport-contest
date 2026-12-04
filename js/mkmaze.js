@@ -7,6 +7,7 @@
 import { game, register_process_static } from './gstate.js';
 import { undo_roots, undo_vars } from './undo.js';
 import { has_mgivenname } from './const.js';
+import { clear_flags } from './const.js';
 import { setONAME } from './const.js';
 import { dist2 } from './hacklib.js';
 import { rn2, rn1, rnd } from './rng.js';
@@ -110,7 +111,7 @@ export function walkfrom(x, y, typ) {
     if (loc0 && !IS_DOOR(loc0.typ)) {
         // might still be on edge of MAP, so don't overwrite
         loc0.typ = typ;
-        loc0.flags = 0;
+        clear_flags(loc0);
     }
 
     for (;;) {
@@ -341,7 +342,7 @@ function set_wportal() {
 function set_bubble_bg(loc, glyph, typ, lit) {
     loc.typ = typ;
     loc.seenv = 0;
-    loc.flags = 0;
+    clear_flags(loc);
     loc.doormask = 0;
     loc.wall_info = 0;
     loc.horizontal = false;
