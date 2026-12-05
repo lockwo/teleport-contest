@@ -3,6 +3,7 @@
 import { COLNO, FIRE_TRAP, LAVAPOOL, ROOM, ROWNO } from '../const.js';
 import { game } from '../gstate.js';
 import { ART_MITRE_OF_HOLINESS } from '../artifact.js';
+import { oname_assign } from '../artifact.js';
 import { bless, mksobj_at } from '../mkobj.js';
 import { rn2 } from '../rng.js';
 import {
@@ -11,6 +12,7 @@ import {
 } from '../sp_lev.js';
 import { mkmap_mines, pri_create_trap } from './pri_loca.js';
 import { setONAME } from '../const.js';
+import { ONAME_LEVEL_DEF } from '../const.js';
 
 // ════════════════════════════════════════════════════════════════════════
 // Priest quest "goal" level (dat/Pri-goal.lua) — Nalzok's lava cavern, and
@@ -97,10 +99,7 @@ export async function makemaz_pri_goal() {
                 bless(otmp);
                 // C ref: sp_lev.c create_object() -> oname(otmp, name,
                 // ONAME_LEVEL_DEF) -> artifact_exists(otmp, name, TRUE).  No RNG.
-                setONAME(otmp, 'The Mitre of Holiness');
-                otmp.oartifact = ART_MITRE_OF_HOLINESS;
-                if (!g.artiexist) g.artiexist = new Set();
-                g.artiexist.add(ART_MITRE_OF_HOLINESS);
+                oname_assign(otmp, 'The Mitre of Holiness', ONAME_LEVEL_DEF);
                 // eroded=-1 comes AFTER the naming in create_object.
                 otmp.oerodeproof = 1;
             }

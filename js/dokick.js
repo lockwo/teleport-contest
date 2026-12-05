@@ -64,7 +64,8 @@ import { canspotmon, Monnam, mon_nam, setmangry, killed,
          attack_checks, overexertion, passive, check_caitiff, abuse_dog,
          seemimicLocal as seemimic, glyph_is_invisible, shade_miss } from './uhitm.js';
 import { DEADMONSTER, fmonOrder, wake_nearto } from './mon.js';
-import { map_invisible, remember_glyph } from './display.js';
+import { map_invisible } from './display.js';
+import { remember_glyph } from './display.js';
 import { special_dmgval, is_pick } from './weapon.js';
 import { goodpos, rloc_to, enexto_gpflags } from './teleport.js';
 import { m_in_out_region } from './region.js';

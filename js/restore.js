@@ -44,7 +44,8 @@ import { check_special_room } from './shkroom.js';
 import { restore_doorindex, restore_level_chains } from './mkroom.js';
 import { encumber_msg, xname, useup, uwep_unweapon } from './invent.js';
 import { change_luck } from './attrib.js';
-import { read_engr_at, save_engravings } from './engrave.js';
+import { read_engr_at } from './engrave.js';
+import { save_engravings } from './engrave.js';
 import { run_object_timers, requeue_level_timers, requeue_global_timers, place_object, next_ident, newoextra, newomonst,
          newomid, new_omailcmd, OMID, has_omid, has_omonst, free_omid,
          SLIME_MOLD, ICE_BOX, age_is_relative, clear_no_charge_on_getlev } from './mkobj.js';
@@ -580,13 +581,13 @@ export async function dorestore() {
     /* getlev() recomputes gd.doorindex from the last room (restore.c:1133); stored
        levels get the same when goto_level() reloads them (do.js getlev_restore) */
     restore_doorindex(game.level);
-    game.stairs = restore_level_chains(game.level, game.stairs);
+    restore_level_chains(game.level);
     (await import('./light.js')).restore_light_sources_order();
     // dorecover() also unpacks every inactive level with getlev() before
     // rewriting its level file. dosave0()'s copy already reversed these once.
     for (const [ledger, ent] of Object.entries(game._level_store || {})) {
         if (ledger !== `${game.u.uz.dnum}:${game.u.uz.dlevel}`) {
-            ent.stairs = restore_level_chains(ent.level, ent.stairs);
+            restore_level_chains(ent.level);
             ent.level.light_base?.reverse();
         }
     }
@@ -2423,3 +2424,4 @@ export function reset_oattached_mids(ghostly) {
  * restore_waterlevel() / init_oclass_probs() / reglyph_darkroom() / mazexy() /
  * restpriest() have no JS port on either side.
  * -------------------------------------------------------------------------- */
+export { rest_engravings_fixup };

@@ -320,12 +320,13 @@ export function restore_doorindex(level) {
     }
 }
 
-// C ref: getlev() rebuilds these chains by prepending records written
-// head-first by savelev(). Apply this on each actual level-file read,
-// including savefile copying/unpacking and bones, not just level revisits.
-export function restore_level_chains(level, stairs) {
-    level?.traps?.reverse();
-    level?.engravings?.reverse();
+// C ref: getlev() -> restdamage() rebuilds the shop damage list by prepending
+// records written head-first by savelev(). Apply this on each actual level-file
+// read, including savefile copying/unpacking and bones. The trap, stairway and
+// engraving chains keep their saved order: rest_stairs(), getlev()'s trap loop
+// and rest_engravings() reverse once after reading (restore.c:1021, 1217,
+// engrave.c:1641).
+export function restore_level_chains(level) {
     let damage = null;
     for (let node = level?.damagelist, next; node; node = next) {
         next = node.next;
@@ -333,11 +334,4 @@ export function restore_level_chains(level, stairs) {
         damage = node;
     }
     if (level) level.damagelist = damage;
-    let reversed = null;
-    for (let node = stairs, next; node; node = next) {
-        next = node.next;
-        node.next = reversed;
-        reversed = node;
-    }
-    return reversed;
 }

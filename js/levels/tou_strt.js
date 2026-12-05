@@ -2,13 +2,15 @@
 // sp_lev.js re-exports it; the shared special-level machinery is imported below.
 
 import { game } from '../gstate.js';
-import { CHEST, STATUE } from '../mkobj.js';
+import { CHEST } from '../mkobj.js';
+import { STATUE } from '../mkobj.js';
 import {
-    bigrm_load_map, lspo_region, splev_object_at, quest_create_monster, quest_create_object,
+    bigrm_load_map, lspo_region, quest_create_monster, quest_create_object,
     quest_drop_default_invent, quest_end_moninvent, quest_place_stair, quest_region_light,
     quest_register_branch, quest_set_door,
     reset_xystart_size,
 } from '../sp_lev.js';
+import { splev_object_at } from '../sp_lev.js';
 import {
     S_CENTAUR, S_SPIDER, quest_align_shuffle, quest_finalize,
     quest_level_init_fill, quest_monster, quest_trap,

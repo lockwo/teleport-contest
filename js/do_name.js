@@ -524,7 +524,7 @@ export async function do_mgivenname() {
 // C ref: hack.h isok(x, y).
 function isok_dn(x, y) { return x >= 1 && x <= 79 && y >= 0 && y <= 20; }
 // C ref: monst.h M_AP_TYPE(mon).
-function M_AP_TYPE_dn(mon) { return mon?.m_ap_type ?? 0; }
+function M_AP_TYPE_dn(mon) { return (mon?.m_ap_type | 0) & 7; }
 
 // ── hallucination generators ──
 // C ref: do_name.c:1441 hcolors[] — 71 entries; SIZE() is the modulus of the

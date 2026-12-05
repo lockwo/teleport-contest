@@ -40,6 +40,7 @@ import {
     DB_UNDER, DB_FLOOR, DB_MOAT, DB_LAVA, DB_ICE,
     is_pool, is_lava, is_ice
 } from './const.js';
+import { clear_flags } from './const.js';
 import { isok, an, An, upstart } from './hacklib.js';
 import { fix_wall_spines } from './mklev.js';
 
@@ -196,7 +197,7 @@ export function wizterrainwish(d, out) {
         const ltyp = sfx(bp, 'pool') ? POOL : sfx(bp, 'moat') ? MOAT : WATER;
         if (!is_dbridge) {
             lev.typ = ltyp;
-            lev.flags = 0;
+            clear_flags(lev);
         } else {
             lev.drawbridgemask = ((lev.drawbridgemask | 0) & ~DB_UNDER) | DB_MOAT;
         }
@@ -216,7 +217,7 @@ export function wizterrainwish(d, out) {
         const ltyp = sfx(bp, 'wall of lava') ? LAVAWALL : LAVAPOOL;
         if (!is_dbridge) {
             lev.typ = ltyp;
-            lev.flags = 0;
+            clear_flags(lev);
         } else {
             lev.drawbridgemask = ((lev.drawbridgemask | 0) & ~DB_UNDER) | DB_LAVA;
         }
@@ -291,13 +292,13 @@ export function wizterrainwish(d, out) {
         madeterrain = true;
     } else if (sfx(bp, 'bars')) {
         lev.typ = IRONBARS;
-        lev.flags = 0;
+        clear_flags(lev);
         set_wallprop_from_str(bp, lev);
         out.push('Iron bars.');
         madeterrain = true;
     } else if (sfx(bp, 'cloud')) {
         lev.typ = CLOUD;
-        lev.flags = 0;
+        clear_flags(lev);
         out.push('A cloud.');
         del_engr_at(x, y);
         madeterrain = true;
@@ -348,7 +349,7 @@ export function wizterrainwish(d, out) {
             wall = VWALL;
         madeterrain = true;
         lev.typ = wall;
-        lev.flags = 0;
+        clear_flags(lev);
         set_wallprop_from_str(bp, lev);
         // C ref: objnam.c:3833 — re-derive the neighbours' wall corner/T modes.
         fix_wall_spines(Math.max(0, x - 1), Math.max(0, y - 1),

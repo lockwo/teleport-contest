@@ -205,7 +205,7 @@ const GOLD = 15;
 const PLATINUM = 16;
 const MITHRIL = 17;
 const PLASTIC = 18;
-export const GLASS = 19;
+const GLASS = 19;
 const GEMSTONE = 20;
 const MINERAL = 21;
 const MZ_SMALL = 1; /* monflag.h MZ_SMALL; verysmall() == msize < MZ_SMALL */
@@ -1463,15 +1463,19 @@ export function set_obj_timer_list(obj, list) {
     }
 }
 
+// C ref: timeout.c start_timer() — `gnu->tid = svt.timer_id++`, one counter for
+// every timer, and a timer keeps its tid through save and restore.  seq stands
+// for the timer's place in C's queue: insert_timer() puts a timer ahead of
+// those with the same deadline, so a larger seq fires first among ties.
+const timer_ids = () => ({ tid: game._object_timer_id = (game._object_timer_id ?? 0) + 1,
+    seq: game._timer_seq = (game._timer_seq ?? 0) + 1 });
+
 function start_timer(when, kind, action, obj) {
     if (obj && kind === TIMER_OBJECT) {
         // C ref: timeout.c start_timer() — gnu->timeout = svm.moves + when
         // (the caller's `when` is turns-from-now; the timer fires at that
         // absolute turn).  A timer of the same action is replaced.
-        const t = {
-            when: (game.moves ?? 0) + when, kind, action,
-            tid: game._object_timer_id = (game._object_timer_id ?? 0) + 1,
-        };
+        const t = { when: (game.moves ?? 0) + when, kind, action, ...timer_ids() };
         set_obj_timer_list(obj,
             [...obj_timer_list(obj).filter((o) => o.action !== action), t]);
     }
@@ -1490,10 +1494,7 @@ export function start_object_timer(when, action, obj) {
 export function start_level_timer(when, where) {
     const lev = game.level;
     if (!lev) return false;
-    (lev.level_timers = lev.level_timers || []).push({
-        when: (game.moves ?? 0) + when, where,
-        tid: game._object_timer_id = (game._object_timer_id ?? 0) + 1,
-    });
+    (lev.level_timers = lev.level_timers || []).push({ when: (game.moves ?? 0) + when, where, ...timer_ids() });
     return true;
 }
 
@@ -1528,8 +1529,8 @@ export function clear_object_timer(obj) {
 // deadlines), and getlev() re-inserts them one by one with insert_timer(), which
 // puts each BEFORE any equal-timeout entry.  Timers that share a deadline thus
 // come back in the REVERSE of their saved order.  Our timers live on the objects
-// of the level kept in the per-ledger store, so a revisit re-issues their tids
-// in saved order: later tid == nearer the head == fires first among ties.
+// of the level kept in the per-ledger store, so a revisit re-issues their seqs
+// in saved order: later seq == nearer the head == fires first among ties.
 export function requeue_level_timers(level = game.level) {
     const timers = [];
     const scan = (list) => {
@@ -1544,9 +1545,9 @@ export function requeue_level_timers(level = game.level) {
     for (const mon of (Array.isArray(level?.monsters) ? level.monsters : []))
         scan(mon.minvent);
     for (const lt of (level?.level_timers || [])) timers.push(lt);
-    timers.sort((a, b) => a.when - b.when || (b.tid ?? 0) - (a.tid ?? 0));
+    timers.sort((a, b) => a.when - b.when || (b.seq ?? 0) - (a.seq ?? 0));
     for (const t of timers)
-        t.tid = game._object_timer_id = (game._object_timer_id ?? 0) + 1;
+        t.seq = game._timer_seq = (game._timer_seq ?? 0) + 1;
 }
 
 // C ref: timeout.c restgamestate() -> restore_timers(RANGE_GLOBAL): the timers
@@ -1569,9 +1570,9 @@ export function requeue_global_timers() {
         scan(mon.minvent);
     for (const mon of (Array.isArray(game.mydogs) ? game.mydogs : []))
         scan(mon.minvent);
-    timers.sort((a, b) => a.when - b.when || (b.tid ?? 0) - (a.tid ?? 0));
+    timers.sort((a, b) => a.when - b.when || (b.seq ?? 0) - (a.seq ?? 0));
     for (const t of timers)
-        t.tid = game._object_timer_id = (game._object_timer_id ?? 0) + 1;
+        t.seq = game._timer_seq = (game._timer_seq ?? 0) + 1;
 }
 
 // C ref: timeout.c run_timers() — expire object timers in timeout order,
@@ -1614,7 +1615,7 @@ export async function run_object_timers() {
     for (const mon of (Array.isArray(game.mydogs) ? game.mydogs : []))
         scan(mon.minvent);
     due.sort((a, b) => a.timer.when - b.timer.when
-        || (b.timer.tid ?? 0) - (a.timer.tid ?? 0));
+        || (b.timer.seq ?? 0) - (a.timer.seq ?? 0));
     for (const { obj, timer, level_timer } of due) {
         if (level_timer) {
             /* melt_ice_away may already have cancelled it via spot_stop_timers */
@@ -1924,7 +1925,7 @@ export function Is_mbag(obj) {
     return obj?.otyp === BAG_OF_HOLDING || obj?.otyp === BAG_OF_TRICKS;
 }
 
-export function Is_container(otyp) {
+function Is_container(otyp) {
     return (otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS) || !!objects[otyp]?.mod_box;
 }
 
@@ -2086,8 +2087,8 @@ export function continue_fobj_stamps(objs) {
 // stamped one.  Callers: dog_goal (the traversal order decides which object's
 // APPORT rn2(8) fires first), see_objects (which hallucinated cell draws its
 // display-rng pick first), the Wizard's item hunt, etc.
-export function fobj() {
-    const arr = game.level?.objects;
+export function fobj(lev = game.level) {
+    const arr = lev?.objects;
     if (!arr) return [];
     const n = arr.length;
     return arr.map((o, i) => [o.fobj_seq != null ? o.fobj_seq : i - n, o])
@@ -3989,3 +3990,4 @@ export async function hornoplenty(horn, tipping, targetbox) {
     }
     return objcount;
 }
+export { GLASS, Is_container };

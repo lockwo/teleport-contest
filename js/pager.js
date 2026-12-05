@@ -36,6 +36,7 @@ import { EXTCMD_TABLE } from './cmd_data.js';
 // cmd.js imports dohelp. The key enum is read only inside functions.
 import { Cmd_num_pad, Cmd_pcHack_compat, Cmd_spkey, NHKF, spkey_name,
          cmdbind_get as live_cmdbind_get, direction_key_rows } from './cmd.js';
+import { getpos_movecmd_effects } from './cmd.js';
 
 const COLS = 80;
 const ROWS = 24;
@@ -248,8 +249,8 @@ function key2extcmddesc(key) {
     // "<desc> (#<txt>)" text for every movement key, e.g. '&' then 'y' gave
     // "y       move." where C gives
     // "y       move northwest (screen upper left) (#movenorthwest).".
-    // The local pure-predicate movecmd() that produced them is gone with them;
-    // C's movecmd() also sets u.dx/u.dy, which that copy never modelled.
+    // C's movecmd() calls still set u.dx/u.dy/u.dz.
+    getpos_movecmd_effects(key);
     const ch = String.fromCharCode(key & 0xff);
     // C ref: cmd.c key2extcmddesc() digit block — with number_pad the digits
     // are movement, so only '5'/M-5 (the run|rush prefix, swapped by
@@ -1711,8 +1712,8 @@ export function object_from_map(glyph, x, y) {
         && !pg_iflags().terrainmode)
         observe_object_pg(otmp);
     if (fakeobj && mtmp && mimic_obj
-        && (otmp.dknown || mtmp.m_ap_dknown)) {
-        mtmp.m_ap_dknown = 1;
+        && (otmp.dknown || (mtmp.m_ap_type & 8 /* M_AP_F_DKNOWN */))) {
+        mtmp.m_ap_type |= 8;
         observe_object_pg(otmp);
     }
     return { fakeobj, obj: otmp };

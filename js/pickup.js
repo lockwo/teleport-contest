@@ -11,7 +11,8 @@ import { game, hooks, svc_context_run, register_process_static } from './gstate.
 import { Blind } from './vision.js';
 import { read_engr_at } from './engrave.js';
 import { rn2, rnd, d } from './rng.js';
-import { pline, bot, m_at, newsym, newsym_force, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u } from './display.js';
+import { pline, bot, m_at, newsym, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u } from './display.js';
+import { newsym_force } from './display.js';
 import { rndmonnam } from './do_name.js';
 import { short_oname, thesimpleoname, the, The } from './objnam.js';
 import {
@@ -21,8 +22,8 @@ import {
     IS_ALTAR, IS_THRONE, STONE, POOL, MOAT, WATER, LAVAPOOL,
     T_LOOTED, MENU_TRADITIONAL, MENU_COMBINATION, MENU_FULL, MENU_PARTIAL, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT,
     ROT_CORPSE, REVIVE_MON, SHRINK_GLOB, OMONST,
-    OBJ_FREE, OBJ_DELETED,
     is_pool, is_lava, A_WIS, HAND } from './const.js';
+import { OBJ_FREE, OBJ_DELETED } from './const.js';
 import {
     COIN_CLASS, MAXOCLASSES, CORPSE, STATUE, BOULDER, LOADSTONE, GOLD_PIECE,
     SCR_SCARE_MONSTER, WAN_CANCELLATION, AMULET_OF_YENDOR, BELL_OF_OPENING,

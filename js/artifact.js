@@ -37,7 +37,8 @@ import { resist, cancel_monst, destroy_items, ignite_items, Antimagic as Antimag
          probe_monster, flashburn, lightdamage } from './zap.js';
 import { worn_extrinsic, worn_blocked, xname, yname, otense, killer_xname, Hate_silver, getobj, throwit,
          hold_another_object, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, GETOBJ_PROMPT,
-         GETOBJ_ALLOWCNT, dropx, carried, Tobjnam, obj_extract_self, obfree, fully_identify_obj } from './invent.js';
+         GETOBJ_ALLOWCNT, dropx, carried, Tobjnam, obj_extract_self, obfree } from './invent.js';
+import { fully_identify_obj } from './invent.js';
 import { healmon, is_vampshifter, fmonOrder, migrate_mon, set_ustuck, DEADMONSTER } from './mon.js';
 import { menuHeadStyle } from './menuattr.js';
 import { mon_aligntyp } from './minion.js';

@@ -850,6 +850,7 @@ export async function throw_gold(obj) {
             }
         }
     }
+    game.bhitpos = { x: bx, y: by }; // C keeps the landing spot in gb.bhitpos
 
     const { flooreffects } = await import('./do.js');
     if (await flooreffects(obj, bx, by, 'fall')) return ECMD_TIME;

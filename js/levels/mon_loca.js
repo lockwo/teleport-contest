@@ -1,7 +1,10 @@
 // Phase II dat/Mon-loca.lua: a lit cave with one of two lava or pool
 // formations, populated by earth elementals and xorns.
 
-import { BURN, COLNO, DRY, LAVAPOOL, POOL, ROOM, ROWNO, STONE } from '../const.js';
+import {
+    BURN, COLNO, DRY, LA_DOWN, LA_UP, ROOM, ROWNO, STAIRS,
+} from '../const.js';
+import { LAVAPOOL, POOL, STONE } from '../const.js';
 import { des_engraving_at } from '../engrave.js';
 import { game } from '../gstate.js';
 import { mkmap } from '../mkmap.js';
@@ -10,12 +13,12 @@ import { TIN, bless, mksobj_at, weight } from '../mkobj.js';
 import { rn2 } from '../rng.js';
 import { selection_do_grow, selection_iterate } from '../selvar.js';
 import {
-    bigrm_load_map, bigrm_wallification, get_location,
-    good_stair_loc, lspo_replace_terrain, map_cleanup, percent, quest_region_light,
-    remove_boundary_syms, reset_xystart_size, selection_match, sel_set_ter,
-    set_ok_location_func, shuffle, splev_link_doors_rooms, splev_stairway_site,
-    SET_LIT_NOCHANGE, vly_non_diggable, wallify_map,
+    bigrm_load_map, bigrm_wallification, flip_level, get_location,
+    good_stair_loc, map_cleanup, quest_level_init_solidfill, quest_region_light,
+    remove_boundary_syms, set_ok_location_func, shuffle, splev_link_doors_rooms,
+    vly_non_diggable,
 } from '../sp_lev.js';
+import { lspo_replace_terrain, percent, reset_xystart_size, selection_match, sel_set_ter, splev_stairway_site, SET_LIT_NOCHANGE, wallify_map } from '../sp_lev.js';
 import { quest_monster_named_rnd, quest_object_rnd, quest_trap_random } from './quest_common.js';
 
 function mon_loca_stair_random(up) {

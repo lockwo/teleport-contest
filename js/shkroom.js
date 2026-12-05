@@ -265,6 +265,7 @@ async function u_entered_shop(enterstring) {
         return;
     }
     if (!inhishop(shkp)) {
+        shkp.eshk.bill_p = -1000; /* shk.c:777; after_shk_move() rechecks occupancy */
         if (!empty_shops.includes(enterstring[0]))
             await deserted_shop(enterstring[0]);
         empty_shops = [...(u.ushops || [])];
@@ -278,6 +279,7 @@ async function u_entered_shop(enterstring) {
         record_achievement(17 /* you.h ACH_SHOP */);
     }
     const eshk = shkp.eshk;
+    eshk.bill_p = eshk.bill; /* shk.c:785 */
     if ((!eshk.visitct || eshk.customer)
         && String(eshk.customer || '').toLowerCase()
            !== String(game.plname || '').toLowerCase()) {

@@ -803,8 +803,9 @@ export function vision_recalc(control = 0) {
             const loc = level?.at(col, row);
             if (!loc) continue;
 
-            // Night vision: adjacent cells always IN_SIGHT
-            if (Math.abs(col - ux) <= 1 && Math.abs(row - uy) <= 1) {
+            // Night vision: adjacent cells always IN_SIGHT, from column 1
+            // (vision.c:687 start = max(1, u.ux - ranges[dy]))
+            if (col && Math.abs(col - ux) <= 1 && Math.abs(row - uy) <= 1) {
                 next[row][col] |= IN_SIGHT;
                 continue;
             }

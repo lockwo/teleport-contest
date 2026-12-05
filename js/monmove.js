@@ -62,7 +62,7 @@ import {
     W_ARM, W_ARMC, W_ARMH, W_ARMU, ER_NOTHING,
     W_ARMOR, W_ARMS, W_ARMG, W_ARMF, W_AMUL, NOTONL, ALLOW_ROCK, ALLOW_M, ALLOW_U, ALLOW_SANCT,
     ALLOW_SSM, OPENDOOR, UNLOCKDOOR, BUSTDOOR, ALLOW_WALL, ALLOW_BARS,
-    NOGARLIC, IS_ALTAR, In_endgame, In_sokoban, HEADSTONE, u_at,
+    NOGARLIC, IS_ALTAR, In_endgame, HEADSTONE, u_at,
     STAIRS, LADDER, IRONBARS, SINK, WEB, LAVAWALL, IS_WATERWALL,
     Is_airlevel, Is_waterlevel, Is_earthlevel, Is_firelevel, ALLOW_ALL, W_NONDIGGABLE,
     POOL, MOAT, WATER, DRAWBRIDGE_UP, LAVAPOOL, DB_UNDER, DB_MOAT, DB_LAVA, db_under_typ,
@@ -75,6 +75,7 @@ import {
     Is_botlevel, Is_stronghold, MIGR_RANDOM, MON_FLOOR, EMIN, A_LAWFUL, NC_SHOW_MSG, G_GENOD,
     is_ice
 } from './const.js';
+import { clear_flags, In_sokoban } from './const.js';
 import { phase_of_the_moon, NEW_MOON, night, midnight } from './calendar.js';
 import { Amonnam as Amonnam_dn, mhis, mhim, y_monnam, YMonnam, hliquid, Adjmonnam } from './do_name.js';
 import { quest_talk, com_pager, quest_stat_check, angry_guards } from './questpgr.js';
@@ -538,8 +539,8 @@ export async function monflee(mtmp, fleetime, first, fleemsg) {
             mtmp.mfleetim = Math.min(fleetime, 127);
         }
         if (!mtmp.mflee && fleemsg && canseemon_mm(mtmp)
-            && mtmp.m_ap_type !== M_AP_FURNITURE
-            && mtmp.m_ap_type !== M_AP_OBJECT) {
+            && M_AP_TYPE(mtmp) !== M_AP_FURNITURE
+            && M_AP_TYPE(mtmp) !== M_AP_OBJECT) {
             if (!mtmp.mcanmove || !base_mmove(mtmp)) {
                 await emitU(`${Adjmonnam(mtmp, 'immobile')} seems to flinch.`, mtmp);
             } else if (flees_light(mtmp)) {
@@ -597,8 +598,8 @@ async function disturb(mtmp) {
     if (!(!heavySleeper || !rn2(50))) return 0;
     if (!(Aggravate_monster()
           || (mcls === S_DOG || mcls === S_HUMAN)
-          || (!rn2(7) && mtmp.m_ap_type !== M_AP_FURNITURE
-              && mtmp.m_ap_type !== M_AP_OBJECT)))
+          || (!rn2(7) && M_AP_TYPE(mtmp) !== M_AP_FURNITURE
+              && M_AP_TYPE(mtmp) !== M_AP_OBJECT)))
         return 0;
     await wake_msg(mtmp, !mtmp.mpeaceful);
     mtmp.msleeping = 0;
@@ -6835,7 +6836,7 @@ async function mattacku_wield_first(mtmp) {
 // wield/throw.  Launchers (bow..crossbow, 83-88) get 0 (the BOW() macro always
 // passes a literal 0 for this field, regardless of sub-type) — that's why a
 // gnome bashing with its bow "swings" rather than "thrusts".
-export const WEAPON_ODIR = {
+const WEAPON_ODIR = {
     18: 1, 19: 1, 20: 1, 21: 1, 22: 1, 23: 1,           // arrows/ya/bolt: P
     24: 1, 25: 1, 26: 0,                                 // dart/shuriken: P; boomerang: 0
     27: 1, 28: 1, 29: 1, 30: 1, 31: 1, 32: 1, 33: 1,     // spears + trident: P
@@ -7619,7 +7620,7 @@ async function m_throw_at_hero(mon, mdat, sx, sy, dx, dy, range, otmp) {
 // (unless impaired), else rn2(2) [+ rnd(3)] for landing at / hitting the thrower.
 let mtoss_do_not_annoy = 0;    /* C: mthrowu.c return_from_mtoss() `static long do_not_annoy` */
 register_process_static(() => { mtoss_do_not_annoy = 0; });
-undo_vars(() => [mtoss_do_not_annoy], (v) => [mtoss_do_not_annoy] = v);
+undo_vars(() => [mtoss_do_not_annoy], (v) => [mtoss_do_not_annoy] = v, 'do_not_annoy');
 async function return_from_mtoss_mon(magr, otmp, tethered_weapon, bx, by, tf) {
     const impaired = !!(magr.mconf || magr.mstun || magr.mblinded);
     let notcaught = false, hits_thrower = false, dmg = 0;
@@ -9016,7 +9017,7 @@ export async function dissolve_bars(x, y) {
     if (!loc) return;
     loc.typ = (loc.edge === 1 || loc.edge === true) ? DOOR
         : (Is_special(game.u?.uz) || in_rooms_shk(x, y, 0)[0]) ? ROOM_TYP : CORR_TYP; /* C: *in_rooms() */
-    loc.flags = 0; /* doormask = D_NODOOR */
+    clear_flags(loc); /* doormask = D_NODOOR */
     loc.doormask = 0;
     newsym(x, y);
     if (u_at(x, y)) {
@@ -9246,3 +9247,4 @@ export async function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs,
     }
     return mmoved;
 }
+export { WEAPON_ODIR };

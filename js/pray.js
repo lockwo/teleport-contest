@@ -20,6 +20,7 @@ import { HBlinded_hero, See_invisible_hero, Reflecting_hero, Deaf_hero, Passes_w
 import { Blind_telepat, Levitation_hero, Flying_hero, Half_spell_damage_hero, Wounded_legs_hero, Unchanging_hero } from './youprop.js';
 import { align_gname, align_str, roles, aligns } from './role.js';
 import { A_CG_CONVERT, A_CG_HELM_ON, A_CG_HELM_OFF, SICK_ALL, EXT_ENCUMBER, HVY_ENCUMBER, is_pool_or_lava } from './const.js';
+import { clear_flags } from './const.js';
 import { make_confused, make_sick, make_stoned, make_slimed } from './potion.js';
 import { summon_furies } from './makemon.js';
 import { retouch_equipment, confers_luck } from './artifact.js';
@@ -1769,7 +1770,7 @@ async function sacrifice_your_race(otmp, highaltar, altaralign) {
             const loc = game.level?.at(u.ux, u.uy);
             loc.typ = ROOM;
             loc.altarmask = 0;
-            loc.flags = 0;
+            clear_flags(loc);
             newsym(u.ux, u.uy);
             await angry_priest();
             demonless_msg = 'cloud dissipates';

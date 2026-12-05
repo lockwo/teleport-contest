@@ -14,7 +14,8 @@ import { rn2, rn1, rnd, rnl, d } from './rng.js';
 import { pline, newsym, m_at, show_glyph_cell, update_topl, urgent_topl, topl_more, y_n,
          bot, flush_screen, canseemon_shared, map_invisible, unmap_object, shieldeff,
          impossible, display_nhwindow_message, useDECgraphics, You_hear, You_feel, Deaf_hero,
-         Hallucination_u as Hallucination, nh_delay_output, newsym_force } from './display.js';
+         Hallucination_u as Hallucination, nh_delay_output } from './display.js';
+import { newsym_force } from './display.js';
 import { getobj, makeknown, useupall, useup, delobj, GETOBJ_SUGGEST, GETOBJ_EXCLUDE,
          GETOBJ_NOFLAGS, xname, near_capacity, check_capacity, splitobj, delobj_core, obfree,
          obj_extract_self, sobj_at, encumber_msg, is_weptool, update_inventory,
@@ -74,6 +75,7 @@ import { A_WIS, A_STR, A_INT, A_CON, A_DEX, A_CHA, ROWNO, COLNO, ZAP_POS, IS_DOO
          Is_airlevel, Is_rogue_level, SDOOR, SCORR, DOOR, WM_MASK, D_NODOOR, D_BROKEN,
          SHOP_DOOR_COST, M_SEEN_REFL, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, ERODE_BURN, EF_GREASE, ER_NOTHING, PLNMSG_ENVELOPED_IN_GAS, PLNMSG_OBJ_GLOWS, TIMEOUT, INTRINSIC,
     is_pool, is_ice, is_lava, is_moat } from './const.js';
+import { clear_flags } from './const.js';
 import { extensionDoorMessage, extensionAttack, extensionMagicKind } from './extensions.js';
 import { in_rooms } from './shkroom.js';
 import { create_gas_cloud } from './region.js';
@@ -2867,7 +2869,7 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
                     msgtxt = 'Some water evaporates.';
             } else {
                 rangemod -= 3;
-                lev.typ = ROOM; lev.flags = 0;
+                lev.typ = ROOM; clear_flags(lev);
                 t = trapmod.maketrap(x, y, PIT);
                 if (see_it)
                     msgtxt = 'The water evaporates.';
@@ -4329,7 +4331,7 @@ async function zap_getdir() {
     const { getdir } = await import('./cmd.js');
     const d = await getdir();
     const u = game.u;
-    if (!d) { u.dx = 0; u.dy = 0; u.dz = 0; return false; }
+    if (!d) return false; // cmd.c getdir() leaves u.dx/u.dy on a cancel
     u.dx = d.dx | 0; u.dy = d.dy | 0; u.dz = d.dz | 0;
     return true;
 }
