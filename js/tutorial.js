@@ -21,8 +21,10 @@ import {
     MAX_TYPE, INVALID_TYPE, NO_ROOM, D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED,
     W_NONDIGGABLE, LA_DOWN, ENGRAVE, BURN, NON_PM, SPACE_POS,
     MAGIC_PORTAL, WEB, TRAPDOOR, SQKY_BOARD, SLP_GAS_TRAP, OBJ_FLOOR, STRAT_WAITFORU } from './const.js';
+import { MM_NOCOUNTBIRTH } from './const.js';
 import { GameMap } from './game.js';
 import { wallification, set_wall_state, mkstairs } from './mklev.js';
+import { bound_digging } from './mklev.js';
 import { objects, mksobj, mksobj_at, next_ident, blessorcurse, curse, set_corpsenm, BOULDER, KELP_FROND, add_to_container, weight, CORPSE, STATUE, EGG, TIN, FIGURINE } from './mkobj.js';
 import { name_to_pmidx, monster_by_pmidx, makemon, set_malign } from './makemon.js';
 import { make_engr_at } from './engrave.js';
@@ -156,9 +158,10 @@ function regionLit(cx1, cy1, cx2, cy2, lit) {
 }
 
 // des.engraving — place an engraving (no PRNG).  degrade=false => nowipeout.
+// C ref: sp_lev.c:3957 lspo_engraving() passes engraving time 0L.
 function engrave(cx, cy, type, text) {
     const { x, y } = A(cx, cy);
-    const ep = make_engr_at(x, y, text, text, game.moves ?? 1, type);
+    const ep = make_engr_at(x, y, text, text, 0, type);
     if (ep) ep.nowipeout = true;
 }
 
@@ -313,7 +316,7 @@ function createMonster(cx, cy, name, opts = {}) {
     // align is NOT taken) does it fall through to the random rn2(3).
     if (rn2(100) >= 80) rn2(3);
     const { x, y } = A(cx, cy);
-    const mtmp = makemon(data, x, y, 0);
+    const mtmp = makemon(data, x, y, MM_NOCOUNTBIRTH); // tut-1.lua: countbirth = false (sp_lev.c:3344)
     if (!mtmp) return;
     mtmp.female = female;                  // sp_lev.c:2125 create_monster
     if (opts.peaceful !== undefined) {
@@ -345,7 +348,7 @@ function runTutProgram() {
     // svd.dndest; goto_level()/u_on_rndspot() later place the hero there.
     {
         const p = A(9, 3);
-        const rgn = { lx: p.x, ly: p.y, hx: p.x, hy: p.y, nlx: 0, nly: 0, nhx: 0, nhy: 0 };
+        const rgn = { lx: p.x, ly: p.y, hx: p.x, hy: p.y, nlx: -1, nly: -1, nhx: -1, nhy: -1 };
         game.updest = { ...rgn };
         game.dndest = { ...rgn };
     }
@@ -653,7 +656,9 @@ function buildTutorialLevel(lvl, viaGoto) {
     runTutProgram();
 
     if (viaGoto) {
-        // C ref: mklev.c level_finalize_topology() -> mineralize() kelp scan.
+        // C ref: mklev.c level_finalize_topology() -> bound_digging(), then the
+        // mineralize() kelp scan.
+        bound_digging();
         // The map has one 'W' water cell (Lua {2,13}); C scans the two
         // POOL/WATER pools.
         for (let x = 2; x < COLNO - 2; x++)

@@ -948,6 +948,7 @@ export const PLNMSG_BACK_ON_GROUND = (PLNMSG_OK_DONT_DIE + 1);
 export const PLNMSG_GROWL = (PLNMSG_BACK_ON_GROUND + 1);
 export const PLNMSG_HIDE_UNDER = (PLNMSG_GROWL + 1);
 export const PLNMSG_MON_TAKES_OFF_ITEM = (PLNMSG_HIDE_UNDER + 1);
+export const PLNMSG_enum = (PLNMSG_MON_TAKES_OFF_ITEM + 1);
 export const RUN_TPORT = 0;
 export const RUN_LEAP = (RUN_TPORT + 1);
 export const RUN_STEP = (RUN_LEAP + 1);
@@ -2993,6 +2994,14 @@ export function has_emin(mtmp) { return !!mtmp?.mextra?.emin; }
 export function has_egd(mtmp) { return !!mtmp?.mextra?.egd; }
 export function has_edog(mtmp) { return !!mtmp?.mextra?.edog; }
 export function has_ebones(mtmp) { return !!mtmp?.mextra?.ebones; }
+
+// C ref: rm.h:213-220 — doormask, altarmask, wall_info, ladder, drawbridgemask,
+// looted, icedpool and emptygrave are one `flags` word, which
+// `levl[x][y].flags = 0` clears; this port keeps them as separate members.
+export function clear_flags(loc) {
+    loc.flags = loc.doormask = loc.altarmask = loc.wall_info = loc.ladder
+        = loc.drawbridgemask = loc.looted = loc.icedpool = loc.emptygrave = 0;
+}
 
 // Object extra accessors
 // C: ONAME(obj) → ((char *)(obj)->oextra->oname)

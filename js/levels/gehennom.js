@@ -14,6 +14,7 @@ import {
     STONE, TELEP_TRAP, TRAPDOOR, TRAPNUM, VIBRATING_SQUARE, isok,
     G_UNIQ, G_EXTINCT, G_GONE,
 } from '../const.js';
+import { clear_flags } from '../const.js';
 import { game } from '../gstate.js';
 import { depth as depth_of_level } from '../hacklib.js';
 import { makemon, mkclass, monster_by_pmidx, name_to_pmidx, set_malign } from '../makemon.js';
@@ -83,7 +84,7 @@ export function geh_lvlfill_solid(filling, lit) {
         for (let y = 0; y <= mz.y_maze_max; y++) {
             if (!set_levltyp_lit(x, y, filling, lit)) continue;
             const loc = game.level.at(x, y);
-            loc.flags = 0;
+            clear_flags(loc);
             loc.horizontal = false;
             loc.roomno = 0;
             loc.edge = false;
@@ -217,13 +218,13 @@ export async function geh_mazewalk(mx, my, dir) {
     }
 
     let loc = game.level?.at(x, y);
-    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; loc.flags = 0; }
+    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; clear_flags(loc); }
 
     // walkfrom() needs odd parity, biased away from the entry direction.
     if (!(x % 2)) {
         x += (dir === W_EAST) ? 1 : -1;
         loc = game.level?.at(x, y);
-        if (loc) { loc.typ = ftyp; loc.flags = 0; }
+        if (loc) { loc.typ = ftyp; clear_flags(loc); }
     }
     if (!(y % 2)) y += (dir === W_SOUTH) ? 1 : -1;
 

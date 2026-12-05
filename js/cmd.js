@@ -893,6 +893,7 @@ async function get_count(inkey) {
             /* custompline -> vpline copies the line to gp.prevmsg (pline.c:282),
                so a later Norep() of an earlier message is no longer a repeat */
             game._prevmsg = game._pending_message;
+            game.last_msg = 0; // pline.c:281 PLNMSG_UNKNOWN
             await flush_screen(1);
             const disp = game?.nhDisplay;
             if (disp?.setCursor)
@@ -2444,7 +2445,7 @@ export async function rhack(key) {
     if (!badCommand && !npBad && repeatName && !game.context.move) {
         game.travelmap = null;
         if (!travelTimed && !isMovementKey(ch) && !isRunKey(ch) && !(repeatBind?.flags & PREFIXCMD))
-            game.context.mv = false;
+            game.context.mv = false, game.context.run = 0; // reset_cmd_vars()
     }
     // C ref: cmd.c:3810-3815 reset_cmd_vars() clears both forcefight and
     // domove_attempting after a completed no-time command. Leaving WALK set
@@ -2851,6 +2852,7 @@ export async function getdir(s) {
     // custompline() -> vpline(), which copies it to gp.prevmsg (pline.c:282) —
     // so a Norep() of the same text before the prompt is no longer a repeat.
     game._prevmsg = `${prompt} `;
+    game.last_msg = 0; // cmd.c:5530 yn_function(): the last pline is clobbered
     await flush_screen(1);
     game._modal_screen = 'topl';
     const disp = game.nhDisplay;
@@ -2951,6 +2953,7 @@ async function getdir_answer(key, s) {
         }
         return getdir_confdir({ dx, dy, dz });
     }
+    game.u.dz = 0; // cmd.c:3912 movecmd() with no direction
     if (ch === '\x1b' || ch === ' ' || ch === '\r' || ch === '\n')
         return null;                        // decl.c quitchars[] " \r\n\033"
     // C ref: cmd.c getdir() — disabled assistance reports the error without

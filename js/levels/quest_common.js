@@ -13,6 +13,7 @@ import {
 import { des_engraving_at } from '../engrave.js';
 import { game } from '../gstate.js';
 import { artilist } from '../artifact.js';
+import { oname_assign } from '../artifact.js';
 import { makemon, mkclass, mm_mon_at, monster_by_pmidx,
     mongets_pub, name_to_pmidx, set_malign
 } from '../makemon.js';
@@ -27,6 +28,7 @@ import {
     splev_find_montype, splev_get_location_rnd, splev_traptype_rnd,
 } from '../sp_lev.js';
 import { setONAME } from '../const.js';
+import { ONAME_LEVEL_DEF } from '../const.js';
 
 // C ref: monflags.h G_NOGEN — mkclass()'s "ignore the never-generate flag" arg.
 const G_NOGEN = 0x0200;
@@ -216,22 +218,9 @@ export function quest_named_object_at(otyp, mx, my, { spe = null, buc = null, na
     case 'cursed': curse(otmp); break;
     default: break;
     }
-    if (name) {
-        setONAME(otmp, name);
-        // C ref: sp_lev.c create_object() -> oname(otmp, name, ONAME_NO_FLAGS):
-        // naming an object with an artifact's name MAKES it that artifact and
-        // sets artiexist[m].  Skipping that left every quest artifact invisible
-        // to nartifact_exist(), so mksobj_init()'s artifact gate rolled
-        // rn2(40 + 10*n) with the wrong modulus for the rest of the game.
-        for (let m = 1; m < artilist.length; m++) {
-            if (artilist[m]?.name === name) {
-                otmp.oartifact = m;
-                if (!(game.artiexist instanceof Set)) game.artiexist = new Set();
-                game.artiexist.add(m);
-                break;
-            }
-        }
-    }
+    // C ref: create_object() -> oname(otmp, name, ONAME_LEVEL_DEF) -> artifact_exists():
+    // the artifact exists with its lvldef origin and age 0 (artifact.c:385).
+    if (name) oname_assign(otmp, name, ONAME_LEVEL_DEF);
     // C ref: sp_lev.c create_object() tail: stackobj() merges identical objects dropped
     // on one square (Tou-loca's two blank scrolls at (71,12) are ONE stack of 2).
     stackobj(otmp);

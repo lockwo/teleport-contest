@@ -57,6 +57,7 @@ import {
     WANDSHOP, TOOLSHOP, BOOKSHOP, FODDERSHOP, CANDLESHOP,
     ROT_ORGANIC, ROT_CORPSE, ZOMBIFY_MON, OBJ_FLOOR, OBJ_CONTAINED, OBJ_BURIED, ONAME_LEVEL_DEF, ONAME,
     is_pool_or_lava } from './const.js';
+import { clear_flags } from './const.js';
 // readobjnam() is how C's obj.new(<name>) resolves an item name (via the same
 // rnd_otyp_by_namedesc path a wish uses).  readobjnam.js does not import sp_lev,
 // so this is not a cycle.
@@ -66,10 +67,11 @@ import { flood_fill_rm, ffrm } from './mkmap.js';
 import { mkgold, mksobj, mksobj_at, set_corpsenm, obj_resists_rng,
          CORPSE, CHEST, LARGE_BOX, STATUE, mk_tt_object, mkobj_at, BOULDER,
          FOOD_CLASS, GOLD_PIECE, add_to_container, weight, mkobj, RANDOM_CLASS,
-         OIL_LAMP, ARROW, MEATBALL, MEAT_STICK, ENORMOUS_MEATBALL, MEAT_RING, GLASS,
+         OIL_LAMP, ARROW,
          bless, unbless, curse, uncurse, blessorcurse, discard_minvent,
          GEM_CLASS, COIN_CLASS, stop_object_timer,
          start_object_timer, start_level_timer, stamp_fobj } from './mkobj.js';
+import { MEATBALL, MEAT_STICK, ENORMOUS_MEATBALL, MEAT_RING, GLASS } from './mkobj.js';
 import { monster_by_pmidx, name_to_pmidx, makemon,
          mkclass, mkclass_aligned, mm_mon_at, mongets_pub,
          name_gender_hint, MGEND_NEUTRAL, MM_ASLEEP, MM_NOGRP,
@@ -212,7 +214,8 @@ export { makemaz_wiz_goal } from './levels/wiz_goal.js';
 import { sobj_at, stackobj, obj_extract_self, obfree } from './invent.js';
 import { flip_worm_segs_vertical, flip_worm_segs_horizontal } from './worm.js';
 import { does_block, block_point, vision_reset } from './vision.js';
-import { walkfrom, create_maze, pick_vibrasquare_location } from './mkmaze.js';
+import { walkfrom, create_maze } from './mkmaze.js';
+import { pick_vibrasquare_location } from './mkmaze.js';
 import { resists_ston,
          Protection_from_shape_changers } from './mon.js';
 import { m_dowear } from './worn.js';
@@ -748,11 +751,12 @@ function create_garden(croom) {
 // mksobj_init's ROCK_CLASS arm (rndmonnum, plus the
 // `rn2(level_difficulty()/2 + 10) > 10` spellbook-inside roll for a
 // non-verysmall species), then mksobj's gender rn2(2) for a species with no
-// fixed sex.  lspo_object then forces spe back to the CORPSTAT_* flag word (0).
+// fixed sex.  lspo_object leaves spe random (-127) with no historic/male/
+// female key, so the gender stays (sp_lev.c:3735-3744, create_object :2248).
 function create_statuary(croom) {
     const count = lua_d(5, 5);
     for (let i = 0; i < count; i++)
-        splev_create_object_id(STATUE, croom, { spe: 0 });
+        splev_create_object_id(STATUE, croom);
     // d(3) is nhlib.lua's 1-arg form: math.random(1,3) == 1 + rn2(3), one draw.
     const ntraps = lua_d(1, 3);
     for (let i = 0; i < ntraps; i++)
@@ -858,7 +862,8 @@ export function themeroom_fill(croom) {
     } else if (pick?.name === 'Meat') {
         for (let budget = lua_d(5, 5); budget > 0; ) {
             const index = rn2(MEATS.length);
-            splev_create_object_id(MEATS[index], croom);
+            // create_object() ends with stackobj() (sp_lev.c:2443): like meats merge.
+            splev_finish_object(splev_create_object_id(MEATS[index], croom));
             budget -= index + 1;
         }
         if (level_difficulty() > 8 && percent(75))
@@ -1213,8 +1218,9 @@ function create_massacre(croom) {
             // the stream stays in lockstep even if the name lookup fails.
             set_corpsenm(otmp, otmp.corpsenm);
         }
-        // C sp_lev.c:3707-3715: des.object resets corpse gender to its flags.
-        otmp.spe = 0;
+        // C sp_lev.c:3707-3744: a neutral montype name resets the gender, a
+        // male/female one sets it.
+        splev_table_spe(otmp, { montype: MASSACRE_MON[idx] });
         // Place the corpse as a real floor object so it renders as a %-glyph.
         otmp.ox = c.x; otmp.oy = c.y;
         place_floor_obj(otmp, c.x, c.y);
@@ -2190,7 +2196,7 @@ export function lspo_map({ map, x = -1, y = -1, halign = 'none',
             const mptyp = mapfrag_get(mf, xx - gx.xstart, yy - gy.ystart);
             if (mptyp === INVALID_TYPE || mptyp >= MAX_TYPE) continue;
             const loc = game.level.at(xx, yy);
-            loc.flags = 0;
+            clear_flags(loc);
             loc.horizontal = false;
             loc.roomno = 0;
             loc.edge = false;
@@ -2765,7 +2771,7 @@ export function tower1_load_map(mapstr, lit, halignLeft = false) {
             if (mptyp === INVALID_TYPE || mptyp >= MAX_TYPE) continue;
             const loc = game.level?.at(x, y);
             if (!loc) continue;
-            loc.flags = 0;
+            clear_flags(loc);
             loc.roomno = 0;
             loc.edge = false;
             loc.typ = mptyp;
@@ -3083,7 +3089,7 @@ export function bigrm_load_map(mapstr, lit) {
             if (mptyp === INVALID_TYPE || mptyp >= MAX_TYPE) continue;
             const loc = game.level?.at(x, y);
             if (!loc) continue;
-            loc.flags = 0;
+            clear_flags(loc);
             loc.horizontal = false;
             loc.roomno = 0;
             loc.edge = false;
@@ -3658,12 +3664,9 @@ export function create_door(dd, broom) {
     // orientation flag the underlying HWALL/VWALL already carried.
     loc.typ = dd.secret ? SDOOR : DOOR;
     loc.doormask = dd.mask;
-    // C's create_door does NOT call add_door(); the square is picked up by
-    // add_doors_to_room() when the enclosing region/room closes.  Our
-    // themeroom caller relied on the eager registration, so keep it: the
-    // duplicate check in splev_add_door makes a later add_doors_to_room a
-    // no-op.  No RNG either way.
-    splev_add_door(x, y, broom);
+    // C's create_door does NOT call add_door(); add_doors_to_room() picks the
+    // square up when the enclosing room closes, walking x-major, and add_door()
+    // puts each door at the front of its room's block (sp_lev.c:4129, 5583).
 }
 
 // C ref: sp_lev.c rnddoor() — state[rn2(5)].  Reachable from lspo_door's
@@ -3762,8 +3765,9 @@ export function vly_teleport_region(mx1, my1, mx2, my2, islev, dir = 'both') {
     const b = islev ? { x: mx2, y: my2 } : vly_abs(mx2, my2);
     // C ref: sp_lev.c lspo_teleport_region():5452 — dir defaults to "both"
     // (LR_TELE), which fixup_special() copies into BOTH svu.updest and svd.dndest.
+    // No exclude: l_get_lregion()'s -1 box (sp_lev.c:5450).
     const rgn = { lx: a.x, ly: a.y, hx: b.x, hy: b.y,
-                  nlx: 0, nly: 0, nhx: 0, nhy: 0 };
+                  nlx: -1, nly: -1, nhx: -1, nhy: -1 };
     if (dir === 'both' || dir === 'up') game.updest = { ...rgn };
     if (dir === 'both' || dir === 'down') game.dndest = { ...rgn };
 }
@@ -3962,18 +3966,12 @@ export function flip_lregion_dest(flp, d) {
     if (d.ly > d.hy) { const t = d.ly; d.ly = d.hy; d.hy = t; }
     // C ref: sp_lev.c flip_level():708-714 / 725-731 — the EXCLUSION half of
     // each lregion (delarea) is flipped by the same FlipX/FlipY, with no
-    // in-extents test and its own low/high swap.  Leaving it unflipped left the
-    // Plane of Air's arrival region and its exclusion pointing at opposite ends
-    // of the level, so every one of place_lregion()'s 200 rn1() tries landed
-    // inside the exclusion and the hero fell through to the deterministic scan
-    // (seed0373 step 110: C accepts its FIRST try).  An all-zero delarea means
-    // "no exclusion" and must stay all-zero, so skip it.
-    if (d.nlx || d.nly || d.nhx || d.nhy) {
-        if (flp & 1) { d.nly = miny + maxy - d.nly; d.nhy = miny + maxy - d.nhy; }
-        if (flp & 2) { d.nlx = minx + maxx - d.nlx; d.nhx = minx + maxx - d.nhx; }
-        if (d.nlx > d.nhx) { const t = d.nlx; d.nlx = d.nhx; d.nhx = t; }
-        if (d.nly > d.nhy) { const t = d.nly; d.nly = d.nhy; d.nhy = t; }
-    }
+    // in-extents test and its own low/high swap, even when it is
+    // l_get_lregion()'s -1 "no exclude" box (sp_lev.c:5450).
+    if (flp & 1) { d.nly = miny + maxy - d.nly; d.nhy = miny + maxy - d.nhy; }
+    if (flp & 2) { d.nlx = minx + maxx - d.nlx; d.nhx = minx + maxx - d.nhx; }
+    if (d.nlx > d.nhx) { const t = d.nlx; d.nlx = d.nhx; d.nhx = t; }
+    if (d.nly > d.nhy) { const t = d.nly; d.nly = d.nhy; d.nhy = t; }
 }
 
 // C ref: lspo_finalize_level()'s trailing `for (i = 0; i < svn.nroom; ++i)
@@ -4550,7 +4548,7 @@ export function lvlfill_solid(filling, lit) {
             if (!set_levltyp_lit(x, y, filling, lit)) continue;
             const loc = levl_at(x, y);
             if (!loc) continue;
-            loc.flags = 0;
+            clear_flags(loc);
             loc.horizontal = 0;
             loc.roomno = 0;
             loc.edge = 0;
@@ -7654,7 +7652,7 @@ export function lspo_mazewalk(...args) {
     let loc = levl_at(c.x, c.y);
     if (loc && !IS_DOOR(loc.typ)) {
         loc.typ = ftyp;
-        loc.flags = 0;
+        clear_flags(loc);
     }
 
     /*
@@ -7669,7 +7667,7 @@ export function lspo_mazewalk(...args) {
         loc = levl_at(c.x, c.y);
         if (loc) {
             loc.typ = ftyp;
-            loc.flags = 0;
+            clear_flags(loc);
         }
     }
 
@@ -7938,6 +7936,9 @@ export function l_register_des() {
     game.des = des;
     return des;
 }
+
+// C ref: sp_lev.c:3881 -- des.level_init() in a hand-ported script.
+export function splev_init_seen() { spl.splev_init_present = true; }
 
 // C ref: sp_lev.c:6443 -- every lspo_* entry point starts with this.
 export function create_des_coder() {

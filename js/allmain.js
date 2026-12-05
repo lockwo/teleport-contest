@@ -32,6 +32,7 @@ import { mflags1_of, M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE }
 import { dosounds } from './sounds.js';
 import { age_spells } from './spell.js';
 import { newuhs } from './eat.js';
+import { reset_eat } from './eat.js';
 import { adj_erinys } from './makemon.js';
 import { find_ac, u_init_skills_discoveries, moveloop_preamble_startup,
          race_attrmin, race_attrmax, u_init_inventory_attrs } from './u_init.js';
@@ -45,6 +46,7 @@ import { Unaware,
     Is_waterlevel, Is_airlevel, ismnum, POLY_NOFLAGS, TT_LAVA, In_endgame, TIMEOUT, INTRINSIC, WRITING,
     is_pool } from './const.js';
 import { near_capacity, reroll_menu, setnotworn, freeinv, clear_splitobjs, worn_extrinsic, Slow_digestion, paintMenuLine, Breathless_hero } from './invent.js';
+import { describe_decor } from './invent.js';
 import { menuHeadStyle } from './menuattr.js';
 import { exercise, acurr_eff, change_luck } from './attrib.js';
 import { settrack } from './track.js';
@@ -60,7 +62,7 @@ import { rcfile_mention_decor } from './options.js';
 // C ref: allmain.c mvl_change is process-local, not part of saved context.
 let mvl_change = 0;
 register_process_static(() => { mvl_change = 0; });
-undo_vars(() => [mvl_change], (v) => [mvl_change] = v);
+undo_vars(() => [mvl_change], (v) => [mvl_change] = v, 'mvl_change');
 
 const PM_KNIGHT = 4;
 const PM_WIZARD = 12;
@@ -592,6 +594,9 @@ async function enter_tutorial_level() {
     // Now u.uz officially becomes the tutorial level (status -> "Tutorial:1").
     const dest = g._tutorial_dest || { dnum: g.tutorial_dnum, dlevel: 1 };
     g.u.uz = { dnum: dest.dnum, dlevel: dest.dlevel };
+    // C ref: do.c:1697 goto_level() — the deepest level reached in this dungeon.
+    const dng = g.dungeons?.[dest.dnum];
+    if (dng && dest.dlevel > (dng.dunlev_ureached | 0)) dng.dunlev_ureached = dest.dlevel;
 
     // C ref: do.c goto_level() `if (new)` — describe_level(dloc, 2) logs
     // "entered level 1, the Tutorial" (LL_DEBUG, still listed by #chronicle).
@@ -613,12 +618,17 @@ async function enter_tutorial_level() {
     g.u.uz0 = { dnum: g.u.uz.dnum, dlevel: g.u.uz.dlevel };
 
     // Hero placement: teleport_region {9,3} (Lua) -> abs cell {12,6}.
-    g.u.ux = 12; g.u.uy = 6;
+    g.u.ux = g.u.ux0 = 12; g.u.uy = g.u.uy0 = 6; // dungeon.c:1624 u_on_newpos() on a new level
     g.u.dx = 0; g.u.dy = 0;
     // C ref: dungeon.c u_on_newpos() — a new level leaves iflags.terrain_typ
     // unclassified (MAX_TYPE) so the arrival re-runs classify_terrain().
     (g.iflags = g.iflags || {}).terrain_typ = 37; /* MAX_TYPE */
     if (g.u.umovement == null) g.u.umovement = NORMAL_SPEED;
+    // C ref: do.c:1633,1994 goto_level() check_special_room(TRUE), then
+    // (FALSE): the room lists restart on the tutorial level.
+    const { check_special_room } = await import('./shkroom.js');
+    await check_special_room(true);
+    await check_special_room(false);
 
     // Reset vision for the new level and redraw.  C ref: goto_level() ->
     // vision_reset(); docrt(); flush_screen(-1).
@@ -633,6 +643,9 @@ async function enter_tutorial_level() {
     // "Something is engraved here on the floor.", then "You read: <text>." —
     // each paged with --More--.  These are the recorded step-14 / step-15
     // screens.  No PRNG (the engraving is non-degradable).
+    // C ref: do.c goto_level() pickup(1) -> check_here() -> describe_decor()
+    // (pickup.c:437): tut-1.lua turned mention_decor on, so prev_decor is set.
+    await describe_decor();
     const ep = engr_at_tut(g.u.ux, g.u.uy);
     if (ep) {
         if (ep.engr_type === 3 /*BURN*/)
@@ -2126,8 +2139,10 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._force_box = null;
-        else if (monster_nearby())
+        else if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
+        }
         await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
         return;
     }
@@ -2146,8 +2161,10 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._picklock_box = null;
-        else if (monster_nearby())
+        else if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
+        }
         await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
         return;
     }
@@ -2172,8 +2189,10 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._takeoff_occupation = null;
-        if (busy && monster_nearby())
+        if (busy && monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
+        }
         await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
         return;
     }
@@ -2188,8 +2207,10 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._trap_occupation = null;
-        if (busy && monster_nearby())
+        if (busy && monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
+        }
         await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
         return;
     }
@@ -2206,8 +2227,10 @@ async function moveloop_core_body() {
         g._pendingTurn = true;
         if (!busy) g._wipe_occupation = null;
         // C ref: allmain.c:501-508 — monster_nearby() interrupts the occupation.
-        if (busy && monster_nearby())
+        if (busy && monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
+        }
         await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
         return;
     }
@@ -2237,6 +2260,7 @@ async function moveloop_core_body() {
             // The monster turn has already put its message on the topline;
             // C's You("stop eating ...") appends to it rather than replacing it.
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
             g._eat_occupation = null;
             g._pendingTurn = !!g.context.move;   // stop_occupation() may finish the meal (savelife)
         }
@@ -2260,6 +2284,7 @@ async function moveloop_core_body() {
         // occupation ("You stop engraving.") like any other.
         if (busy && monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
             g._engrave_occupation = null;
         }
         await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
@@ -2281,6 +2306,7 @@ async function moveloop_core_body() {
         // occupation, tin-opening included; see the _eat_occupation arm above.
         if (busy && monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
             g._tin_occupation = null;
         }
         await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
@@ -2308,6 +2334,7 @@ async function moveloop_core_body() {
         // desyncing every RNG draw and screen from the point of contact on.
         if (busy && monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
             g._dig_occupation = null;
         }
         await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
@@ -2326,8 +2353,10 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._study_occupation = null;
-        if (busy && monster_nearby())
+        if (busy && monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
+            reset_eat();
+        }
         await (await import('./hack.js')).runmode_delay_output(); /* allmain.c:509 */
         return;
     }
@@ -2368,6 +2397,7 @@ async function moveloop_core_body() {
             // the run == 8 a finished travel leaves behind (a later F-prefix
             // attack otherwise stops for the visible monster).
             await (await import('./hack.js')).stop_occupation();
+            reset_eat(); /* allmain.c:508: an interrupted meal is flagged for reset */
         }
         // C ref: allmain.c:510 — interruption clears multi before the delay.
         await (await import('./hack.js')).runmode_delay_output();
@@ -2388,6 +2418,7 @@ async function moveloop_core_body() {
         if (!stillOccupied) g._wait_occupation = null;
         if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation();
+            reset_eat();
         }
         await (await import('./hack.js')).runmode_delay_output();
         return;

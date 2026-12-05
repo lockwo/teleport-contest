@@ -7,6 +7,7 @@
 
 import { game, hooks } from './gstate.js';
 import { setONAME } from './const.js';
+import { clear_flags } from './const.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { pline, update_topl, newsym, m_at, y_n, display_nhwindow_message, hold_botl_gold, You_hear, You_feel, You_see } from './display.js';
 import { Hallucination_u } from './display.js';
@@ -182,7 +183,7 @@ export async function dipfountain(obj) {
             exercise(A_WIS, true);
         }
         const loc0 = game.level?.at(u.ux, u.uy);
-        if (loc0) { loc0.typ = ROOM; loc0.flags = 0; }
+        if (loc0) { loc0.typ = ROOM; clear_flags(loc0); }
         /* C: set_levltyp(u.ux, u.uy, ROOM) recounts every fountain on the level */
         (await import('./mklev.js')).count_level_features();
         newsym(u.ux, u.uy);
@@ -644,7 +645,7 @@ async function gush(x, y, poolcnt) {
         await update_topl('Water gushes forth from the overflowing fountain!');
 
     const loc = game.level?.at(x, y);
-    if (loc) { loc.typ = POOL; loc.flags = 0; }
+    if (loc) { loc.typ = POOL; clear_flags(loc); }
     del_engr_at(x, y);
     // C ref: trap.c water_damage_chain(svl.level.objects[x][y], TRUE) — walks
     // the nexthere chain TOPMOST-FIRST with force=FALSE.  place_object() pushes,
@@ -738,7 +739,7 @@ export async function dryup(x, y, isyou) {
     }
     // replace the fountain with ordinary floor
     loc.typ = ROOM;
-    loc.flags = 0;
+    clear_flags(loc);
     loc.blessedftn = 0;
     /* C: set_levltyp(x, y, ROOM) recounts every fountain on the level */
     (await import('./mklev.js')).count_level_features();

@@ -58,12 +58,14 @@ export async function doextversion() {
 
 import {
     nomakedefs, runtime_info_init, release_runtime_info, mdlib_version_string,
-    do_runtime_info, VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL,
+    VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL,
 } from './mdlib.js';
+import { do_runtime_info } from './mdlib.js';
 
 /* include/global.h BUFSZ */
 const BUFSZ = 256;
-import { COLNO, ECMD_OK } from './const.js';
+import { ECMD_OK } from './const.js';
+import { COLNO } from './const.js';
 /* include/flag.h:99-101 */
 const VI_NUMBER = 1, VI_NAME = 2, VI_BRANCH = 4;
 /* include/hack.h:892-897 uptodate() flags */

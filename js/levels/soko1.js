@@ -14,7 +14,7 @@ import {
 } from '../mkobj.js';
 import { rn2, rnd } from '../rng.js';
 import {
-    add_doors_to_room, link_doors_rooms, add_sp_room, bigrm_get_level_extends, bigrm_level_init_solidfill, bigrm_load_map,
+    add_doors_to_room, link_doors_rooms, add_sp_room, bigrm_get_level_extends, level_flip_extents, bigrm_level_init_solidfill, bigrm_load_map,
     bigrm_wallification, flip_level, flood_fill_irregular, gx, gy, percent, q_absx, q_absy,
     quest_create_monster_randpos, quest_place_stair, quest_set_door, record_level_prize, shuffle,
     soko_create_object_class_random, soko_mktrap, soko_region_lit_grow,

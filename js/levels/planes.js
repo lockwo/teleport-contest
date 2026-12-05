@@ -135,7 +135,7 @@ export function plane_levregion_add(name, region, exclude, islev = false) {
     if (!g.lregions) g.lregions = [];
     const a = islev ? { x: region[0], y: region[1] } : plane_abs(region[0], region[1]);
     const b = islev ? { x: region[2], y: region[3] } : plane_abs(region[2], region[3]);
-    let e1 = { x: 0, y: 0 }, e2 = { x: 0, y: 0 };
+    let e1 = { x: -1, y: -1 }, e2 = e1;
     if (exclude) {
         e1 = islev ? { x: exclude[0], y: exclude[1] } : plane_abs(exclude[0], exclude[1]);
         e2 = islev ? { x: exclude[2], y: exclude[3] } : plane_abs(exclude[2], exclude[3]);
@@ -149,7 +149,7 @@ export function plane_levregion_add(name, region, exclude, islev = false) {
 export function plane_teleport_region(region, exclude = null, islev = false, dir = 'both') {
     const a = islev ? { x: region[0], y: region[1] } : plane_abs(region[0], region[1]);
     const b = islev ? { x: region[2], y: region[3] } : plane_abs(region[2], region[3]);
-    let e1 = { x: 0, y: 0 }, e2 = { x: 0, y: 0 };
+    let e1 = { x: -1, y: -1 }, e2 = e1;
     if (exclude) {
         e1 = islev ? { x: exclude[0], y: exclude[1] } : plane_abs(exclude[0], exclude[1]);
         e2 = islev ? { x: exclude[2], y: exclude[3] } : plane_abs(exclude[2], exclude[3]);

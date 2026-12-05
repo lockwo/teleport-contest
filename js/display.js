@@ -48,7 +48,8 @@ import { monster_by_pmidx, infravisible, pmname_of_pmidx, name_to_pmidx } from '
 import { recalc_telepat_range } from './worn.js';
 import { mindless, mflags2_of, mflags1_of, M1_FLY } from './monflags_data.js';
 import { random_monster, random_object, rn2_on_display_rng, NUMMONS } from './disprng.js';
-import { objects, fobj, MAXOCLASSES } from './mkobj.js';
+import { objects, fobj } from './mkobj.js';
+import { MAXOCLASSES } from './mkobj.js';
 import { engr_at, can_reach_floor } from './engrave.js';
 import { depth as depth_of_level } from './hacklib.js';
 import { visible_region_at, show_region, region_is_poisoncloud } from './region.js';
@@ -503,7 +504,7 @@ export function bg_attr(bg) {
 // as a random MONSTER glyph (display.h statue_to_glyph), which C's glyph_at()
 // then reports as glyph_is_monster() although no monster stands there (getpos
 // 'm' jumps to it, farlook names it with rndmonnam()): disp_hstatue records it.
-export function show_bg_glyph(x, y, bg) {
+function show_bg_glyph(x, y, bg) {
     const loc = game.level?.at(x, y);
     if (!loc) return;
     const glyph = (bg.objotyp || bg.hallucotyp || bg.hstatue) ? bg.glyph : undefined;
@@ -1729,7 +1730,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
 // which never emit ESC[30m or ESC[37m (e.g. a goblin/Uruk-hai 'o' shows as
 // terminal default).  Map both to NO_COLOR here rather than touch the frozen
 // terminal serializer.
-export function has_color_or_default(color, colorOn = game.iflags?.use_color !== false) {
+function has_color_or_default(color, colorOn = game.iflags?.use_color !== false) {
     // C ref: display.c reset_glyphmap tail — "Turn off color if no color
     // defined, or rogue level w/o PC graphics": every glyph on the Rogue level
     // loses its colour unless HAS_ROGUE_IBM_GRAPHICS (SYMHANDLING(H_IBM)),
@@ -5600,6 +5601,7 @@ export function note_topl(msg) {
     remember_topl();
     game._toplines = wrap_topl(msg).join('\n');
     game._prevmsg = msg; // pline.c vpline():282 gp.prevmsg, which Norep() compares against
+    game.last_msg = 0; // pline.c:281 PLNMSG_UNKNOWN
     return msg;
 }
 
@@ -6154,6 +6156,14 @@ export async function update_topl(bp) {
     await update_topl_core(bp, ctx);
     if (ctx.stop) await display_nhwindow_message();
 }
+// C ref: wintty.c tty_putstr(WIN_MESSAGE): putstr()/putmixed() reach
+// update_topl() without vpline(), so gp.prevmsg and iflags.last_msg keep the
+// last pline's values (pline.c:281-282).
+export async function putstr_message(bp) {
+    const { _prevmsg, last_msg } = game;
+    await update_topl(bp);
+    game._prevmsg = _prevmsg; game.last_msg = last_msg;
+}
 async function update_topl_core(bp, ctx) {
     if (game._pending_impossibles?.length) await flush_impossibles();
     bp = await a11y_location_prefix(bp);
@@ -6463,6 +6473,7 @@ export async function yn_cmdq_save(res) {
 // prompt.  resp lists the allowed letters (an embedded ESC marks hidden,
 // always-acceptable choices); def is returned on space/return/ESC.
 export async function y_n(query, resp = 'yn\x1b', def = 'n', addcmdq = true) {
+    game.last_msg = 0; // cmd.c:5530 yn_function(): the last pline is clobbered
     // C ref: cmd.c yn_function(): `if (addcmdq && (cmdq = cmdq_pop()) != 0)` — a
     // queued key (herecmdmenu's canned 'y') answers without drawing the prompt.
     if (addcmdq) {
@@ -7253,7 +7264,7 @@ function _suppress_map_output() {
 }
 // C ref: rm.h struct rm.glyph — the hero's NUMERIC map memory.  See this
 // section's header: the live path uses loc.remembered_glyph instead.
-export function levl_glyph(loc) {
+function levl_glyph(loc) {
     return (loc && loc.glyph != null) ? loc.glyph : GLYPH_UNEXPLORED;
 }
 
@@ -8999,3 +9010,4 @@ export function reset_glyphmap(trigger) {
     }
     gg.glyph_reset_timestamp = game.moves ?? 0;
 }
+export { show_bg_glyph, has_color_or_default, levl_glyph };

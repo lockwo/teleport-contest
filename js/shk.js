@@ -54,6 +54,10 @@ import { A_CHA, A_WIS, HUNGRY, SHOPBASE, ROOMOFFSET, NO_ROOM,
          ARM, HAND, HEAD, NECK, COLNO, ROWNO, D_LOCKED, TT_PIT,
          W_SWAPWEP, W_QUIVER, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, OBJ_ONBILL, OBJ_DELETED,
          CONTAINED_TOO, COST_UNBLSS, COST_UNCURS, G_GONE, MIGR_APPROX_XY } from './const.js';
+import { clear_flags } from './const.js';
+// The members of C's one rm.flags word, as keys (const.js clear_flags()).
+const FLAG_MEMBERS = {};
+clear_flags(FLAG_MEMBERS);
 
 // ── constants ────────────────────────────────────────────────────────────────
 // objclass.h object classes.
@@ -2408,14 +2412,13 @@ export async function addtobill(obj, ininv, dummy, silent) {
 }
 
 // C ref: shk.c add_to_billobjs(obj):3366 — the chain of FULLY used-up billed
-// items.  This port keeps it as an ARRAY, so C's prepend is a push (only o_on()
-// scan order differs, and no RNG depends on it).
+// items, kept as an array in C's chain order: a prepend.
 export function add_to_billobjs(obj) {
     if (obj.where !== OBJ_FREE) return; /* C: panic("obj not free") */
     clear_object_timer(obj);
 
     if (!Array.isArray(game.billobjs)) game.billobjs = [];
-    game.billobjs.push(obj);
+    game.billobjs.unshift(obj);
     obj.where = OBJ_ONBILL;
 
     /* a shop potion the hero drank is in_use but is not used up yet */
@@ -3121,6 +3124,7 @@ export function add_damage(x, y, cost) {
     const tmp_dam = {
         when: game.moves, place: { x, y }, cost,
         typ: loc?.typ ?? 0, flags: loc?.flags ?? 0,
+        old: { ...loc }, /* C's typ + rm.flags word, every member of it (Livesnap 9.8) */
         next: game.level?.damagelist || null,
     };
     if (game.level) game.level.damagelist = tmp_dam;
@@ -3399,12 +3403,14 @@ export async function repair_damage(shkp, tmp_dam, catchup) {
         stop_picking = !!picking_at(x, y);
     }
 
-    /* rm.doormask and rm.wall_info are both overlaid on rm.flags, so the new
-       flags value has to match the restored typ */
+    /* rm.doormask, rm.wall_info and the rest are one rm.flags word, which C
+       replaces whole: D_CLOSED for a door, else the word add_damage() saved
+       (here the members of its copy of the square) */
     if (loc) {
         loc.typ = tmp_dam.typ;
+        clear_flags(loc);
         if (IS_DOOR(tmp_dam.typ)) loc.doormask = D_CLOSED; /* arbitrary */
-        else loc.flags = tmp_dam.flags;
+        else for (const k in FLAG_MEMBERS) loc[k] = tmp_dam.old[k] ?? 0;
     }
 
     if (litter_getpos(litter, x, y, shkp))

@@ -28,9 +28,11 @@ import { set_mktrap_victim, bind_sp_lev_externs, filler_region, lspo_map, lspo_r
          bigrm_get_location_dry, lspo_replace_terrain, bigrm_load_map,
          SET_LIT_NOCHANGE } from './sp_lev.js';
 import { splev_finish_object, splev_table_spe } from './sp_lev.js';
+import { splev_init_seen } from './sp_lev.js';
 import { create_maze, walkfrom, mz, reset_maze_bounds, mkportal, makemaz, mazexy,
          check_ransacked, stolen_booty, gr as mm_gr } from './mkmaze.js';
 import { is_pool_or_lava, G_UNIQ, G_EXTINCT, G_GONE } from './const.js';
+import { clear_flags } from './const.js';
 import {
     selection_new, selection_clone, selection_clear, selection_setpoint,
     selection_getpoint, selection_getbounds, selection_iterate,
@@ -107,8 +109,9 @@ import {
     LR_PORTAL, LR_BRANCH, LA_UP, LA_DOWN, RLOC_NOMSG,
     In_endgame, BURN,
     DUST, MARK, HEADSTONE,
-    INEDIBLE_AGE,
+    TAINT_AGE,
     COULD_SEE, IN_SIGHT, OBJ_FLOOR, OBJ_BURIED, STRAT_WAITFORU } from './const.js';
+import { INEDIBLE_AGE } from './const.js';
 
 const XLIM = 4;
 const YLIM = 3;
@@ -1942,9 +1945,8 @@ async function themeroom_mausoleum() {
                 // oracle_place_statue().
                 const pm = mkclass(MK_CLASS_CHAR['@'], 0x0200 | 0x8000 /* G_NOGEN|G_IGNORE */);
                 const otmp = mksobj_at(CORPSE, sub.lx, sub.ly, true, false);
-                // C ref: sp_lev.c:3706-3715 and 2230-2231: a corpse table
-                // without male/female keys resets the random CORPSTAT flags.
-                if (otmp) otmp.spe = 0;
+                // C ref: sp_lev.c:3696 a class montype leaves spe random, so
+                // the corpse keeps mksobj's gender (create_object :2248).
                 if (pm && otmp) set_corpsenm(otmp, pm.pmidx);
             }
             if (mk_percent(20)) des_door({ state: 'secret', wall: 'all' });
@@ -3014,7 +3016,7 @@ async function generate_stairs() {
 // assigns the unshifted dgn_align (D_ALIGN_LAWFUL == AM_LAWFUL << 4 == 0x40),
 // so every dungeon's flags.align truncates to 0 and its rn2(100) never runs.
 // s_level's align IS shifted (dungeon.c:588 `>> 4`), which is why arm one lives.
-export function induced_align(pct = 80) {
+function induced_align(pct = 80) {
     const slev = Is_special(game.u?.uz);
     if (slev && slev.flags && slev.flags.align) {
         if (rn2(100) < pct) return slev.flags.align;
@@ -4489,7 +4491,7 @@ function hf_lvlfill_solid(filling, lit) {
         for (let y = 0; y <= mz.y_maze_max; y++) {
             if (!set_levltyp_lit(x, y, filling, lit)) continue;
             const loc = game.level.at(x, y);
-            loc.flags = 0;
+            clear_flags(loc);
             loc.horizontal = false;
             loc.roomno = 0;
             loc.edge = false;
@@ -4527,13 +4529,13 @@ function hf_mazewalk(mx, my, dir, ftyp) {
     }
 
     let loc = game.level?.at(x, y);
-    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; loc.flags = 0; }
+    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; clear_flags(loc); }
 
     // walkfrom() needs odd parity, biased away from the entry direction.
     if (!(x % 2)) {
         x += (dir === W_EAST) ? 1 : -1;
         loc = game.level?.at(x, y);
-        if (loc) { loc.typ = ftyp; loc.flags = 0; }
+        if (loc) { loc.typ = ftyp; clear_flags(loc); }
     }
     if (!(y % 2)) y += (dir === W_SOUTH) ? 1 : -1;
 
@@ -4945,6 +4947,8 @@ function hf_rnd_hell_prefab(coldhell) {
 // `lit = 0` is explicit, so SOLIDFILL draws no rn2(2) (unlike minefill's
 // implicit BOOL_RANDOM). "noflip" only clears coder->allow_flips.
 function hf_style_prologue(...flags) {
+    // des.level_init(): sel_set_ter() then records ICE's icedpool (sp_lev.c:4654).
+    splev_init_seen();
     hf_lvlfill_solid(STONE, 0);
     const lf = game.level.flags;
     for (const f of flags) {
@@ -5326,7 +5330,7 @@ function castle_feature(typ, x, y) {
     const loc = game.level?.at(c.x, c.y);
     if (!loc) return;
     loc.typ = typ;
-    loc.flags = 0;
+    clear_flags(loc);
     loc.horizontal = false;
     if (typ === FOUNTAIN && game.level?.flags) {
         game.level.flags.nfountains = (game.level.flags.nfountains || 0) + 1;
@@ -6270,6 +6274,7 @@ async function makemaz_oracle() {
                 // inside the delphi on the first try where C rejects it and
                 // re-rolls somex/somey (elf-wiz Dlvl 5, step 205).
                 topologize(delphi);
+                delphi.needfill = FILL_NORMAL;      // lspo_room: filled defaults to 1
             }
             room1.irregular = true;                 // parent made irregular
             if (oksub) {
@@ -6299,6 +6304,7 @@ async function makemaz_oracle() {
                 // -> lspo_door -> create_door() with mask != -1.
                 create_door({ secret: 0, mask: D_NODOOR, pos: -1, wall: W_ANY },
                             delphi);
+                add_doors_to_room(delphi); // lspo_room() end, sp_lev.c:4129
             }
             // des.monster(); des.monster() — two random monsters in room 1.
             // Uses the same create_monster() collision->enexto relocation as the
@@ -6306,6 +6312,7 @@ async function makemaz_oracle() {
             for (let i = 0; i < 2; i++) {
                 oracle_monster(room1);
             }
+            add_doors_to_room(room1);
         }
 
         // ---- Rooms 2..6: fully random rooms with contents -----------------
@@ -8119,3 +8126,4 @@ export async function mkinvpos(x, y, dist) {
        object on it */
     newsym(x, y);
 }
+export { induced_align, bound_digging };

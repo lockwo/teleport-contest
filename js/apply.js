@@ -31,6 +31,7 @@ import { Hallucination_u } from './display.js';
 import { s_suffix, plur, an } from './hacklib.js';
 import { CQ_CANNED, CMDQ_KEY, CMDQ_EXTCMD, NO_KILLER_PREFIX, KILLED_BY, PARANOID_BREAKWAND, COST_SPLAT,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, Trap_Killed_Mon } from './const.js';
+import { clear_flags } from './const.js';
 import { rn2, rnd, rn1, rnl, d } from './rng.js';
 import { shuffle_int_array } from './rnd.js';
 import { begin_burn, end_burn } from './timeout.js';
@@ -253,6 +254,8 @@ async function use_stethoscope(obj) {
     const seq = hero_seq();
     const res = { v: (seq === game.context.stethoscope_seq) ? ECMD_TIME : ECMD_OK };
     game.context.stethoscope_seq = seq;
+    game.bhitpos = { x: game.u.ux, y: game.u.uy }; /* apply.c:343 tentative, reset below */
+    game.notonhead = !!game.u.uswallow;
 
     const { update_topl } = await import('./display.js');
     const { m_at, newsym, map_invisible, feel_newsym } = await import('./display.js');
@@ -322,6 +325,8 @@ async function use_stethoscope(obj) {
 
     const mtmp = m_at(rx, ry);
     if (mtmp) {
+        game.bhitpos = { x: rx, y: ry }; /* apply.c:399 */
+        game.notonhead = (mtmp.mx !== rx || mtmp.my !== ry);
         const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, 0x03 /* SUPPRESS_IT | SUPPRESS_INVISIBLE */, false);
         const spotted = _uhitm.canspotmon(mtmp);
         if (mtmp.mundetected) {
@@ -365,7 +370,7 @@ async function use_stethoscope(obj) {
     }
     if (lev && lev.typ === SCORR) {
         await _display.You_hear('a hollow sound.  This must be a secret passage!');
-        lev.typ = CORR; lev.flags = 0;
+        lev.typ = CORR; clear_flags(lev);
         _vision.unblock_point(rx, ry);
         feel_newsym(rx, ry);
         return res.v;
@@ -1147,7 +1152,7 @@ async function do_break_wand(obj) {
                 }
                 const typ = fillholetyp(x, y, false);
                 if (typ !== ROOM) {
-                    if (loc) { loc.typ = typ; loc.flags = 0; }
+                    if (loc) { loc.typ = typ; clear_flags(loc); }
                     await liquid_flow(x, y, typ, A.trap.t_at(x, y),
                         fillmsg ? null : 'Some holes are quickly filled with %s!');
                     fillmsg = true;
@@ -2198,12 +2203,12 @@ async function ap_tele_to_rnd_pet() {
 async function ap_bhit_beam(dx, dy, range, obj, flashed) {
     const A = await ap_load();
     const D = A.display;
-    let x = game.u.ux, y = game.u.uy;
+    let x = game.u.ux, y = game.u.uy, hit = null;
     if (flashed)
         await D.tmp_at(DISP_BEAM_A, D.fn_cmap_to_glyph(79 /* S_flashbeam */));
     while (range-- > 0) {
         x += dx; y += dy;
-        if (!isok(x, y)) break;
+        if (!isok(x, y)) { x -= dx; y -= dy; break; }
         const loc = game.level.at(x, y);
         if (flashed && !Blind_vision())
             await A.lightsrc.show_transient_light(null, x, y);
@@ -2213,19 +2218,17 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
         if (mon) {
             game.notonhead = (x !== mon.mx || y !== mon.my);
             if (flashed) {
-                if (!mon.minvis) {
-                    await D.tmp_at(DISP_END_A, 0);
-                    return mon;
-                }
+                if (!mon.minvis) { hit = mon; break; }
                 obj.ox = game.u.ux; obj.oy = game.u.uy;
                 await A.uhitm.flash_hits_mon(mon, obj);
             } else if (!mon.minvis || ap_perceives(mon.data)) {
-                return mon;
+                hit = mon; break;
             }
         }
         if (!ZAP_POS(loc.typ)
-            || (IS_DOOR(loc.typ) && (loc.doormask & (D_CLOSED | D_LOCKED))))
-            break;
+            || (IS_DOOR(loc.typ) && (loc.doormask & (D_CLOSED | D_LOCKED)))) {
+            x -= dx; y -= dy; break;
+        }
         if (flashed) {
             /* 'I' present but no monster: erase; do this before tmp_at() */
             if (loc.invisMon && A.vision.cansee(x, y)) {
@@ -2240,9 +2243,10 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
             await D.nh_delay_output();
         }
     }
+    game.bhitpos = { x, y }; /* zap.c:3892-3922, 4123: where the beam stopped */
     if (flashed)
         await D.tmp_at(DISP_END_A, 0);
-    return null;
+    return hit;
 }
 // C ref: teleport.c enexto(cc, xx, yy, mdat) == enexto_gpflags(.., NO_MM_FLAGS);
 // the result is written into the caller's `cc` out-parameter.
@@ -2319,6 +2323,7 @@ function ap_The(s) { return ap_upstart(ap_the(s)); }
 import { vtense } from './plural.js';
 import { invocation_pos } from './trap.js';
 import { M_AP_TYPE, MCORPSENM, is_pool, is_lava, is_pool_or_lava } from './const.js';
+import { PLNMSG_enum } from './const.js';
 import { change_luck } from './attrib.js';
 const ap_vtense = (subj, verb) => (!subj ? verb : vtense(subj, verb));
 // C ref: do_name.c mhis(mtmp) / mhe(mtmp).
@@ -2682,7 +2687,6 @@ export async function magic_whistled(obj) {
                 mtmp.mundetected = 0;
                 A.display.newsym(mtmp.mx, mtmp.my);
             }
-            const PLNMSG_enum = 99; /* 'none of the above' */
             game.last_msg = PLNMSG_enum; /* not a specific message */
             if (await ap_mintrap(mtmp, NO_TRAP_FLAGS_A)
                 === Trap_Killed_Mon)

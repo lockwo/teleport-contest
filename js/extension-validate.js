@@ -125,7 +125,7 @@ const name = value => plain(value, 1, 40) && !value.includes(':');
 const hasName = (table, value) => typeof value === 'string' && Object.hasOwn(table, value);
 
 // Closed record validation, shared by module.json and exported declarations.
-export function fields(record, allowed, label, fail, required = []) {
+export function checkClosedRecord(record, allowed, label, fail, required = []) {
     if (!isRecord(record) || Object.keys(record).some(key => !allowed.includes(key))
         || required.some(key => !Object.hasOwn(record, key))) fail(`invalid ${label} fields`);
 }
@@ -143,7 +143,7 @@ export function canonicalJSON(value) {
 // Content field tables also define the allowed keys. null defers validation
 // to the registry, where native prototypes and engine color names are known.
 function typeFields(spec, rules, kind, fail) {
-    fields(spec, ['id', 'name', ...Object.keys(rules)], kind, fail);
+    checkClosedRecord(spec, ['id', 'name', ...Object.keys(rules)], kind, fail);
     for (const [key, rule] of Object.entries(rules)) {
         if (!rule || spec[key] === undefined) continue;
         const [check, label = key] = rule;
@@ -178,7 +178,7 @@ const artifactRules = { object: null, cost: [integer(0, 100000), 'artifact cost'
 export function validateContent({ id, content }) {
     if (content === undefined) return;
     const fail = extensionError(id);
-    fields(content, ['namespace', 'objects', 'monsters', 'artifacts'], 'content', fail);
+    checkClosedRecord(content, ['namespace', 'objects', 'monsters', 'artifacts'], 'content', fail);
     // livesnap.schema.json phase2Added*Type keys: mod:<namespace>:<local>.
     if (!stateKey(content.namespace)) fail('invalid namespace');
     const prefix = content.namespace + ':';
@@ -206,7 +206,7 @@ export function validateContent({ id, content }) {
             if (object && spec.holds !== undefined && !boxPrototypes.includes(spec.like))
                 fail('holds requires a box prototype');
             for (const attack of object ? [] : spec.attacks || []) {
-                fields(attack, ['type', 'damage', 'dice', 'sides'], 'attack', fail);
+                checkClosedRecord(attack, ['type', 'damage', 'dice', 'sides'], 'attack', fail);
                 if (!hasName(attacks, attack.type)) fail('invalid attack type');
                 if (attack.damage !== undefined && !hasName(damages, attack.damage)) fail('invalid attack damage');
                 if (attack.dice === undefined || attack.sides === undefined) fail('attack dice and sides required');
@@ -226,7 +226,7 @@ export function validateDefinition({ id, definition: def, replaces }) {
         if (replaces) fail('branch declaration requires definition');
         return;
     }
-    fields(def, ['id', 'nativeRole', 'displayName', 'rulesName', 'conducts', 'direction', 'levels'], 'definition', fail);
+    checkClosedRecord(def, ['id', 'nativeRole', 'displayName', 'rulesName', 'conducts', 'direction', 'levels'], 'definition', fail);
     if (!levelId(def.id) || def.nativeRole !== 'sokoban' || def.direction !== 'up') fail('invalid branch definition');
     if (!plain(def.displayName, 1, 40)) fail('invalid branch name');
     if (!optionalName(def.rulesName)) fail('invalid rules name');
@@ -238,7 +238,7 @@ export function validateDefinition({ id, definition: def, replaces }) {
     };
     const stateFields = ['stashState', 'floatState', 'reflectionState'];
     for (const level of def.levels) {
-        fields(level, ['id', 'displayName', 'completionState', ...stateFields, 'waterNames', 'build'], 'level', fail);
+        checkClosedRecord(level, ['id', 'displayName', 'completionState', ...stateFields, 'waterNames', 'build'], 'level', fail);
         if (!levelId(level.id) || ids.has(level.id) || typeof level.build !== 'function')
             fail('invalid level id or builder');
         ids.add(level.id);
@@ -248,7 +248,7 @@ export function validateDefinition({ id, definition: def, replaces }) {
         if (level.waterNames === undefined) continue;
         if (!Array.isArray(level.waterNames) || !level.waterNames.length) fail('invalid water names');
         for (const water of level.waterNames) {
-            fields(water, ['name', 'area'], 'water name', fail);
+            checkClosedRecord(water, ['name', 'area'], 'water name', fail);
             if (typeof water.name !== 'string' || !/^[a-z][a-z ]{0,29}$/.test(water.name)) fail('invalid water name');
             const area = water.area;
             if (area !== undefined && (!Array.isArray(area) || area.length !== 4 || !Array.from(area).every(Number.isInteger)
@@ -259,7 +259,7 @@ export function validateDefinition({ id, definition: def, replaces }) {
     if (def.conducts !== undefined) {
         if (!Array.isArray(def.conducts) || def.conducts.length > 4) fail('invalid conducts');
         for (const conduct of def.conducts) {
-            fields(conduct, ['state', 'text'], 'conduct', fail);
+            checkClosedRecord(conduct, ['state', 'text'], 'conduct', fail);
             key(conduct.state);
             if (!plain(conduct.text, 1, 60)) fail('invalid conduct text');
         }

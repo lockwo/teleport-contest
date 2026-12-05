@@ -75,6 +75,7 @@ import { mon_has_special, mon_has_amulet } from './monspecial.js';
 import { inhishop } from './shk.js';
 import { rloc, RLOC_MSG, tele_restrict, noteleport_level, enexto_gpflags, In_W_tower } from './teleport.js';
 import { In_sokoban, In_V_tower, Is_rogue_level, Is_earthlevel, HAND, Trap_Killed_Mon, is_pool, is_lava, is_ice, xdir, ydir, DIR_ERR, MM_NOMSG } from './const.js';
+import { clear_flags, PLNMSG_enum } from './const.js';
 import { ICE, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
     STAIRS, LADDER, SCORR, CORR, PIT, HOLE, TRAPDOOR, TELEP_TRAP, WEB,
     BEAR_TRAP, FIRE_TRAP, POLY_TRAP, W_NONDIGGABLE, D_LOCKED, D_CLOSED, D_BROKEN,
@@ -996,7 +997,7 @@ function NODIAG(ptr) { return ptr?.name === 'grid bug'; }
 
 function reveal_trap(t, seeit) {
     const lev = levl_at(t.tx, t.ty);
-    if (lev && lev.typ === SCORR) { lev.typ = CORR; lev.flags = 0; }
+    if (lev && lev.typ === SCORR) { lev.typ = CORR; clear_flags(lev); }
     if (seeit) seetrap(t);
 }
 
@@ -1081,7 +1082,7 @@ export async function use_defensive(mtmp) {
         await (await import('./worn.js')).extract_from_minvent(mtmp, scroll, false, false);
         /* 'last_msg' will be changed to PLNMSG_UNKNOWN if any messages are
            issued by mreadmsg(), 'if (vismon) pline()', or m_tele() */
-        game.last_msg = 9999; /* C: PLNMSG_enum sentinel */
+        game.last_msg = PLNMSG_enum;
         await mreadmsg(mtmp, scroll);
         if (obj_is_cursed || mtmp.mconf) {
             const { random_teleport_level, get_level } = await import('./do.js');
@@ -1104,7 +1105,7 @@ export async function use_defensive(mtmp) {
         } else {
             await m_tele(mtmp, vismon, oseen, OT().SCR_TELEPORTATION);
         }
-        if (scroll.dknown && game.last_msg !== 9999) await trycall(scroll);
+        if (scroll.dknown && game.last_msg !== PLNMSG_enum) await trycall(scroll);
         return 2;
     }
     case MUSE_WAN_DIGGING:
@@ -1871,6 +1872,7 @@ async function mbhit(mon, range, obj) {
             || (IS_DOOR(ltyp)
                 && ((levl_at(bx, by)?.doormask | 0) & (D_LOCKED | D_CLOSED)))) {
             bx -= ddx; by -= ddy;
+            game.bhitpos = { x: bx, y: by };   /* muse.c:1807 */
             break;
         }
     }

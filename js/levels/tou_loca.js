@@ -4,9 +4,10 @@
 import { ROOM } from '../const.js';
 import { game } from '../gstate.js';
 import {
-    bigrm_load_map, gx, gy, lspo_region, percent, quest_place_stair, quest_region_light,
+    bigrm_load_map, gx, gy, lspo_region, quest_place_stair, quest_region_light,
     quest_rndcoord, quest_set_door, reset_xystart_size,
 } from '../sp_lev.js';
+import { percent } from '../sp_lev.js';
 import { quest_named_object_at, quest_object_rnd } from './quest_common.js';
 import {
     S_SPIDER, quest_align_shuffle, quest_finalize, quest_level_init_fill,

@@ -510,6 +510,7 @@ export async function hooked_tty_getlin(query, hook) {
     // "%s ", query) — vpline() still copies the prompt into gp.prevmsg, so a
     // Norep() message identical to the one before this getlin is shown again.
     game._prevmsg = `${query} `;
+    game.last_msg = 0; // pline.c:281 PLNMSG_UNKNOWN
 
     // C ref: getline.c: tty_get_ext_cmd() sets suppress_history, so only that
     // prompt leaves nothing in the ^P history; any other getlin leaves
@@ -3136,13 +3137,14 @@ export async function picklock() {
         game.xlock = null;
         return 0;
     }
+    // C ends the attempt with `return ((gx.xlock.usedtime = 0))`, keeping its
+    // target, chance and tool (FIELDS.md 12.1 lockAttempt); reset_pick() clears them.
+    const stop = () => { game._picklock_box = null; return xl.usedtime = 0; };
 
     if (xl.box) {
         // C lock.c:70-74 — you or the floor box moved.
         if (xl.box.where !== OBJ_FLOOR || xl.box.ox !== u.ux || xl.box.oy !== u.uy) {
-            game._picklock_box = null;
-            game.xlock = null;
-            return 0;
+            return stop();
         }
     } else {
         // C lock.c:75-90 — this occupation remains attached to the same
@@ -3151,26 +3153,18 @@ export async function picklock() {
         const door = xl.door;
         const dx = u.dx | 0, dy = u.dy | 0;
         if (game.level?.at(u.ux + dx, u.uy + dy) !== door) {
-            game._picklock_box = null;
-            game.xlock = null;
-            return 0;
+            return stop();
         }
         switch (door.doormask) {
         case D_NODOOR:
             await pline(await doorText('is_doorway','This doorway has no door.'));
-            game._picklock_box = null;
-            game.xlock = null;
-            return 0;
+            return stop();
         case D_ISOPEN:
             await pline(await doorText('is_open','You cannot lock an open door.'));
-            game._picklock_box = null;
-            game.xlock = null;
-            return 0;
+            return stop();
         case D_BROKEN:
             await pline(await doorText('is_broken','This door is broken.'));
-            game._picklock_box = null;
-            game.xlock = null;
-            return 0;
+            return stop();
         }
     }
 
@@ -3180,9 +3174,7 @@ export async function picklock() {
     if (xl.usedtime++ >= 50 || (ydata && nohands(ydata))) {
         await update_topl(await doorText('gave_up',`You give up your attempt at ${lock_action(xl)}.`));
         exercise(A_DEX, true); // even if you don't succeed
-        game._picklock_box = null;
-        game.xlock = null;
-        return 0;
+        return stop();
     }
 
     // C lock.c:98 — every occupation turn rolls this percentage check.
@@ -3218,9 +3210,7 @@ export async function picklock() {
             await pline(await doorText('stopped',`You stop ${lock_action(xl)}.`));
             exercise(A_WIS, false);
         }
-        game._picklock_box = null;
-        game.xlock = null;
-        return 0;
+        return stop();
     }
 
     await pline(await doorText('picked',`You succeed in ${lock_action(xl)}.`));
@@ -3249,9 +3239,7 @@ export async function picklock() {
         }
     }
     exercise(A_DEX, true);
-    game._picklock_box = null;
-    game.xlock = null;
-    return 0;
+    return stop();
 }
 
 // C ref: obj.h is_weptool() / lock.c:660 u_have_forceable_weapon().
@@ -3422,7 +3410,7 @@ async function chest_shatter_msg(otmp) {
 
 // C ref: lock.c breakchestlock(): bill a broken lock without its contents,
 // or spill and shatter contents when #force destroys the box.
-export async function breakchestlock(box, destroyit) {
+async function breakchestlock(box, destroyit) {
     if (!destroyit) {
         const contents = box.cobj;
         box.cobj = [];
@@ -3485,16 +3473,17 @@ export async function forcelock() {
     const u = game.u;
     const xl = game.xlock;
     if (!xl || !xl.box) { game._force_box = null; game.xlock = null; return 0; }
+    const stop = () => { game._force_box = null; return xl.usedtime = 0; }; // as picklock()
 
     // you or the box moved -> abort (usedtime = 0).
     if (xl.box.ox !== u.ux || xl.box.oy !== u.uy) {
-        game._force_box = null; game.xlock = null; return 0;
+        return stop();
     }
     // give-up check (usedtime >= 50 || no weapon).
     if (xl.usedtime++ >= 50 || !game.uwep) {
         await update_topl('You give up your attempt to force the lock.');
         if (xl.usedtime >= 50) await exercise(xl.picktyp ? A_DEX : A_STR, true);
-        game._force_box = null; game.xlock = null; return 0;
+        return stop();
     }
 
     if (xl.picktyp) { /* blade */
@@ -3510,8 +3499,7 @@ export async function forcelock() {
             useup(uwep);
             await pline('You give up your attempt to force the lock.');
             exercise(A_DEX, true);
-            game._force_box = null; game.xlock = null;
-            return 0;
+            return stop();
         }
     } else {
         // blunt weapon: hammering wakes nearby monsters (lock.c forcelock()).
@@ -5329,3 +5317,4 @@ export async function run_extcmd_by_name(txt) {
     const fn = HANDLERS[txt];
     return fn ? await fn() : 0;
 }
+export { breakchestlock };

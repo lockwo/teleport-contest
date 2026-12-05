@@ -165,7 +165,7 @@ function copy_other_levels_for_save() {
         const ent = store[key];
         if (key === cur || !ent?.level) continue;
         // dosave0() reads and rewrites each inactive level file once.
-        ent.stairs = restore_level_chains(ent.level, ent.stairs);
+        restore_level_chains(ent.level);
         ent.level.light_base?.reverse();
         const away = now - (ent.omoves | 0);
         if (away !== 0) {

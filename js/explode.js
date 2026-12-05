@@ -34,7 +34,8 @@ import { is_shapeshifter_flag } from './monflags_data.js';
 import { has_innate } from './exper.js';
 import { Poison_resistance, Half_physical_damage_hero, Deaf_hero, Antimagic_hero } from './youprop.js';
 import { rndmonnam } from './do_name.js';
-import { an, s_suffix } from './hacklib.js';
+import { s_suffix } from './hacklib.js';
+import { an } from './hacklib.js';
 
 // C ref: hack.h:1471 PHYS_EXPL_TYPE; objclass.h:154-156 BURNING_OIL /
 // MON_EXPLODE / TRAP_EXPLODE are MAXOCLASSES+1..+3 and MAXOCLASSES is 18

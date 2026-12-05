@@ -35,11 +35,12 @@ import { shop_price_suffix } from './shk.js';
 import { currency, bimanual as inv_bimanual, count_contents } from './invent.js';
 import { body_part } from './polyself.js';
 import { tin_variety, tintxts, vegetarian, SPINACH_TIN, ROTTEN_TIN, HOMEMADE_TIN } from './eat.js';
-import { artilist, artifact_name as arti_artifact_name, find_artifact as arti_find_artifact,
+import { artifact_name as arti_artifact_name, find_artifact as arti_find_artifact,
          bare_artifactname as arti_bare_artifactname,
          glow_color as arti_glow_color, glow_verb as arti_glow_verb,
          permapoisoned as arti_permapoisoned,
          undiscovered_artifact as arti_undiscovered_artifact } from './artifact.js';
+import { artilist } from './artifact.js';
 import { artifact_light as light_artifact_light, arti_light_description as light_arti_light_description,
          find_mid as light_find_mid } from './light.js';
 import { peek_timer as timeout_peek_timer } from './timeout.js';
@@ -63,6 +64,7 @@ import {
     GEM_CLASS, ROCK_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS,
     GOLD_PIECE,
 } from './mkobj.js';
+import { OBJ_ARMCAT } from './objarmor_data.js';
 import { base_armcat } from './objarmor_data.js';
 import { OBJ_COST } from './objcost_data.js';
 import { MFLAGS2, M2_PNAME } from './monflags_data.js';
@@ -890,7 +892,7 @@ export function safe_typename(otyp) {
 // mimic_obj_name(): what a mimicking monster looks like.
 // C ref: objnam.c:5606.
 export function mimic_obj_name(mtmp) {
-    if (mtmp.m_ap_type === M_AP_OBJECT) {
+    if ((mtmp.m_ap_type & 7) === M_AP_OBJECT) {
         if (mtmp.mappearance === GOLD_PIECE)
             return 'gold';
         if (mtmp.mappearance !== STRANGE_OBJECT)

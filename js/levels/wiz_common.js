@@ -19,6 +19,7 @@ import {
     W_NONDIGGABLE, W_NONPASSWALL,
     is_hole, is_pit, isok, In_endgame, HOLE,
 } from '../const.js';
+import { clear_flags } from '../const.js';
 import { dunlevs_in_dungeon } from '../dungeon.js';
 import { game } from '../gstate.js';
 import { depth } from '../hacklib.js';
@@ -244,12 +245,12 @@ export async function wiz_mazewalk(mx, my, dir) {
     default: break;
     }
     let loc = game.level?.at(x, y);
-    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; loc.flags = 0; }
+    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; clear_flags(loc); }
     // walkfrom() needs odd parity, biased away from the entry direction.
     if (!(x % 2)) {
         x += (dir === W_EAST) ? 1 : -1;
         loc = game.level?.at(x, y);
-        if (loc) { loc.typ = ftyp; loc.flags = 0; }
+        if (loc) { loc.typ = ftyp; clear_flags(loc); }
     }
     if (!(y % 2)) y += (dir === W_SOUTH) ? 1 : -1;
 

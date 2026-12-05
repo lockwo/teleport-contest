@@ -1362,9 +1362,9 @@ export async function engrave_step() {
     const { prinv, hands_obj, splitobj, obj_extract_self,
             addinv } = await import('./invent.js');
     if (!ctx || !u) { g.context.engraving = null; return false; }
+    // C returns 0 here leaving svc.context.engraving as it was (engrave.c:1308-1323).
     if (ctx.pos.x !== u.ux || ctx.pos.y !== u.uy) { /* teleported? */
         await update_topl('You are unable to continue engraving.');
-        g.context.engraving = null;
         return false;
     }
     // C: `if (context.engraving.stylus == &hands_obj) stylus = 0;` else the
@@ -1372,7 +1372,6 @@ export async function engrave_step() {
     let stylus = (ctx.stylus === hands_obj || ctx.stylus?._hands) ? null : ctx.stylus;
     if (stylus && Array.isArray(g.invent) && !g.invent.includes(stylus)) {
         await update_topl('You are unable to continue engraving.');
-        g.context.engraving = null;
         return false;
     }
     const firsttime = ctx.actionct === 0;
@@ -1488,7 +1487,8 @@ export async function engrave_step() {
     }
     if (truncate) await update_topl('You cannot write any more.');
     else if (!firsttime) await update_topl(`You finish ${engrave_finishverb(ctx.type)}.`);
-    g.context.engraving = null;
+    // C engrave.c:1508-1510 clears the text, nextc and stylus; type, pos and actionct stay.
+    Object.assign(ctx, { text: '', nextc: 0, stylus: null });
     if (neweng) newsym(ctx.pos.x, ctx.pos.y);
     return false;
 }

@@ -8,6 +8,7 @@ import {
     MAGIC_TRAP, NO_TRAP, ROCKTRAP, ROOM, ROWNO, RUST_TRAP, SQKY_BOARD, STAIRS, STONE,
     TRAPDOOR, VWALL, WEB, is_pit,
 } from '../const.js';
+import { clear_flags } from '../const.js';
 import { game } from '../gstate.js';
 import { makemon, monster_by_pmidx, name_to_pmidx } from '../makemon.js';
 import { walkfrom } from '../mkmaze.js';
@@ -69,7 +70,7 @@ function minend3_level_init_solidfill(filling) {
         for (let y = 0; y <= ymm; y++) {
             if (!set_levltyp_lit(x, y, filling, lit ? 1 : 0)) continue;
             const loc = game.level.at(x, y);
-            loc.flags = 0; loc.horizontal = false; loc.roomno = 0; loc.edge = false;
+            clear_flags(loc); loc.horizontal = false; loc.roomno = 0; loc.edge = false;
         }
 }
 
@@ -116,11 +117,11 @@ function minend3_mazewalk(mx, my, dir, ftyp) {
     default: break;
     }
     let loc = game.level?.at(x, y);
-    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; loc.flags = 0; }
+    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; clear_flags(loc); }
     if (!(x % 2)) {
         x += (dir === 'east') ? 1 : -1;
         loc = game.level?.at(x, y);
-        if (loc) { loc.typ = ftyp; loc.flags = 0; }
+        if (loc) { loc.typ = ftyp; clear_flags(loc); }
     }
     if (!(y % 2)) y += (dir === 'south') ? 1 : -1;
     walkfrom(x, y, ftyp);

@@ -534,7 +534,7 @@ async function expire_flying(u, wasFlying) {
     }
 }
 
-export const TIMED_PROPS = [
+const TIMED_PROPS = [
     // C ref: prop.h order, the order timeout.c walks when simultaneous timers
     // expire.  Entries without a C switch arm still need their countdown.
     timed_uprop('FIRE_RES', 'HFire_resistance', async () => {
@@ -2202,7 +2202,7 @@ function _object_timer_queue() {
             for (const t of obj_timer_list(obj)) {
                 timers.push({
                     timeout: t.when,
-                    tid: t.tid,
+                    tid: t.tid, seq: t.seq,
                     kind: TIMER_OBJECT,
                     func_index: t.action,
                     arg: { a_void: obj },
@@ -2306,7 +2306,7 @@ export async function kind_name(kind) {
 export async function print_queue(win, base) {
     const timers = _object_timer_queue();
     for (let curr = base; curr; curr = curr.next) timers.push(curr);
-    timers.sort((a, b) => a.timeout - b.timeout || b.tid - a.tid);
+    timers.sort((a, b) => a.timeout - b.timeout || (b.seq ?? 0) - (a.seq ?? 0));
     if (!timers.length) {
         _putstr(win, 0, ' <empty>');
         return;
@@ -3039,3 +3039,4 @@ export async function relink_timers(ghostly) {
         }
     }
 }
+export { TIMED_PROPS };
