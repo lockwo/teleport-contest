@@ -82,7 +82,7 @@ export async function history_command(kind) {
 let lastSaved = new Map();
 
 // Make c the current saved contents of o.
-function keep(o, c) {
+function markCurrent(o, c) {
     if (c.cur) return;
     const old = lastSaved.get(o);
     if (old) old.cur = false;
@@ -116,7 +116,7 @@ function sameTyped(a, b) {
 // declarations); its saved part is game.moduleState.
 const NONE = [];
 const isRef = (v) => typeof v === 'object' && v !== null && v !== game.storage && v !== game.extensions;
-function contents(o) {
+function readContents(o) {
     let keys = null, vals, refs = NONE;
     if (Array.isArray(o) || ArrayBuffer.isView(o)) vals = o.slice();
     else if (o instanceof Vars) vals = o.get();
@@ -143,7 +143,7 @@ function unchanged(o, { keys, vals }) {
 // same part, whose contents then need no lookup; contents the walk numbered
 // `seen` reached are known to be current.  The refs of `stop` are not
 // walked but returned.
-function walk(todo, mark, hint, seen, stop) {
+function walkReachable(todo, mark, hint, seen, stop) {
     const part = [];
     let stopped = NONE;
     for (let t = 0; t < todo.length; t++) {
@@ -153,7 +153,7 @@ function walk(todo, mark, hint, seen, stop) {
         if (c?.mark === mark) continue;
         if (!c || c.mark !== seen && !unchanged(o, c)) {
             if (c) c.cur = false;
-            lastSaved.set(o, c = contents(o));
+            lastSaved.set(o, c = readContents(o));
         }
         c.mark = mark;
         part.push(o, c);
@@ -170,36 +170,36 @@ function walk(todo, mark, hint, seen, stop) {
 // it) or a caller of undo_levels_changed(), so its segment, the part its
 // entry reaches, is walked again only once some contents in it are no
 // longer current.
-let captures = 0, last = [NONE], segments = new Map();
+let captures = 0, lastSnapshot = [NONE], segments = new Map();
 export function undo_levels_changed() { segments = new Map(); }
-function current(seg) {
+function segmentIsCurrent(seg) {
     for (let i = 1; i < seg.length; i += 2) if (!seg[i].cur) return false;
     return true;
 }
 function captureState() {
     const mark = ++captures;
-    const { part, stopped } = walk([game, ...roots], mark, last[0], mark, game._level_store);
+    const { part, stopped } = walkReachable([game, ...roots], mark, lastSnapshot[0], mark, game._level_store);
     const snap = [part], segs = new Map();
     for (const entry of stopped) {
         let seg = segments.get(entry);
-        if (!seg || !current(seg)) seg = walk([entry], ++captures, seg ?? NONE, mark, null).part;
+        if (!seg || !segmentIsCurrent(seg)) seg = walkReachable([entry], ++captures, seg ?? NONE, mark, null).part;
         segs.set(entry, seg);
         snap.push(seg);
     }
     segments = segs;
-    tidy(snap);
-    return last = snap;
+    dropDepartedObjects(snap);
+    return lastSnapshot = snap;
 }
 
 // Drop the objects that left the game once they are over half of lastSaved.
-function tidy(snap) {
+function dropDepartedObjects(snap) {
     if (lastSaved.size <= snap.reduce((n, part) => n + part.length, 0)) return;
     for (const c of lastSaved.values()) c.cur = false;
     lastSaved = new Map();
-    for (const part of snap) for (let i = 0; i < part.length; i += 2) keep(part[i], part[i + 1]);
+    for (const part of snap) for (let i = 0; i < part.length; i += 2) markCurrent(part[i], part[i + 1]);
 }
 
-function put(o, { keys, vals }) {
+function restoreContents(o, { keys, vals }) {
     if (o instanceof Vars) o.set(vals);
     else if (ArrayBuffer.isView(o)) o.set(vals);
     else if (Array.isArray(o)) {
@@ -224,19 +224,19 @@ function put(o, { keys, vals }) {
 // level's segment whose contents are all current is already in place.
 function restoreState(snap) {
     snap.forEach((part, p) => {
-        if (p && current(part)) return;
+        if (p && segmentIsCurrent(part)) return;
         for (let i = 0; i < part.length; i += 2) {
             const o = part[i], c = part[i + 1];
-            if (!unchanged(o, c)) put(o, c);
-            keep(o, c);
+            if (!unchanged(o, c)) restoreContents(o, c);
+            markCurrent(o, c);
         }
     });
     segments = new Map(snap.slice(1).map((seg) => [seg[0], seg]));
     for (const fn of rebuilds) fn();
-    last = snap;
+    lastSnapshot = snap;
 }
 
-const point = (obs) => ({ turn: obs.turn, screen: obs.screen, snap: captureState() });
+const historyPoint = (obs) => ({ turn: obs.turn, screen: obs.screen, snap: captureState() });
 
 // ---------------------------------------------------------------- history (UNDO.md "Moves", "Retention", "Redo and branching")
 // History points from the oldest kept boundary to the newest; `at` is the
@@ -250,7 +250,7 @@ export class History {
         this.at = -1;
         // a new game shares nothing with the last one
         lastSaved = new Map();
-        last = [NONE];
+        lastSnapshot = [NONE];
         segments = new Map();
     }
 
@@ -259,13 +259,13 @@ export class History {
     // A move ended at this boundary: it discards the moves waiting to be redone.
     push(obs) {
         this.points.length = this.at + 1;
-        this.points.push(point(obs));
+        this.points.push(historyPoint(obs));
         if (this.points.length > this.limit + 1) this.points.shift();
         this.at = this.points.length - 1;
     }
 
     // A cancelled extended command joins the previous move (UNDO.md "Cancelling").
-    replace(obs) { this.points[this.at] = point(obs); }
+    replace(obs) { this.points[this.at] = historyPoint(obs); }
 
     // Undo n moves (redo when negative), as far as possible, and return the
     // boundary's observation exactly as originally shown.
