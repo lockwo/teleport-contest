@@ -89,7 +89,7 @@ import { WEAPON_ODIR } from './monmove.js';
 import { monster_by_pmidx } from './makemon.js';
 import { cls, docrt, flush_screen, msghist, remembered_cell, glyph_parts, glyph_from_parts, m_at, Hallucination_u,
     canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, bg_attr, status_restored_init, has_color_or_default } from './display.js';
-import { NO_COLOR } from './terminal.js';
+import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { def_oc_syms } from './symbols.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
@@ -1088,9 +1088,6 @@ function exportObject(o, placement) {
     if (placement.kind === 'migrating') rec.wornMask = '0'; // owornmask holds the arrival code
     rec.nameSource = !o.oextra?.oname ? 'none' : o.oartifact ? 'artifact' : o.ghostly ? 'bones' : 'player';
     exportFields(o, state, rec);
-    // The schema cannot pick an added type's state arm by its `type`, so its
-    // defaulted (zero) state fields are left out as the reference writes them.
-    if (objects[o.otyp].mod_id) for (const f of state) if (rec[f.wire] === 0) delete rec[f.wire];
     if (kind === 'statue' && o.spe & CORPSTAT_HISTORIC) rec.historic = true;
     // FIELDS.md 7.1 egg arm: spe 1 laid by the hero (sit.c), 2 blessed royal jelly (apply.c:3670)
     if (kind === 'egg') [rec.laidByHero, rec.royalJellyUpgraded] = [o.spe === 1, o.spe === 2];
@@ -1098,7 +1095,19 @@ function exportObject(o, placement) {
         rec.tinContents = o.spe === 1 ? 'spinach' : o.corpsenm >= 0 ? 'monster' : 'empty';
         rec.preparation = o.spe < 0 ? TIN_PREPARATIONS[-o.spe - 1] : null;
     }
+    if (objects[o.otyp].mod_like != null) elideLikeDefaults(rec, objectKey(objects[o.otyp].mod_like));
     return rec;
+}
+// FIELDS.md 4.1.1 "Added types": `like` selects an added type's record shape
+// and defaults, which a reader cannot find from the added `type`, so the
+// fields of that shape at their defaults are left out, as the reference
+// writes them.
+const OBJECT_ARMS = SCHEMA.$defs.object.oneOf;
+const SHARED_OBJECT_FIELDS = new Set(Object.keys(OBJECT_ARMS[0].properties).filter((k) => OBJECT_ARMS.every((a) => k in a.properties)));
+function elideLikeDefaults(rec, likeKey) {
+    const arm = OBJECT_ARMS.find(({ properties: { type } }) => type.const === likeKey || type.enum?.includes(likeKey));
+    for (const [k, p] of Object.entries(arm.properties))
+        if (p['x-livesnap-default'] && !SHARED_OBJECT_FIELDS.has(k) && rec[k] === p.default) delete rec[k];
 }
 // Every object a part owns, containers before their contents, as
 // [object, placement] pairs.
@@ -1252,7 +1261,9 @@ function exportMap(lev, lastseentyp) {
         if (col.some((v) => v !== dflt)) columns[wire] = col;
     }
     const glyphs = [], seen = [];
-    forCells(lev, (l, x, y) => { glyphs.push(wireGlyph(l.glyph)); seen.push(TERRAIN[lastseentyp?.[x]?.[y] | 0]); });
+    // display.c map_object(): while hallucinating a statue is drawn as a random monster
+    // but remembered as a random object; the drawn monster goes to drawnGlyphs instead.
+    forCells(lev, (l, x, y) => { glyphs.push(wireGlyph(l.disp_hstatue && l.disp_objglyph !== undefined ? l.disp_objglyph : l.glyph)); seen.push(TERRAIN[lastseentyp?.[x]?.[y] | 0]); });
     if (glyphs.some((g) => g.kind !== 'unexplored')) memory.rememberedGlyph = glyphs;
     if (seen.some((t) => t !== 'stone')) memory.lastSeenTerrain = seen;
     return { width: COLNO, height: ROWNO, cellOrder: 'row-major-yx', columns, memory };
@@ -2167,11 +2178,16 @@ function drawnGlyph(x, y, l) {
     const u = game.u, hero = x === u.ux && y === u.uy, m = hero ? null : m_at(x, y);
     if (l.disp_warning) return { x, y, glyph: { kind: 'warning', level: +l.disp_ch } };
     if (l.disp_region && !hero) return { x, y, glyph: { kind: 'terrain', symbol: l.disp_region === 'poison' ? 'poison cloud' : 'cloud' } };
-    if (!hero && !(l.disp_monster && m)) return null;
+    if (!hero && !(l.disp_monster && m)) {
+        // The hallucinated statue above (its own glyph number is the drawn monster's).
+        if (l.disp_hstatue && l.disp_objglyph !== undefined) { const p = glyph_parts(l.glyph); if (p.kind === 'monster') return { x, y, glyph: { kind: 'monster', species: monsterKey(p.pm), gender: GENDER(p.female), presentation: 'normal' } }; }
+        return null;
+    }
     const pm = hero ? u.umonnum : Hallucination_u() ? lookalike(l, x, y) ?? m.data.pmidx : m.data.pmidx;
     const female = hero ? !!game.flags.female : !!m.female;
     const presentation = hero ? 'normal' : m.mtame && !Hallucination_u() ? 'pet' : canseemon_shared(m) ? 'normal' : 'detected';
-    return { x, y, glyph: { kind: 'monster', species: monsterKey(pm), gender: GENDER(female), presentation } };
+    // extensions/API.md content.monsters: an added type is drawn with its `like` type's glyph
+    return { x, y, glyph: { kind: 'monster', species: monsterKey(monster_by_pmidx(pm)?.mod_like ?? pm), gender: GENDER(female), presentation } };
 }
 // The status line's T: while it lags behind moves (botl.c timebot() skipped
 // after a run's last step), else null.
@@ -2182,7 +2198,8 @@ function exportPresentation() {
     const messageWindow = { stagedMessages: game._toplines ? [game._toplines] : [] };
     if (shown) {
         messageWindow.currentMessages = [topl_screen_lines(shown).map((r) => r.trimEnd()).join('\n')];
-        messageWindow.requiresAcknowledgement = game._toplin === 1;
+        // TOPLINE_NEED_MORE: a ^P recall (_toplin) or the line pline() left (_toplinSoft)
+        messageWindow.requiresAcknowledgement = game._toplin === 1 || game._toplinSoft === shown;
     }
     return exportFields(game, VIEW_OPTIONS, { format: 'nethack-livesnap-presentation-1', partId: 'presentation', schemaVersion: 1,
         terminal: { columns: 80, rows: 24 }, messageWindow, drawnGlyphs, statusTimeShown: shownTime(),
@@ -2214,9 +2231,18 @@ function importPresentation(p, glyphs) {
         if (rg && !drawn.has(i)) show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg), false, !!rg.darkroom);
     });
     for (const { x, y, glyph } of p?.drawnGlyphs ?? []) {
-        const halluc = glyph.kind === 'monster' && Hallucination_u() && !(x === game.u.ux && y === game.u.uy);
-        const c = halluc ? monsterCell(glyph, x, y) : glyph.kind === 'warning' && remembered_cell(glyphNumber(glyph));
-        if (c) show_glyph_cell(x, y, c.ch, c.color, false, 0), game.level.at(x, y)[halluc ? 'disp_monster' : 'disp_warning'] = true;
+        // A monster entry where the hero or a monster stands: docrt already drew it (its own
+        // glyph is the remembered one); where none stands it is the hallucinated statue (C's
+        // gbuf shows the random monster without a monster on the square, display.c map_object()).
+        const l = game.level.at(x, y), hero = x === game.u.ux && y === game.u.uy;
+        const stands = glyph.kind === 'monster' && (hero || !!m_at(x, y));
+        const statue = glyph.kind === 'monster' && Hallucination_u() && !stands;
+        if (stands) continue;
+        const halluc = glyph.kind === 'monster' && Hallucination_u() && !hero;
+        const c = halluc ? monsterCell(glyph, x, y) : remembered_cell(glyphNumber(glyph), x, y);
+        if (c) show_glyph_cell(x, y, c.ch, c.color, false, 0);
+        if (statue) { l.disp_hstatue = true; l.disp_objglyph = glyphNumber(glyph); continue; }
+        if (c) { l[halluc ? 'disp_monster' : 'disp_warning'] = true; l[halluc ? 'disp_warning' : 'disp_monster'] = false; }
     }
     // A row's trailing blanks are not part of the text (FIELDS.md 14).
     const text = (p?.messageWindow?.currentMessages ?? []).join('\n').replace(/ +$/gm, '');
@@ -2368,6 +2394,12 @@ function importGameplayFlags(flags) {
 function importContext(ctx) {
     importFields(game.context, CONTEXT, ctx);
     PRIZES.forEach(([w, k]) => { const t = ctx.achievementTracking?.[w]; if (t) game.context.achieveo[k] = objectByKey(t); });
+    // FIELDS.md 7.1: a live Mines' End or Sokoban prize keeps sp_lev.c's
+    // nomerge (sp_lev.c:2420,2428; api.markPrize) until addinv_core1 clears it.
+    for (const k of ['mines_prize_oid', 'soko_prize_oid']) {
+        const prize = objectsById.get(`object:${game.context.achieveo[k]}`);
+        if (prize) prize.nomerge = 1;
+    }
     // C's one context.run: at a boundary only a finished travel's 8 or a
     // g/G prefix's stale 2/3 is left, which this engine keeps apart.
     const run = game.context.run;
@@ -2497,6 +2529,8 @@ function exportContext() {
     ctx.polearm = { lastTarget: c.polearm?.hitmon ? monsterRef(c.polearm.hitmon) : null };
     PRIZES.forEach(([w, k]) => { ctx.achievementTracking[w] = c.achieveo?.[k.replace('otyp', 'oid')] ? objectKey(c.achieveo[k]) : null; });
     ctx.lockAttempt = exportLock(game.xlock);
+    // align_shift() recomputes a cache from an earlier move, so it is written as the neutral pair (FIELDS.md 12.1)
+    if (ctx.monsterAlignmentCacheMove !== String(game.moves)) Object.assign(ctx, { monsterAlignmentCacheMove: '0', monsterAlignmentCacheSpecialLevel: null });
     return ctx;
 }
 // FIELDS.md 12.1 lockAttempt: lock.c's gx.xlock (game.xlock, null once

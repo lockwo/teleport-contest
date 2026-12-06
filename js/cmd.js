@@ -1175,8 +1175,10 @@ export async function rhack(key) {
     const boundName = key !== 27 && game.cmd_bind?.cmd?.ef_txt;
     if (!game._modal_screen && boundName && game.extensions?.listeners.has('cmd_before')) {
         const answer = await extensionEvent('cmd_before', boundName);
+        // API.md §3 cmd_before: false vetoes (reset_cmd_vars(TRUE)); "handled"
+        // stands in for the command's ECMD_TIME result, leaving ^A and counts alone.
         if (answer === false || answer === 'handled') {
-            reset_cmd_vars(true);
+            if (answer === false) reset_cmd_vars(true);
             game.context.move = answer === 'handled' ? 1 : 0;
             if (game.context.move && boundName !== 'kick') game.kickedloc = { x: 0, y: 0 };
             return;
