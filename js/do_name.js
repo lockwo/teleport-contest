@@ -178,6 +178,12 @@ export function some_mon_nam(mtmp) {
 }
 export function Monnam(mtmp) { return upstart(mon_nam(mtmp)); }
 export function noit_Monnam(mtmp) { return upstart(noit_mon_nam(mtmp)); }
+// do_name.c noit_or_your_Monnam() (f11b65c68): "The" even on a just-tamed pet
+export function noit_or_your_Monnam(mtmp) {
+    return upstart(x_monnam(mtmp, ARTICLE_THE, null,
+                            has_mgivenname(mtmp) ? (SUPPRESS_SADDLE | SUPPRESS_IT)
+                                                 : SUPPRESS_IT, false));
+}
 export function Some_Monnam(mtmp) { return upstart(some_mon_nam(mtmp)); }
 // "a dog" rather than "Fido", honoring hallucination and visibility
 export function noname_monnam(mtmp, article) {

@@ -2252,11 +2252,8 @@ hooks.gem_learned = gem_learned; /* o_init.js discover_object() cannot import sh
 
 // C ref: shk.c alter_cost(obj, amt):3237 — an item got more valuable; raise its
 // bill entry.  amt 0 = reprice, amt < 0 = force abs(amt) even if lower.
-// NOTE the C loop advances `shkp` itself, not shkp->nmon, so it re-tests the
-// same shk forever unless it breaks; next_shkp() finding the same monster again
-// is what makes that terminate.  Reproduced as-is.
 export function alter_cost(obj, amt) {
-    for (let shkp = next_shkp(fmon()[0], true); shkp; shkp = next_shkp(shkp, true)) {
+    for (let shkp = next_shkp(fmon()[0], true); shkp; shkp = next_shkp(nmon(shkp), true)) {
         const bp = onbill(obj, shkp);
         if (bp) {
             const new_price = !amt ? get_cost(obj, shkp) : (amt < 0) ? -amt : amt;
@@ -2266,7 +2263,6 @@ export function alter_cost(obj, amt) {
             }
             break; /* done */
         }
-        break; /* C's loop cannot advance; without this it never terminates */
     }
 }
 
@@ -2612,7 +2608,7 @@ export async function stolen_value(obj, x, y, peaceful, silent) {
             value += get_pricing_units(obj) * get_cost(obj, shkp);
 
         if (Has_contents(obj)) {
-            const ininv = (obj.where === OBJ_INVENT || obj.where === OBJ_FREE);
+            const ininv = obj.where === OBJ_INVENT;
 
             value += stolen_container(obj, shkp, 0, ininv);
             if (!ininv) gvalue += contained_gold(obj, true);
@@ -4051,9 +4047,7 @@ export async function costly_gold(x, y, amount, silent) {
 
 // C ref: shk.c block_door(x, y):5791 — the shk stands in her doorway to stop a
 // diagonal exit.  <x,y> is always a door.
-// C's `IS_SHOP(roomno)` here indexes svr.rooms[] with an UNADJUSTED roomno (the
-// ROOMOFFSET is not subtracted, unlike clear_no_charge_obj()'s use of the same
-// macro).  Reproduced as-is: "fixing" it would change which room is tested.
+// in_rooms() gives levl[][].roomno values, so ROOMOFFSET comes off for IS_SHOP().
 // block_door() is the predicate (shk_blocking_door) followed by the "blocks
 // your way!" feedback (block_door_feedback).  The halves are exported for
 // synchronous callers such as hack.c crawl_destination(), which must decide
@@ -4061,7 +4055,7 @@ export async function costly_gold(x, y, amount, silent) {
 export function shk_blocking_door(x, y) {
     const roomno = in_rooms(x, y, SHOPBASE)[0] ?? 0;
 
-    if (roomno < 0 || !IS_SHOP(roomno)) return null;
+    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET)) return null;
     if (!IS_DOOR(game.level?.at(x, y)?.typ ?? 0)) return null;
     if (roomno !== (game.u?.ushops || [])[0]) return null;
 
@@ -4099,7 +4093,7 @@ export function shk_blocking_entry(x, y) {
         return null;
 
     const roomno = in_rooms(x, y, SHOPBASE)[0] ?? 0;
-    if (roomno < 0 || !IS_SHOP(roomno)) return null; /* see block_door() */
+    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET)) return null;
     const shkp = shop_keeper(roomno);
     if (!shkp || !inhishop(shkp)) return null;
 

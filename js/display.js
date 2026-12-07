@@ -1657,10 +1657,10 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
        symbol that writes nothing can fall back to it. */
     if (!loc._termDirty) {
         loc._termDirty = true;
-        loc._term = loc.disp_ch === undefined ? null
+        loc._term = reuse_equal(loc._term, loc.disp_ch === undefined ? null
             : loc.disp_utf8 ? (loc.disp_utf8term ?? null)
             : { ch: loc.disp_ch, color: loc.disp_color, decgfx: loc.disp_decgfx,
-                attr: loc.disp_attr, dark: loc.disp_dark, monster: loc.disp_monster, warning: loc.disp_warning };
+                attr: loc.disp_attr, dark: loc.disp_dark, monster: loc.disp_monster, warning: loc.disp_warning });
     }
     // A UTF8 set's U+ symbol, or a control byte (NUL_CELL), writes no capture
     // cell: the glyph buffer holds it (disp_ch is its marker) while the
@@ -2487,6 +2487,16 @@ function remember_bg(loc, bg, glyph = (bg.mem || bg).glyph) {
 export function remember_glyph(loc, cell, glyph) {
     loc.remembered_glyph = cell;
     loc.glyph = glyph;
+}
+
+// `next`, or `old` when it has the same keys and values: a display record
+// rewritten unchanged keeps its object, so the square holding it is unchanged
+// to undo.js, whose snapshots share an unchanged object's saved contents (a
+// new record every turn copied the square into every snapshot).
+export function reuse_equal(old, next) {
+    if (!old || !next) return next;
+    const a = Object.keys(old), b = Object.keys(next);
+    return a.length === b.length && b.every((k, i) => a[i] === k && old[k] === next[k]) ? old : next;
 }
 
 // Value identity of loc.remembered_glyph, standing in for C's `lev->glyph`
@@ -3497,7 +3507,9 @@ const THREELINEORDER = [
     [BL_TITLE, BL_STR, BL_DX, BL_CO, BL_IN, BL_WI, BL_CH, BL_SCORE, BL_FLUSH],
     [BL_ALIGN, BL_GOLD, BL_HP, BL_HPMAX, BL_ENE, BL_ENEMAX,
      BL_AC, BL_XP, BL_EXP, BL_HD, BL_HUNGER, BL_CAP, BL_FLUSH],
-    [BL_LEVELDESC, BL_TIME, BL_CONDITION, BL_WEAPON, BL_ARMOR, BL_TERRAIN,
+    /* cd2f5acbf: conditions follow weapon/armor/terrain, since render_status()
+       may indent them to line up with hunger and only version may follow */
+    [BL_LEVELDESC, BL_TIME, BL_WEAPON, BL_ARMOR, BL_TERRAIN, BL_CONDITION,
      BL_VERS, BL_FLUSH],
 ];
 
@@ -4014,6 +4026,8 @@ function _renderStatus() {
     if (status_held('stoned', false) === true) condBits |= 0x00100000; /* BL_MASK_STONE */
     /* timeout.c SLIMED expiry: polymon()'s plines run before the bot() that drops Slime */
     if (status_held('slimed', false) === true) condBits |= 0x00040000; /* BL_MASK_SLIME */
+    /* timeout.c GLIB expiry: make_glib(0) finds Glib already 0 and leaves botl alone */
+    if (status_held('glib', false) === true) condBits |= 0x00080000; /* BL_MASK_SLIPPERY */
     /* steed.c mount/dismount: u.usteed flips before the stealth plines, disp.botl after */
     if (status_held('ride', null) === false) condBits &= ~0x00010000; /* BL_MASK_RIDE */
     else if (status_held('ride', null) === true) condBits |= 0x00010000;

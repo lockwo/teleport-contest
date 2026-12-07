@@ -582,7 +582,7 @@ export async function kick_nondoor(x, y, avrg_attrib) {
     if (IS_TREE(maploc.typ)) {
         /* nothing, fruit or trouble? 75:23.5:1.5% */
         if (rn2(3)) {
-            if (!rn2(6) && !species_gone('killer bee'))
+            if (!rn2(6) && !species_gone('killer bee') && !(maploc.looted & TREE_SWARM))
                 await You_hear('a low buzzing.'); /* a warning */
             await kick_ouch(x, y, '', maploc);
             return ECMD_TIME;

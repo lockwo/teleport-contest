@@ -93,7 +93,7 @@ import {
     has_omonst, has_omid, has_omailcmd, OMAILCMD,
     free_omid,
 } from './mkobj.js';
-import { Is_container as is_container_otyp } from './mkobj.js';
+import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
 import { extensionAttack } from './extensions.js';
 import { delete_contents as shk_delete_contents } from './shk.js';
 import { maybe_reset_pick } from './lock.js';
@@ -179,7 +179,7 @@ import { xname as on_xname, cxname_singular as on_cxname_singular, doname_base a
          ansimpleoname as on_ansimpleoname, minimal_xname as on_minimal_xname,
          distantname_adjust, distantname_active, The as on_The, the as on_the,
          killer_xname, an, not_fully_identified } from './objnam.js';
-import { y_monnam, name_from_player } from './do_name.js';
+import { y_monnam, name_from_player, some_mon_nam } from './do_name.js';
 // role.js imports only gstate/rng/const, so this is cycle-safe.
 import { roles, align_gname, align_str } from './role.js';
 // pickup.c lives in js/pickup.js.  The cycle back to this file is fine: both
@@ -7863,9 +7863,13 @@ export async function throwit(otmp, wep_mask, twoweap = false, oldslot = null) {
     }
     // C ref: dothrow.c throwit() — `if (!obj) return;` bhit() already disposed
     // of a missile that broke against iron bars.
+    const tetherOff = () => update_topl(`The tether comes off your ${body_part(0 /*ARM*/)}.`);
     if (land.gone) {
         /* bhit display cleanup was left with this caller for tethered_weapon */
-        if (tethered_weapon) await land.flash.end();
+        if (tethered_weapon) {
+            await tetherOff();
+            await land.flash.end();
+        }
         return ECMD_TIME;
     }
 
@@ -7879,7 +7883,10 @@ export async function throwit(otmp, wep_mask, twoweap = false, oldslot = null) {
     if (await DT.throwit_mon_hit(otmp, land.mon)) return ECMD_TIME;
     if (!game.thrownobj) {
         /* missile has already been handled */
-        if (tethered_weapon) await land.flash.end();
+        if (tethered_weapon) {
+            await tetherOff();
+            await land.flash.end();
+        }
         return ECMD_TIME;
     }
     if (u.uswallow && !returning_missile) {
@@ -7907,18 +7914,30 @@ export async function throwit(otmp, wep_mask, twoweap = false, oldslot = null) {
                 if (cansee(land.x, land.y)) newsym(land.x, land.y);
             } else {
                 let dmg = rn2(2);
+                if (tethered_weapon) {
+                    /* dothrow.c:1733 it's tethered, so it returns to inventory */
+                    otmp.owornmask = 0;
+                    const back = addinv_before(otmp, oldslot);
+                    await encumber_msg();
+                    if (((back.owornmask | 0) & QW_QUIVER) !== 0) setuqwep(null);
+                    if (cansee(land.x, land.y)) newsym(land.x, land.y);
+                }
+                const arm = body_part(0 /*ARM*/);
                 if (!dmg) {
                     const lev = Levitation_hero() ? 'beneath' : 'at';
                     const foot = makeplural(body_part(5 /*FOOT*/));
-                    await update_topl(Blinded_hero()
+                    await update_topl(tethered_weapon
+                        ? `Your tethered ${simpleonames(otmp)} snaps back but the tether slips from your ${arm}.`
+                        : Blinded_hero()
                         ? `Something lands ${lev} your ${foot}.`
                         : `${Tobjnam(otmp, 'return')} back to you, landing ${lev} your ${foot}.`);
                 } else {
                     dmg += rnd(3);
-                    await update_topl(Blinded_hero()
-                        ? `${Tobjnam(otmp, 'hit')} your ${body_part(0 /*ARM*/)}!`
-                        : `${Tobjnam(otmp, 'fly')} back toward you, hitting your ${
-                            body_part(0 /*ARM*/)}!`);
+                    await update_topl(tethered_weapon
+                        ? `Your tethered ${simpleonames(otmp)} returns and hits your ${arm}!`
+                        : Blinded_hero()
+                        ? `${Tobjnam(otmp, 'hit')} your ${arm}!`
+                        : `${Tobjnam(otmp, 'fly')} back toward you, hitting your ${arm}!`);
                     if (otmp.oartifact) {
                         const { artifact_hit } = await import('./artifact.js');
                         const mdmg = { d: dmg };
@@ -7926,7 +7945,10 @@ export async function throwit(otmp, wep_mask, twoweap = false, oldslot = null) {
                         dmg = mdmg.d;
                     }
                     await losehp_invent(Maybe_Half_Phys(dmg), killer_xname(otmp), 1 /* KILLED_BY */);
+                    if (tethered_weapon)
+                        await update_topl(`The ${s_suffix(simpleonames(otmp))} tether comes off your ${arm}.`);
                 }
+                if (tethered_weapon) return ECMD_TIME;
                 otmp.owornmask = 0;
                 if (u.uswallow) {
                     await DT.swallowit(otmp);
@@ -7947,7 +7969,7 @@ export async function throwit(otmp, wep_mask, twoweap = false, oldslot = null) {
         }
         // C ref: dothrow.c:1809. Failed return drops the weapon at its landing spot.
         if (tethered_weapon) {
-            await update_topl(`The tether comes off your ${body_part(0 /*ARM*/)}.`);
+            await tetherOff();
             await land.flash.end();
         } else {
             await update_topl(`${Tobjnam(otmp, 'fail')} to return!`);
@@ -9920,7 +9942,7 @@ function container_of(obj) {
 // — choose the payment method (menu for every menustyle but Traditional) and
 // then buy the picked items one at a time for as long as the money lasts.
 // Returns false when the caller must skip the thank-you message.
-async function pay_billed_items(shkp, ibill, stashed_gold, paidRef) {
+async function pay_billed_items(shkp, ibill, stashed_gold, paidRef, purchase) {
     const shk = await import('./shk.js');
     const eshkp = shkp.eshk;
     const ibillct = ibill.length;
@@ -9936,7 +9958,7 @@ async function pay_billed_items(shkp, ibill, stashed_gold, paidRef) {
     const ebillct = eshkp.billct;
     const more_than_one = (ebillct > 1 || (otmp && otmp.quan < bp.bquan)
                            || ibill[0].usedup === shk.UndisclosedContainer);
-    if ((umoney + (eshkp.credit || 0)) < shk.cheapest_item(ibillct, ibill)) {
+    if (!purchase && (umoney + (eshkp.credit || 0)) < shk.cheapest_item(ibillct, ibill)) {
         await update_topl(`You don't have enough gold to buy${
             more_than_one ? ' any of' : ''} the item${more_than_one ? 's' : ''} ${
             (ebillct > 1) ? "you've picked" : 'on your bill'}.`);
@@ -9951,7 +9973,15 @@ async function pay_billed_items(shkp, ibill, stashed_gold, paidRef) {
     if (game.iflags?.menu_requested) via_menu = !via_menu;
     let itemize = false, queuedpay = false;
     do {
-        if (via_menu) {
+        if (purchase) {
+            /* A partly used stack can have two bill lines. */
+            let price = 0;
+            for (const ib of ibill)
+                if (ib.obj === purchase) { ib.queuedpay = true; price += ib.cost; }
+            if (await shk.insufficient_funds(shkp, purchase, price)) return false;
+            queuedpay = true;
+            itemize = via_menu = false;
+        } else if (via_menu) {
             if (!await menu_pick_pay_items(ibill)) return true;
             queuedpay = true;
             itemize = false;
@@ -10001,10 +10031,11 @@ async function pay_billed_items(shkp, ibill, stashed_gold, paidRef) {
     return true;
 }
 
-// C ref: shk.c dopay():1743 — the 'p' command.  Finds the shopkeeper to pay,
-// settles any robbery debt / use-of-merchandise debit, then runs the itemized
-// bill through pay_billed_items().  ECMD_TIME only when something was paid.
-export async function dopay() {
+// C ref: shk.c pay_for():1786 (dopay() and ia_buy()) — the 'p' command, or
+// buying `purchase` from the inventory item-action menu.  Finds the shopkeeper
+// to pay, settles any robbery debt / use-of-merchandise debit, then runs the
+// itemized bill through pay_billed_items().  ECMD_TIME only when something was paid.
+export async function dopay(purchase = null) {
     const shk = await import('./shk.js');
     const { m_next2u } = await import('./monmove.js');
     const { canspotmon } = await import('./uhitm.js');
@@ -10032,7 +10063,21 @@ export async function dopay() {
     // C ref: youprop.h Blind_telepat == HTelepat || ETelepat (prop.h TELEPAT=30)
     const blind_telepat = Blind_telepat();
     let shkp = null;
-    if (nxtm && nexttosk === 1) {
+    if (purchase) {
+        if (!resident || !shk.onbill(purchase, resident)) {
+            await pline("This item is not on this shop's bill.");
+            return ECMD_OK;
+        }
+        if (!m_next2u(resident) && !canspotmon(resident)) {
+            await pline('You cannot see the shopkeeper to pay.');
+            return ECMD_OK;
+        }
+        if (resident.eshk.debit) {
+            await pline('You must settle your shop debt first.');
+            return ECMD_OK;
+        }
+        shkp = resident;
+    } else if (nxtm && nexttosk === 1) {
         shkp = nxtm;
     } else if ((!sk && (!blind || blind_telepat)) || (!blind && !seensk)) {
         await pline('There appears to be no shopkeeper here to receive your payment.');
@@ -10191,7 +10236,7 @@ export async function dopay() {
     if (eshkp.billct) {
         const ibill = shk.make_itemized_bill(shkp);
         if (ibill.length
-            && !await pay_billed_items(shkp, ibill, stashed_gold, paidRef))
+            && !await pay_billed_items(shkp, ibill, stashed_gold, paidRef, purchase))
             pay_done = false;               /* skip thank you message */
     }
 
@@ -10200,6 +10245,13 @@ export async function dopay() {
     if (paidRef.paid) update_inventory();
     if (game.iflags) game.iflags.menu_requested = false;
     return paidRef.paid ? ECMD_TIME : ECMD_OK;
+}
+
+// C ref: shk.c ia_buy() (#altbuy) — consume the inventory action's selection
+// before any billing prompt, then pay for that item alone.
+export async function ia_buy() {
+    const obj = await getobj('buy', (o) => (o?.unpaid ? GETOBJ_SUGGEST : GETOBJ_EXCLUDE));
+    return obj?.unpaid ? dopay(obj) : ECMD_CANCEL;
 }
 
 // C ref: do.c dropz(obj, with_impact):807 — the real floor-placement
@@ -11260,7 +11312,9 @@ function itemactions_list(otmp) {
         else if (otmp.otyp === LOCK_PICK || otmp.otyp === CREDIT_CARD
                  || otmp.otyp === SKELETON_KEY) alabel = 'Use this tool to pick a lock';
         else if (otmp.otyp === TINNING_KIT) alabel = 'Use this kit to tin a corpse';
-        else if (otmp.otyp === LEASH) alabel = 'Tie a pet to this leash';
+        else if (otmp.otyp === LEASH) /* iactions.c:334 (dfd6e0739) */
+            alabel = !otmp.leashmon ? 'Attach this leash to a pet'
+                : `Detach this leash from ${some_mon_nam(fmon_list().find((m) => m.m_id === otmp.leashmon))}`;
         else if (otmp.otyp === SADDLE) alabel = 'Place this saddle on a pet';
         else if (otmp.otyp === MAGIC_WHISTLE || otmp.otyp === TIN_WHISTLE)
             alabel = 'Blow this whistle';
@@ -11870,15 +11924,20 @@ async function itemactions_run(otmp, act, getDir) {
         await recordRepeat('dofire');
         return await dofire(getDir ?? (await import('./cmd.js')).getdir);
     case IA_SACRIFICE: {
-        await recordRepeat('dosacrifice');
+        // C: m-prefix, so the carried item is offered, not one on the altar.
+        await recordRepeat('do_reqmenu', 'dosacrifice');
         seedInvlet();
         const { dosacrifice } = await import('./pray.js');
-        return (await dosacrifice()) === 1 ? ECMD_TIME : ECMD_OK;
+        const iflags = game.iflags || (game.iflags = {});
+        iflags.menu_requested = true;
+        try { return (await dosacrifice()) === 1 ? ECMD_TIME : ECMD_OK; }
+        finally { iflags.menu_requested = false; }
     }
-    case IA_BUY_OBJ:
-        await recordRepeat('dopay');
+    case IA_BUY_OBJ: {
+        await recordRepeat('ia_buy');
         seedInvlet();
-        return (await dopay()) === ECMD_TIME ? ECMD_TIME : ECMD_OK;
+        return (await ia_buy()) === ECMD_TIME ? ECMD_TIME : ECMD_OK;
+    }
     case IA_QUAFF_OBJ: {
         // C: m-prefix so a fountain/sink here is ignored.
         await recordRepeat('do_reqmenu', 'dodrink');
@@ -14071,7 +14130,9 @@ function strsubst_first(bp, orig, repl) {
 // inserting "trapped" before the lock state of a trapped box.
 export function cinv_doname(obj) {
     let result = doname(obj);
-    if (obj?.otrapped && result.length + 'trapped '.length <= 127) {
+    /* invent.c:5454 (9d18b45ff): doname() already says "trapped" when known */
+    if (obj?.otrapped && !(is_lockbox_otyp(obj.otyp) && obj.tknown && obj.dknown)
+        && result.length + 'trapped '.length <= 127) {
         const lc = result.toLowerCase();
         const p = lc.indexOf(' locked'), q = lc.indexOf(' unlocked');
         if (p >= 0 && (q < 0 || p < q))

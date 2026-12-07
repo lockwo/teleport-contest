@@ -5383,7 +5383,7 @@ export function probe_objchain(otmp) {
             o.lknown = 1;
             if (!SchroedingersBox_z(o))
                 o.cknown = 1;
-        } else if (o.otyp === TIN) {
+        } else if (o.otyp === TIN || o.otyp === EGG) { /* 49b203ed8 */
             o.known = 1;
         }
     }

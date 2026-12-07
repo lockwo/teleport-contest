@@ -58,7 +58,7 @@ import { depth, highc, upstart } from './hacklib.js';
 import { fuzzymatch, strstri } from './objnam.js';
 import { clr2colorname, query_color, query_attr } from './coloratt.js';
 import { pline, impossible, status_hold, rogue_symset, symOverrideRaw } from './display.js';
-import { Hallucination_u } from './display.js';
+import { Hallucination_u, reuse_equal } from './display.js';
 import { pmname_of_pmidx, name_to_pmidx } from './makemon.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading,
          end_menu, select_menu, nul_glyphinfo, menu_ctx } from './windows.js';
@@ -850,7 +850,7 @@ const INITBLSTATS_ROWS = [
     ['gold', ' %s', ANY_LONG, 40, -1, BL_GOLD],
     ['power', ' Pw:%s', ANY_INT, 10, BL_ENEMAX, BL_ENE],
     ['power-max', '(%s)', ANY_INT, 10, -1, BL_ENEMAX],
-    ['experience-level', ' Xp:%s', ANY_INT, 10, BL_EXP, BL_XP],
+    ['experience-level', ' Xp:%s', ANY_INT, 10, BL_XP, BL_XP],
     ['armor-class', ' AC:%s', ANY_INT, 10, -1, BL_AC],
     ['HD', ' HD:%s', ANY_INT, 10, -1, BL_HD],
     ['time', ' T:%s', ANY_LONG, 30, -1, BL_TIME],
@@ -861,12 +861,12 @@ const INITBLSTATS_ROWS = [
     ['dungeon-level', '%s', ANY_STR, MAXVALWIDTH, -1, BL_LEVELDESC],
     ['experience', '/%s', ANY_LONG, 30, BL_EXP, BL_EXP],
     ['condition', '%s', ANY_MASK32, 0, -1, BL_CONDITION],
-    /* blstat[][BL_VERS] is an int copy of flags.versinfo (0...7) */
-    ['version', ' %s', ANY_STR, MAXVALWIDTH, -1, BL_VERS],
     ['weapon', ' %s', ANY_STR, 20, -1, BL_WEAPON],
     ['armor', ' %s', ANY_STR, 20, -1, BL_ARMOR],
     /* terrain is tracked by a number but 'string' allows text matching */
     ['terrain', ' %s', ANY_STR, 20, -1, BL_TERRAIN],
+    /* blstat[][BL_VERS] is an int copy of flags.versinfo (0...7) */
+    ['version', ' %s', ANY_STR, MAXVALWIDTH, -1, BL_VERS],
 ];
 const initblstats = INITBLSTATS_ROWS.map((r) => ({
     fldname: r[0], fldfmt: r[1], time: 0, chg: false,
@@ -1123,9 +1123,10 @@ function engine_snapshot() {
 function engine_restore(sv) {
     for (let k = 0; k < sv.bl.length; k++)
         for (let f = 0; f < sv.bl[k].length; f++) {
-            const e = gb.blstats[k][f];
-            for (const key of Object.keys(e)) if (!(key in sv.bl[k][f])) delete e[key];
-            Object.assign(e, sv.bl[k][f]);
+            const e = gb.blstats[k][f], s = sv.bl[k][f];
+            for (const key of Object.keys(e)) if (!(key in s)) delete e[key];
+            // unchanged a/rawval objects stay, so undo snapshots share them
+            Object.assign(e, s, { a: reuse_equal(e.a, s.a), rawval: reuse_equal(e.rawval, s.rawval) });
         }
     gn.now_or_before_idx = sv.idx; gu.update_all = sv.ua;
     Object.assign(tty_hl, sv.hl);
@@ -3439,8 +3440,10 @@ export async function status_hilite_menu() {
             const any = zeroany();
             any.a_int = fld + 1;
             any.a_void = fld + 1;
-            buf = padr(initblstats[i].fldname, 18);
-            if (count) buf += ` (${count} defined)`;
+            /* botl.c:4542 (b08c4f92b) */
+            buf = game.iflags?.menu_tab_sep ? `${initblstats[i].fldname}\t`
+                : `${padr(initblstats[i].fldname, 18)} `;
+            if (count) buf += `(${count} defined)`;
             add_menu(tmpwin, nul_glyphinfo, any, 0, 0, ATR_NONE,
                      clr, buf, MENU_ITEMFLAGS_NONE);
         }

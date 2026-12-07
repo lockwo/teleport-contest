@@ -2740,6 +2740,8 @@ export async function food_disappears(obj) {
     const ctx = (game.context = game.context || {});
     if (ctx.victual && obj === ctx.victual.piece)
         ctx.victual = { piece: null, o_id: 0 };     /* zero_victual */
+    if (ctx.tin && obj === ctx.tin.tin) /* eat.c:401 (05733d28f) */
+        ctx.tin.tin = null, ctx.tin.o_id = 0;
     const { obj_stop_timers } = await import('./timeout.js');
     await obj_stop_timers(obj);
 }

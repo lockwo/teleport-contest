@@ -6985,7 +6985,7 @@ const EF_FUNCT = {
     runeast: 'do_run_east', runsoutheast: 'do_run_southeast',
     runsouth: 'do_run_south', runsouthwest: 'do_run_southwest',
     clicklook: 'doclicklook', mouseaction: 'domouseaction',
-    altadjust: 'adjust_split', altdip: 'dip_into',
+    altadjust: 'adjust_split', altdip: 'dip_into', altbuy: 'ia_buy',
     alttakeoff: 'ia_dotakeoff', altunwield: 'remarm_swapwep',
 };
 // C ref: cmd.c extcmdlist[] f_text column — only #search and #wait carry one.
@@ -7632,7 +7632,9 @@ export async function doextlist() {
                     flat.push({ text: headings[pass], ...menuHeadStyle() });
                     menushown[pass] = 1;
                 }
-                buf = ' ' + efp.ef_txt.padEnd(14) + ' '
+                buf = game.iflags?.menu_tab_sep /* cmd.c:677 (b52ea09e2) */
+                    ? ` ${efp.ef_txt}\t${doc_extcmd_flagstr(efp)}\t${cmd_desc}`
+                    : ' ' + efp.ef_txt.padEnd(14) + ' '
                     + String(doc_extcmd_flagstr(efp)).padStart(4)
                     + ' ' + cmd_desc;
                 push(buf);
@@ -8345,7 +8347,9 @@ export async function handler_rebind_keys_add(keyfirst) {
                 return;
         }
 
-        prevcmd = cmdbind_get(key);
+        /* remember the command, not the binding; binding overwrites it in place */
+        const wasbound = !!cmdbind_get(key);
+        prevcmd = cmdbind_get(key)?.cmd;
 
         const errors = [];
         const bound = cmd_bind_key(key, cmdstr, true, errors);
@@ -8355,10 +8359,10 @@ export async function handler_rebind_keys_add(keyfirst) {
             /* the rc-derived inputs the table is rebuilt from must keep it */
             (game.keybind ||= {})[String.fromCharCode(key)] = cmdstr;
             cmd_binds_sig = cmd_binds_signature();
-            if (prevcmd && prevcmd.cmd !== ec) {
+            if (wasbound && prevcmd !== ec) {
                 await pline(`Changed key '${cmd_key2txt(key)}' from `
-                    + `"${prevcmd.cmd.ef_txt}" to "${cmdstr}".`);
-            } else if (!prevcmd) {
+                    + `"${prevcmd.ef_txt}" to "${cmdstr}".`);
+            } else if (!wasbound) {
                 await pline(`Bound key '${cmd_key2txt(key)}' to "${cmdstr}".`);
             }
         } else {
@@ -8458,8 +8462,7 @@ export async function handler_rebind_keys() {
     }
 }
 
-// C ref: cmd.c:2208 count_bind_keys() — js/options.js owns that exported name;
-// this is the C-shaped one over the Cmd_bind list above.
+// C ref: cmd.c:2208 count_bind_keys(), the options menu's "bind keys" count.
 function cmd_count_bind_keys() {
     cmd_binds_init_once();
     let bind = gc_Cmd.cmdbinds;
@@ -8482,6 +8485,7 @@ function cmd_count_bind_keys() {
 
     return nbinds;
 }
+hooks.count_bind_keys = cmd_count_bind_keys; /* doset.js cannot import cmd.js */
 
 // C ref: cmd.c:2449 handler_change_autocompletions().
 export async function handler_change_autocompletions() {

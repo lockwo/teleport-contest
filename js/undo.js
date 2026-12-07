@@ -116,7 +116,8 @@ function sameTyped(a, b) {
 // declarations); its saved part is game.moduleState.
 const NONE = [];
 const isRef = (v) => typeof v === 'object' && v !== null && v !== game.storage && v !== game.extensions;
-function readContents(o) {
+// The keys and refs of `old`, o's previous contents, are shared when equal.
+function readContents(o, old) {
     let keys = null, vals, refs = NONE;
     if (Array.isArray(o) || ArrayBuffer.isView(o)) vals = o.slice();
     else if (o instanceof Vars) vals = o.get();
@@ -124,7 +125,10 @@ function readContents(o) {
     else if (o instanceof Map) { keys = [...o.keys()]; vals = [...o.values()]; refs = keys.filter(isRef); }
     else { keys = Object.keys(o); vals = Object.values(o); }
     if (!ArrayBuffer.isView(o)) refs = refs.concat(vals.filter(isRef));
-    return { keys, vals, refs: refs.length ? refs : NONE, mark: 0, cur: true };
+    if (old?.keys && sameList(old.keys, keys)) keys = old.keys;
+    if (!refs.length) refs = NONE;
+    else if (old && sameList(old.refs, refs)) refs = old.refs;
+    return { keys, vals, refs, mark: 0, cur: true };
 }
 
 // Whether o still has the contents c.
@@ -153,7 +157,7 @@ function walkReachable(todo, mark, hint, seen, stop) {
         if (c?.mark === mark) continue;
         if (!c || c.mark !== seen && !unchanged(o, c)) {
             if (c) c.cur = false;
-            lastSaved.set(o, c = readContents(o));
+            lastSaved.set(o, c = readContents(o, c));
         }
         c.mark = mark;
         part.push(o, c);
@@ -191,9 +195,10 @@ function captureState() {
     return lastSnapshot = snap;
 }
 
-// Drop the objects that left the game once they are over half of lastSaved.
+// Drop the objects that left the game once they are over a fifth of
+// lastSaved (a part holds two entries per object).
 function dropDepartedObjects(snap) {
-    if (lastSaved.size <= snap.reduce((n, part) => n + part.length, 0)) return;
+    if (8 * lastSaved.size <= 5 * snap.reduce((n, part) => n + part.length, 0)) return;
     for (const c of lastSaved.values()) c.cur = false;
     lastSaved = new Map();
     for (const part of snap) for (let i = 0; i < part.length; i += 2) markCurrent(part[i], part[i + 1]);

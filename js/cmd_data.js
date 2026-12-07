@@ -177,6 +177,7 @@ export const EXTCMD_TABLE = [
     { key: 0, txt: "mouseaction", desc: "", flags: "INTERNALCMD | MOUSECMD" },
     { key: 0, txt: "altadjust", desc: "", flags: "INTERNALCMD" },
     { key: 0, txt: "altdip", desc: "", flags: "INTERNALCMD" },
+    { key: 0, txt: "altbuy", desc: "", flags: "INTERNALCMD" },
     { key: 0, txt: "alttakeoff", desc: "", flags: "INTERNALCMD" },
     { key: 0, txt: "altunwield", desc: "", flags: "INTERNALCMD" },
 ];

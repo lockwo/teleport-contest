@@ -2154,14 +2154,14 @@ export function place_object(otmp, x, y) {
     return otmp;
 }
 
-// C ref: restore.c find_lev_obj() -> mkobj.c place_object():2356 while a level
-// is being read back by getlev().  rest_rooms() has just nulled every room's
-// `resident`, so costly_spot() and costly_adjacent() are false for every floor
-// object and place_object() clears its no_charge.  The port's reference-swap
-// level reload and its JSON save restore never run find_lev_obj(), so they call
-// this instead.
+// C ref: restore.c:1231 getlev() -> find_lev_obj() -> place_object():2356,
+// which upstream 055caaffb moved after set_residency(): no_charge goods stay
+// no_charge while their shop is tended.  The port's reference-swap level
+// reload and its JSON save restore never run find_lev_obj(), so they call this
+// instead for the level that has just become current.
 export function clear_no_charge_on_getlev(level) {
-    for (const otmp of (level?.objects || [])) otmp.no_charge = 0;
+    for (const otmp of (level?.objects || []))
+        if (otmp.no_charge && hooks.no_charge_off_shop?.(otmp, otmp.ox, otmp.oy)) otmp.no_charge = 0;
 }
 
 // C ref: mkobj.c add_to_container(container, obj) — obj must be free; merge
@@ -3402,7 +3402,13 @@ export async function shrink_glob(obj, expire_time) {
             obj.owt = 0;
             await shrinking_glob_gone(obj);
         } else {
-            obj.owt = (obj.owt | 0) - delta;
+            const old_owt = obj.owt | 0;
+            obj.owt = old_owt - delta;
+            /* mkobj.c:1550 (f6a592b7f): nutrition left shrinks by the same share */
+            if (old_owt && obj.oeaten) {
+                const red = Math.trunc(((100 - Math.trunc(obj.owt * 100 / old_owt)) * obj.oeaten + 50) / 100);
+                if (red <= obj.oeaten) obj.oeaten -= red;
+            }
             if (contnr) container_weight(contnr);
             start_glob_timeout(obj, moddelta);
         }

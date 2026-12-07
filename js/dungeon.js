@@ -3029,13 +3029,12 @@ export function count_feat_lastseentyp(mptr, x, y) {
          *  once their structure's main entrance has been seen. */
     case DOOR:
         if (Is_knox_level(game.u?.uz)) {
-            let ty;
-            const tx = x - 4;
-
-            /* Throne is four columns to left, either directly in line or one
-             * row higher or lower, and doesn't have to have been seen yet. */
-            for (ty = y - 1; ty <= y + 1; ++ty)
-                if (isok(tx, ty) && IS_THRONE(game.level?.at(tx, ty)?.typ)) {
+            /* Throne is four columns away (knox.lua can be flipped), either
+             * directly in line or one row higher or lower, and doesn't have
+             * to have been seen yet. */
+            const throne = (tx, ty) => isok(tx, ty) && IS_THRONE(game.level?.at(tx, ty)?.typ);
+            for (let ty = y - 1; ty <= y + 1; ++ty)
+                if (throne(x - 4, ty) || throne(x + 4, ty)) {
                     mptr.flags.ludios = 1;
                     break;
                 }

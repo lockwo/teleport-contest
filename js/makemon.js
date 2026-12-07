@@ -4393,7 +4393,7 @@ export function adj_erinys(abuse) {
     if (abuse > 50) atk[2] = [AT_MAGC, AD_SPEL, 3, 4];    /* third (spellcasting) attack */
     MFLAGS1[idx] = f1;
     MATTK[idx] = atk;
-    pm.mlevel = Math.min(7 + abuse, 50);
+    pm.mlevel = Math.min(7 + abuse, 49); /* mon.c:5970: 50+ is special */
     pm.difficulty = Math.min(10 + Math.trunc(abuse / 3), 25);
 }
 

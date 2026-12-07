@@ -3712,7 +3712,7 @@ async function disarm_box(box, force, confused) {
         exercise(A_DEX, true);
     } else {
         await pline(`That ${xname(box)} was not trapped.`);
-        box.tknown = 0;
+        box.tknown = 1; /* known not trapped (38064d0dc) */
     }
 }
 
@@ -3720,9 +3720,13 @@ async function disarm_box(box, force, confused) {
 async function untrap_box(box, force, confused) {
     const u = game.u;
     const { ynq } = await import('./invent.js');
+    if (box.tknown && !box.otrapped) {
+        await pline(`You know ${the(xname(box))} is not trapped.`);
+        return;
+    }
     if ((box.otrapped
          && (force || (!confused && rn2(MAXULEV + 1 - (u.ulevel | 0)) < 10)))
-        || box.tknown
+        || (box.tknown && box.otrapped)
         || (!force && confused && !rn2(3))) {
         if (!(box.tknown && box.dknown))
             await pline(`You find a trap on ${the(xname(box))}!`);
@@ -3792,7 +3796,8 @@ export async function untrap_at(x, y, force, autounlock_door = false) {
     if (here)
         for (const o of (game.level?.objects || []))
             if (o.where === OBJ_FLOOR && o.ox === x && o.oy === y
-                && Is_box_otyp(o.otyp) && ++boxcnt > 1) break;
+                && Is_box_otyp(o.otyp) && !(o.tknown && !o.otrapped)
+                && ++boxcnt > 1) break;
 
     let deal_with_floor_trap = can_reach_floor(false);
     const floor_reachable = deal_with_floor_trap && !autounlock_door;
@@ -3878,14 +3883,16 @@ export async function untrap_at(x, y, force, autounlock_door = false) {
                   && Is_box_otyp(otmp.otyp))) continue;
             const { safe_qbuf } = await import('./pickup.js');
             const { ansimpleoname } = await import('./invent.js');
-            const q = (otmp.tknown && otmp.dknown)
+            if (otmp.tknown && !otmp.otrapped) continue;
+            const known = otmp.tknown && otmp.otrapped && otmp.dknown;
+            const q = known
                 ? safe_qbuf('Disarm this ', null, otmp, xname, ansimpleoname, 'a box')
                 : safe_qbuf('There is ', ' here.  Check it for traps?', otmp,
                             obj_doname, ansimpleoname, 'a box');
             const c = await ynq(q);
             if (c === 'q') return 0;
             if (c === 'y') {
-                if (otmp.tknown && otmp.dknown) await disarm_box(otmp, force, confused);
+                if (known) await disarm_box(otmp, force, confused);
                 else await untrap_box(otmp, force, confused);
                 return 1; /* even for 'no' at the "Disarm it?" prompt */
             }

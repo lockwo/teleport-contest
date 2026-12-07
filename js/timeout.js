@@ -474,9 +474,11 @@ async function expire_sleepy() {
     }
 }
 
-// C ref: timeout.c case GLIB — make_glib(0) updates persistent inventory.
+// C ref: timeout.c case GLIB — make_glib(0) updates persistent inventory.  Glib
+// is already 0, so it sets no disp.botl and the status keeps showing Slip.
 async function expire_glib() {
     const { make_glib } = await import('./potion.js');
+    if (!game.botl && !game.botlx) status_hold('glib', true);
     await make_glib(0);
 }
 

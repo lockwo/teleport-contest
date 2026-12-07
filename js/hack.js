@@ -5376,7 +5376,7 @@ export function notice_mon_text(mtmp) {
         if (spot && !mtmp.mspotted && !DEADMONSTER(mtmp)) {
             mtmp.mspotted = true;
             const nam = x_monnam(mtmp,
-                                 mtmp.mtame ? ARTICLE_YOUR
+                                 (mtmp.mtame && !Hallucination_u()) ? ARTICLE_YOUR /* 228576628 */
                                  : (!has_mgivenname(mtmp)
                                     && !type_is_pname(mtmp.data)) ? ARTICLE_A
                                  : ARTICLE_NONE,

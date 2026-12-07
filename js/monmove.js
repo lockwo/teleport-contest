@@ -5249,6 +5249,8 @@ export async function m_consume_obj(mtmp, otmp) {
         const heal = ofood && fcn === _name_to_pmidx_cf('nurse');
         const eyes = otyp === CARROT_OTYP;
         const mstone = mstoning_obj(otmp);
+        /* not 'corpsenm', which is only set for corpses */
+        const pyroegg = otyp === EGG_OTYP && otmp.corpsenm === _name_to_pmidx_cf('pyrolisk');
         delobj(otmp); /* munch */
         if (poly || slimer) {
             const ptr = slimer ? monster_by_pmidx(_name_to_pmidx_cf('green slime')) : null;
@@ -5280,7 +5282,7 @@ export async function m_consume_obj(mtmp, otmp) {
             const { quickmimic } = await import('./dogmove.js');
             await quickmimic(mtmp);
         }
-        if (otyp === EGG_OTYP && corpsenm === _name_to_pmidx_cf('pyrolisk')) {
+        if (pyroegg) {
             const { explode } = await import('./explode.js');
             await explode(mtmp.mx, mtmp.my, -11, d(3, 6), 0, 5 /* EXPL_FIERY */);
         }
@@ -5359,6 +5361,7 @@ async function meatobj(mtmp) {
     const original_ptr = mtmp.data;
     const { floor_object_name, obj_doname, distant_name_pub }
         = await import('./invent.js');
+    let pyroegg = false;
     for (const otmp of objPileAt(mtmp.mx, mtmp.my)) {
         // avoid special items (mines'/sokoban prize) — never populated here.
         if (is_mines_prize(otmp) || is_soko_prize(otmp)) continue;
@@ -5405,6 +5408,7 @@ async function meatobj(mtmp) {
         } else {
             // devour
             count++;
+            pyroegg = otmp.otyp === EGG_OTYP && otmp.corpsenm === _name_to_pmidx_cf('pyrolisk');
             if (cansee(mtmp.mx, mtmp.my)) {
                 // C ref: mon.c:1614 -- distant_name(otmp, doname) runs even when
                 // !verbose (its dknown side effect), and a far scroll reads
@@ -5426,6 +5430,8 @@ async function meatobj(mtmp) {
         }
         /* Engulf & devour is instant, so don't set meating */
         if (mtmp.minvis) newsym(mtmp.mx, mtmp.my);
+        /* a pyrolisk egg's explosion can burn up the rest of the pile, so stop */
+        if (pyroegg) break;
     }
     if (ecount > 0 && verbose) {
         if (cansee(mtmp.mx, mtmp.my) && engulfMsg)
