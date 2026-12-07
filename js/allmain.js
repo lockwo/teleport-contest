@@ -13,7 +13,7 @@ import { rn2, rnd, rn1 } from './rng.js';
 import { nhgetch } from './input.js';
 import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
 import { mklev, l_nhcore_init, u_on_upstairs, makelevel_fill_and_mineralize } from './mklev.js';
-import { makedog } from './dog.js';
+import { makedog, update_mlstmv } from './dog.js';
 import { rhack, domove, dosearch, dosearch0, donull, monster_nearby, finish_do_repeat } from './cmd.js';
 import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, update_topl, have_warning, m_at, status_hold, bot_snapshot } from './display.js';
 import { disp_cell_color } from './display.js';
@@ -52,7 +52,7 @@ import { exercise, acurr_eff, change_luck } from './attrib.js';
 import { settrack } from './track.js';
 import { nh_timeout, do_storms } from './timeout.js';
 import { genTutorialLevel } from './tutorial.js';
-import { find_level } from './dungeon.js';
+import { find_level, recalc_mapseen } from './dungeon.js';
 import { livelog_printf, LL_ACHIEVE, LL_DEBUG } from './livelog.js';
 import { check_special_room } from './shkroom.js';
 import { runtime_info_init } from './mdlib.js';
@@ -569,8 +569,14 @@ async function enter_tutorial_level() {
     // Tourist's new-level more_experienced(): the saved copy of `u` (restored
     // verbatim on tutorial exit) must not include the tutorial's XP.
     await sequester_inventory_for_tutorial();
-    // C ref: do.c goto_level() savelev() of the level being left: the hero's
-    // starting level is kept so leaving the tutorial re-enters it (not remade).
+    // C ref: do.c:1637,1642 goto_level() vision_recalc(2) and update_mlstmv() before savelev() of the
+    // level being left (whose lastseentyp genTutorialLevel() already set aside): the hero's starting
+    // level is kept so leaving the tutorial re-enters it (not remade).
+    const tutorialSeen = g.lastseentyp;
+    g.lastseentyp = g._tutorial_prev_lastseentyp;
+    vision_recalc(2);
+    await update_mlstmv();
+    g.lastseentyp = tutorialSeen;
     (g._level_store ||= {})[`${g.u.uz.dnum}:${g.u.uz.dlevel}`] = {
         level: g.level, stairs: g.stairs, omoves: g.moves ?? 0,
         billobjs: g.billobjs,
@@ -588,6 +594,7 @@ async function enter_tutorial_level() {
     g.billobjs = [];
     g.level = g._tutorial_level;
     g.stairs = g._tutorial_stairs || null;
+    [g.updest, g.dndest] = g._tutorial_dests;
     g.fmon = g.level.monsters;
     g._in_tutorial = true;
 
@@ -842,6 +849,8 @@ async function do_tutorial_goto() {
     // generation weights depend on.  We do NOT redraw the status line here, so
     // the recorded step-13 screen keeps the previous "Dlvl:1" line; the
     // "Tutorial:1" line appears once bot() runs at the deferred enter.
+    // C ref: do.c:1625 goto_level() recalc_mapseen() for the level being left, before mklev()
+    await recalc_mapseen();
     const sp = find_level('tut-1');
     const dest = sp?.dlevel || { dnum: g.tutorial_dnum ?? u.uz.dnum, dlevel: 1 };
     g.u.uz0 = { dnum: u.uz.dnum, dlevel: u.uz.dlevel };

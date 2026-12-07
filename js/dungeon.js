@@ -1545,8 +1545,9 @@ export async function build_overview_lines(final = 0, how = 0) {
     // and so never marks that departure level in _visited_levels/_level_store.
     // The end-of-game disclosure still needs to list it (a mapseen entry was
     // made for it when the hero's character was first placed there), so add
-    // it here from the one general-purpose field that survives the shortcut.
-    if (final && u?.ucamefrom) ledgers.add(`${u.ucamefrom.dnum}:${u.ucamefrom.dlevel}`);
+    // it here from the one general-purpose field that survives the shortcut
+    // (unset is C's zeroed d_level, as a restored game has it).
+    if (final && u?.ucamefrom?.dlevel) ledgers.add(`${u.ucamefrom.dnum}:${u.ucamefrom.dlevel}`);
 
     const parsed = Array.from(ledgers).map((ledger) => {
         const [dnum, dlevel] = ledger.split(':').map(Number);

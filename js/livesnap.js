@@ -88,13 +88,13 @@ import { align_gtitle, roles, races, aligns } from './role.js';
 import { WEAPON_ODIR } from './monmove.js';
 import { monster_by_pmidx } from './makemon.js';
 import { cls, docrt, flush_screen, msghist, remembered_cell, glyph_parts, glyph_from_parts, m_at, Hallucination_u,
-    canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, bg_attr, status_restored_init, has_color_or_default } from './display.js';
+    canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, show_swallow_cell, bg_attr, status_restored_init, has_color_or_default } from './display.js';
 import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { def_oc_syms } from './symbols.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
     OBJ_INVENT, MV_KNOWS_EGG, TIMEOUT, TIMER_OBJECT, MELT_ICE_AWAY, materialnm, CMDQ_KEY, CMDQ_EXTCMD, CMDQ_DIR,
-    CMDQ_USER_INPUT, CMDQ_INT, MCORPSENM, set_mcorpsenm, W_ARM, MON_MIGRATING, MON_LIMBO, OBJ_MIGRATING, I_SPECIAL,
+    CMDQ_USER_INPUT, CMDQ_INT, MCORPSENM, set_mcorpsenm, W_ARM, MON_MIGRATING, MON_LIMBO, MON_DETACH, OBJ_MIGRATING, I_SPECIAL,
     MAXULEV, MTSZ, G_GENOD, G_EXTINCT, CORPSTAT_GENDER, CORPSTAT_HISTORIC, M_AP_TYPMASK, M_AP_F_DKNOWN, MAXNROFROOMS, ROOMOFFSET,
     MAX_NUM_WORMS, MAX_TYPE, UTOTYPE_ATSTAIRS, UTOTYPE_FALLING, UTOTYPE_PORTAL, UTOTYPE_RMPORTAL, UTOTYPE_DEFERRED } from './const.js';
 // The kit's ruleset registry (phase2/state/nethack-5.0.0.json, FIELDS.md
@@ -111,7 +111,7 @@ import { TIMED_PROPS } from './timeout.js';
 import { HERO as YOU, LS_OBJECT, LS_MONSTER } from './light.js';
 import { p_skill_of, p_max_skill_of, p_advance_of, P_NAME } from './enhance.js';
 import { init_vision_globals, vision_reset } from './vision.js';
-import { create_region, mark_gas_cloud } from './region.js';
+import { create_region, mark_gas_cloud, gas_cloud_glyph } from './region.js';
 import { water_statics } from './mkmaze.js';
 import { LUA_VER } from './version.js';
 import { NUMMONS } from './disprng.js';
@@ -196,7 +196,9 @@ const CODECS = {
     monsterId: entityIdOf('monster'),
     fruitId: entityIdOf('fruit'),
     objectId: entityIdOf('object'),
-    monsterRef: codec((v) => (v ? { $ref: `#/entities/monsters/monster:${v}` } : null), (r) => (r ? entityNumber(r.$ref) : 0)),
+    // a leash (always carried, so in the global part) names its monster on the current level; null when it is not there
+    monsterRef: codec((v) => { const m = v && game.level.monsters.find((x) => x.m_id === v); return m ? monsterRef(m) : null; },
+        (r) => (r ? entityNumber(r.$ref) : 0)),
     species: codec((v) => (v >= 0 ? monsterKey(v) : null), (k) => (k == null ? NON_PM : monsterByKey(k))),
     alignment: keyOfValue(valued('alignment')),
     alignmentMask: codec((v) => ({ 1: 'chaotic', 2: 'neutral', 4: 'lawful' })[v & 7] ?? 'unaligned',
@@ -1024,9 +1026,13 @@ function importTimers(g, bundles) {
 
 // ---------------------------------------------------------------- LIGHT SOURCES
 // FIELDS.md 9.4, 10.2.  light.js hangs each level's chain off level.light_base;
-// lights on carried objects or on the hero travel with the hero (global).
+// a light whose target leaves with the hero or migrates (timeout.c:2558
+// obj_is_local(), mon_is_local()) is global, like the target's record.
 // A light is named for what it is attached to.
-const lightIsGlobal = (ls) => (ls.type === LS_OBJECT ? (game.invent ?? []).includes(ls.id) : ls.id === YOU);
+const isMigrating = (m) => (game.migrating_mons ?? []).includes(m);
+const objIsLocal = (o) => (o.where === OBJ_CONTAINED ? objIsLocal(o.ocontainer)
+    : o.where === OBJ_MINVENT ? !isMigrating(o.ocarry) : o.where !== OBJ_INVENT && o.where !== OBJ_MIGRATING);
+const lightIsGlobal = (ls) => ls.id === YOU || (ls.type === LS_OBJECT ? !objIsLocal(ls.id) : isMigrating(ls.id));
 function exportLights(bundles, levelParts, globalEntities) {
     const order = [];
     bundles.forEach(([levelId, { level }], i) => {
@@ -1052,14 +1058,14 @@ function importLights(record, bundles) {
     const make = (r, partId) => {
         const key = r.target?.$ref.split('/').pop();
         const id = !r.target ? YOU : r.target.$ref.includes('/objects/') ? objectsById.get(key)
-            : bundles.get(partId).level.monsters.find((m) => monsterId(m) === key);
+            : (partId ? bundles.get(partId).level.monsters : game.migrating_mons).find((m) => monsterId(m) === key);
         return { next: null, x: 0, y: 0, range: r.radius, type: r.target?.$ref.includes('/objects/') ? LS_OBJECT : LS_MONSTER, id, flags: 0 };
     };
     for (const [levelId, b] of bundles) {
         const refs = levelId === manifest.currentLevel
             ? (g.ordering?.lightSources ?? []).map((r) => r.$ref.split('#')).filter(([p]) => !p || p === levelId)
             : (parts[levelId].ordering?.lightSources ?? []).map((id) => [levelId, `/entities/lightSources/${id}`]);
-        b.level.light_base = refs.map(([p, path]) => make((p ? parts[p] : g).entities.lightSources[path.split('/').pop()], p || levelId));
+        b.level.light_base = refs.map(([p, path]) => make((p ? parts[p] : g).entities.lightSources[path.split('/').pop()], p));
     }
 }
 
@@ -1262,8 +1268,8 @@ function exportMap(lev, lastseentyp) {
     }
     const glyphs = [], seen = [];
     // display.c map_object(): while hallucinating a statue is drawn as a random monster
-    // but remembered as a random object; the drawn monster goes to drawnGlyphs instead.
-    forCells(lev, (l, x, y) => { glyphs.push(wireGlyph(l.disp_hstatue && l.disp_objglyph !== undefined ? l.disp_objglyph : l.glyph)); seen.push(TERRAIN[lastseentyp?.[x]?.[y] | 0]); });
+    // (disp_objglyph, a drawnGlyphs entry) but remembered as a random object (glyph).
+    forCells(lev, (l, x, y) => { glyphs.push(wireGlyph(l.glyph)); seen.push(TERRAIN[lastseentyp?.[x]?.[y] | 0]); });
     if (glyphs.some((g) => g.kind !== 'unexplored')) memory.rememberedGlyph = glyphs;
     if (seen.some((t) => t !== 'stone')) memory.lastSeenTerrain = seen;
     return { width: COLNO, height: ROWNO, cellOrder: 'row-major-yx', columns, memory };
@@ -1409,14 +1415,20 @@ function importMigration(m, rec) {
 }
 function exportMonster(m) {
     const rec = exportFields(m, MONSTER, {
-        species: monsterKey(m.data.pmidx), placement: 'floor',
+        // m_detach() (mon.c:2808) marks a dead monster MON_DETACH until dmonsfree(): FIELDS.md placement `deleted`
+        species: monsterKey(m.data.pmidx), placement: m.mstate & MON_DETACH ? 'deleted' : 'floor',
         inventory: (m.minvent || []).map(objectId), wielded: m.mw ? ref('objects', objectId(m.mw)) : null,
         extra: { givenName: m.mextra?.mgivenname || null }, gearRecheckPending: !!(m.misc_worn_check & I_SPECIAL),
     });
     if (m.mstate & MON_MIGRATING) exportMigration(m, rec);
-    // the species of a mimicked corpse, statue, ... (mextra.mcorpsenm)
-    if ((m.m_ap_type & 7) === 2 && SPECIES_OBJECTS.has(stateKind(m.mappearance)))
-        rec.appearance.objectSpecies = MCORPSENM(m) >= 0 ? monsterKey(MCORPSENM(m)) : null;
+    // the detail mextra.mcorpsenm holds for the current appearance (makemon.c set_mimic_sym):
+    // a mimicked corpse's species, slime mold's fruit, altar's alignment mask
+    const { kind, value } = rec.appearance, mc = MCORPSENM(m);
+    if (kind === 'object' && SPECIES_OBJECTS.has(stateKind(m.mappearance)))
+        rec.appearance.objectSpecies = mc >= 0 ? monsterKey(mc) : null;
+    if (kind === 'object' && value === 'slime mold') rec.appearance.fruit = `fruit:${mc}`;
+    if (kind === 'map feature' && value === 'altar')
+        rec.appearance.altarAlignment = Object.keys(ALTAR_MASKS).find((k) => ALTAR_MASKS[k] === mc);
     if (m.edog) rec.extra.pet = exportFields(m.edog, PET, { parentMonster: monsterId(m) });
     for (const [wire, member, table] of EXTRAS) {
         const e = m[member] ?? m.mextra?.[member];
@@ -1430,8 +1442,12 @@ function importMonster(rec) {
     const mnum = monsterByKey(rec.species);
     const m = importFields({ mnum, data: monster_by_pmidx(mnum), mtrack: [], mstate: 0, cham: NON_PM }, MONSTER, rec);
     if (rec.gearRecheckPending) m.misc_worn_check |= I_SPECIAL;
+    if (rec.placement === 'deleted') m.mstate |= MON_DETACH;
     if (rec.destinationLevel) importMigration(m, rec);
-    if (rec.appearance?.objectSpecies) set_mcorpsenm(m, monsterByKey(rec.appearance.objectSpecies));
+    const { objectSpecies, fruit, altarAlignment } = rec.appearance ?? {};
+    if (objectSpecies) set_mcorpsenm(m, monsterByKey(objectSpecies));
+    if (fruit) set_mcorpsenm(m, entityNumber(fruit));
+    if (altarAlignment) set_mcorpsenm(m, ALTAR_MASKS[altarAlignment]);
     if (rec.extra?.givenName) (m.mextra ??= {}).mgivenname = rec.extra.givenName;
     if (rec.extra?.pet) m.edog = importFields({ parentmid: m.m_id, ogoal: { x: 0, y: 0 } }, PET, rec.extra.pet);
     for (const [wire, member, table] of EXTRAS) {
@@ -2174,13 +2190,24 @@ const lookalike = (l, x, y) => Array.from({ length: NUMMONS }, (_, pm) => pm).fi
     return c.ch === l.disp_ch && has_color_or_default(c.color, true) === (l.disp_glyph_color ?? l.disp_color)
         && !c.color === !!l.disp_dark; // CLR_BLACK draws dark
 });
+const SWALLOW_SYMBOLS = vocab('mapSymbol').filter((s) => s.startsWith('swallow '));
 function drawnGlyph(x, y, l) {
     const u = game.u, hero = x === u.ux && y === u.uy, m = hero ? null : m_at(x, y);
+    if (u.uswallow && !hero) {
+        // display.c swallowed(): the stomach box around the hero (its squares in
+        // tl..br order, the center skipped) over a cleared map
+        const box = (y - u.uy + 1) * 3 + x - u.ux + 1;
+        if (l.disp_swallow !== undefined) return { x, y, glyph: { kind: 'swallow', species: monsterKey(l.disp_swallow), symbol: SWALLOW_SYMBOLS[box > 4 ? box - 1 : box] } };
+        return glyph_parts(l.glyph).kind === 'unexplored' ? null : { x, y, glyph: { kind: 'unexplored' } };
+    }
     if (l.disp_warning) return { x, y, glyph: { kind: 'warning', level: +l.disp_ch } };
-    if (l.disp_region && !hero) return { x, y, glyph: { kind: 'terrain', symbol: l.disp_region === 'poison' ? 'poison cloud' : 'cloud' } };
+    if (l.disp_region && !hero) {
+        const cloud = { kind: 'terrain', symbol: l.disp_region === 'poison' ? 'poison cloud' : 'cloud' };
+        return glyphNumber(cloud) === l.glyph ? null : { x, y, glyph: cloud }; // a cloud square's memory is S_cloud
+    }
     if (!hero && !(l.disp_monster && m)) {
-        // The hallucinated statue above (its own glyph number is the drawn monster's).
-        if (l.disp_hstatue && l.disp_objglyph !== undefined) { const p = glyph_parts(l.glyph); if (p.kind === 'monster') return { x, y, glyph: { kind: 'monster', species: monsterKey(p.pm), gender: GENDER(p.female), presentation: 'normal' } }; }
+        // The hallucinated statue: the random monster drawn over its remembered object.
+        if (l.disp_hstatue && l.disp_objglyph !== undefined) { const p = glyph_parts(l.disp_objglyph); if (p.kind === 'monster') return { x, y, glyph: { kind: 'monster', species: monsterKey(p.pm), gender: GENDER(p.female), presentation: 'normal' } }; }
         return null;
     }
     const pm = hero ? u.umonnum : Hallucination_u() ? lookalike(l, x, y) ?? m.data.pmidx : m.data.pmidx;
@@ -2231,18 +2258,29 @@ function importPresentation(p, glyphs) {
         if (rg && !drawn.has(i)) show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg), false, !!rg.darkroom);
     });
     for (const { x, y, glyph } of p?.drawnGlyphs ?? []) {
-        // A monster entry where the hero or a monster stands: docrt already drew it (its own
-        // glyph is the remembered one); where none stands it is the hallucinated statue (C's
-        // gbuf shows the random monster without a monster on the square, display.c map_object()).
         const l = game.level.at(x, y), hero = x === game.u.ux && y === game.u.uy;
+        if (glyph.kind === 'swallow') { show_swallow_cell(x, y, SWALLOW_SYMBOLS.indexOf(glyph.symbol), monsterByKey(glyph.species)); continue; }
+        if (glyph.kind === 'unexplored') { if (l.disp_ch !== ' ') show_glyph_cell(x, y, ' ', NO_COLOR, false, 0); continue; }
+        // A monster entry where the hero or a monster stands: docrt already drew it (its own
+        // glyph is the remembered one) unless hallucinating; where none stands it is the
+        // hallucinated statue (C's gbuf shows the random monster without a monster on the
+        // square, display.c map_object()).
         const stands = glyph.kind === 'monster' && (hero || !!m_at(x, y));
-        const statue = glyph.kind === 'monster' && Hallucination_u() && !stands;
-        if (stands) continue;
         const halluc = glyph.kind === 'monster' && Hallucination_u() && !hero;
+        if (stands && !halluc) continue;
+        const statue = halluc && !stands;
+        if (glyph.kind === 'terrain' && glyph.symbol.endsWith('cloud')) {
+            // a gas cloud's show_glyph() (display.c show_region())
+            const poison = glyph.symbol === 'poison cloud', g = gas_cloud_glyph(poison);
+            show_glyph_cell(x, y, g.ch, g.color, false, 0);
+            l.disp_region = poison ? 'poison' : 'vapor';
+            continue;
+        }
         const c = halluc ? monsterCell(glyph, x, y) : remembered_cell(glyphNumber(glyph), x, y);
         if (c) show_glyph_cell(x, y, c.ch, c.color, false, 0);
         if (statue) { l.disp_hstatue = true; l.disp_objglyph = glyphNumber(glyph); continue; }
-        if (c) { l[halluc ? 'disp_monster' : 'disp_warning'] = true; l[halluc ? 'disp_warning' : 'disp_monster'] = false; }
+        if (halluc) l.disp_monster = true;
+        else l.disp_warning = glyph.kind === 'warning';
     }
     // A row's trailing blanks are not part of the text (FIELDS.md 14).
     const text = (p?.messageWindow?.currentMessages ?? []).join('\n').replace(/ +$/gm, '');
@@ -2364,6 +2402,8 @@ function importLevelParts(manifest, parts) {
     game._level_store = store;
     installLevelBundle(current);
     game.fmon = game.level.monsters;
+    // the dmonsfree() counter is the number of deleted nodes (FIELDS.md placement)
+    game.iflags.purge_monsters = game.fmon.filter((m) => m.mstate & MON_DETACH).length;
     return bundles;
 }
 
@@ -2550,16 +2590,19 @@ const importLock = (r) => r && { usedtime: r.usedTurns, chance: r.successChance,
 // on u (the ones only ever assigned there, worn-item bits included), and
 // reads both.
 const ON_HERO = new Set(['EFumbling', 'EWounded_legs', 'HFumbling', 'HHallucination', 'HWounded_legs']);
-// Other worn-item extrinsics and blockers are kept per property index in
-// u.uprops_extrinsic / u.uprops_blocked (setworn()).
-const BY_INDEX = { E: 'uprops_extrinsic', B: 'uprops_blocked' };
+// Worn-item extrinsics and blockers (the W_* bits) are kept per property index
+// in u.uprops_extrinsic / u.uprops_blocked (setworn()), where taking the item
+// off clears them; the named word keeps the other sources (I_SPECIAL,
+// FROMOUTSIDE blockers).
+const BY_INDEX = { E: 'uprops_extrinsic', B: 'uprops_blocked' }, WORN_BITS = 0xffffff;
 // Blue dragon armor's speed is do_wear.js's u.efastArm (C: EFast |= W_ARM).
 const propWord = (k, i) => (game.u.uprops?.[k] | 0) | (game.u[k] | 0) | (game.u[BY_INDEX[k[0]]]?.[i] | 0)
     | (k === 'EFast' && game.u.efastArm ? W_ARM : 0);
 function setPropWord(k, i, v) {
     const u = game.u, home = ON_HERO.has(k) ? u : (u.uprops ??= {});
-    if (v || home[k] != null) home[k] = v;
-    if (BY_INDEX[k[0]] && home !== u) (u[BY_INDEX[k[0]]] ??= {})[i] = v;
+    const indexed = BY_INDEX[k[0]] && home !== u, named = indexed ? v & ~WORN_BITS : v;
+    if (named || home[k] != null) home[k] = named;
+    if (indexed) (u[BY_INDEX[k[0]]] ??= {})[i] = v & WORN_BITS;
     if (k === 'EFast') u.efastArm = !!(v & W_ARM);
 }
 
@@ -2644,14 +2687,15 @@ function importHero(rec) {
     importSkills(rec.skills);
     u.uleft_handed = !!u.uhandedness;
     update_rank();
-    // The current form's own properties (FROMFORM), Upolyd and the status
-    // fields follow from the form; same speed, so umovement is kept.
-    u.data = monster_by_pmidx(u.umonnum);
-    set_uasmon();
     const monster = (r) => (r ? monsterIn(game.level, r) : null);
     u.usteed = monster(rec.riding?.steed);
     if (u.usteed) u.usteed.mridden = true;
     u.ustuck = monster(rec.swallowing?.stuckTo);
+    // The current form's own properties (FROMFORM), Upolyd and the status
+    // fields follow from the form (and the steed: polyself.c steed_vs_stealth());
+    // same speed, so umovement is kept.
+    u.data = monster_by_pmidx(u.umonnum);
+    set_uasmon();
     game.spl_book = importSpells(rec.spells);
 }
 

@@ -1018,8 +1018,10 @@ export async function rhack(key) {
         // dispatch-epilogue recording (see the bottom of this function) and
         // already restores the queue afterward so a second ^A repeats again.
         // C ref: cmd.c parse() reads a fresh command here; a key read after a
-        // g/G/m prefix is that command's continuation, not a new command.
-        if (!replay) game.awaiting_command = !game.context?._prefix_seen && !mPrefixSeen;
+        // g/G/m prefix is that command's continuation, not a new command, and
+        // one read while a modal window still shows is C's menu or text-window
+        // read (wintty.c process_menu_window(), dmore()), a prompt.
+        if (!replay) game.awaiting_command = !game.context?._prefix_seen && !mPrefixSeen && !game._modal_screen;
         key = replay ? replay.key : await nhgetch();
         // C ref: cmd.c readchar_core() ALTMETA arm — with rc `altmeta` on, a
         // bare ESC read at the START of a fresh top-level command combines

@@ -1707,6 +1707,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_objglyph = undefined;
     loc.disp_hallucobj = 0;
     loc.disp_region = false;
+    loc.disp_swallow = undefined;
     loc.disp_glyph_color = newColor;
     // tty_print_glyph() suppresses color for newly written glyphs immediately.
     // Unchanged glyphs retain the color already on the physical terminal.
@@ -2433,17 +2434,7 @@ export async function swallowed(first) {
     // shows that species' mcolor ("a patchwork monster", per the comment there).
     // One DISP draw per rendered cell, in tl,tc,tr, ml, mr, bl,bc,br order.
     const halluc = Hallucination_u();
-    const put = (x, y, idx) => {
-        const s = SWALLOW_SYMS[idx];
-        const mnum = halluc ? random_monster() : null;
-        const color = (mnum != null)
-            ? (monster_by_pmidx(mnum)?.mcolor ?? NO_COLOR)
-            : (u.ustuck.data?.mcolor ?? NO_COLOR);
-        /* defsyms' ASCII '-' '|' unless the DECgraphics symset is active */
-        const dec = s.dec && useDECgraphics(
-            idx === 1 ? 'S_sw_tc' : idx === 6 ? 'S_sw_bc' : 'S_sw_ml');
-        show_glyph_cell(x, y, dec ? s.ch : (s.asc ?? s.ch), color, dec, 0);
-    };
+    const put = (x, y, idx) => show_swallow_cell(x, y, idx, halluc ? random_monster() : u.ustuck.data.pmidx);
     const left_ok = isok(u.ux - 1, u.uy), rght_ok = isok(u.ux + 1, u.uy);
     if (isok(u.ux, u.uy - 1)) {
         if (left_ok) put(u.ux - 1, u.uy - 1, 0);
@@ -2459,6 +2450,17 @@ export async function swallowed(first) {
         if (rght_ok) put(u.ux + 1, u.uy + 1, 7);
     }
     game._swallow_lastx = u.ux; game._swallow_lasty = u.uy;
+}
+
+// One square of the stomach box: S_sw_* symbol `idx` (tl,tc,tr,ml,mr,bl,bc,br)
+// in species `pm`'s color; the species stays on the square (disp_swallow) for
+// the Livesnap presentation's drawn glyphs.
+export function show_swallow_cell(x, y, idx, pm) {
+    const s = SWALLOW_SYMS[idx];
+    /* defsyms' ASCII '-' '|' unless the DECgraphics symset is active */
+    const dec = s.dec && useDECgraphics(idx === 1 ? 'S_sw_tc' : idx === 6 ? 'S_sw_bc' : 'S_sw_ml');
+    show_glyph_cell(x, y, dec ? s.ch : (s.asc ?? s.ch), monster_by_pmidx(pm)?.mcolor ?? NO_COLOR, dec, 0);
+    game.level.at(x, y).disp_swallow = pm;
 }
 
 // C ref: display.c map_object — `levl[x][y].glyph = glyph`, except for the
@@ -7060,7 +7062,9 @@ export function remembered_cell(glyph, x, y) {
     case 'invisible': return { ch: 'I', color: NO_COLOR, decgfx: false };
     case 'object': case 'corpse': case 'statue': {
         const otyp = p.kind === 'corpse' ? CORPSE_OTYP : p.kind === 'statue' ? STATUE_OTYP : p.otyp;
-        const oclass = objects[otyp].oc_class, generic = otyp < FIRST_OBJECT_D;
+        // the generic class placeholders are otyp 1..MAXOCLASSES-1; STRANGE_OBJECT
+        // (otyp 0, a mimic's ']') has its own color
+        const oclass = objects[otyp].oc_class, generic = otyp > 0 && otyp < FIRST_OBJECT_D;
         const g = generic ? { ch: oc_sym(oclass), color: GENERIC_OBJ_COLOR }
             : object_glyph({ otyp, oclass, corpsenm: p.pm, spe: p.female ? 1 : 0, dknown: 1 });
         return cell(g, { pile: p.pile, objotyp: otyp, corpsenm: g.corpsenm, female: !!g.female });
