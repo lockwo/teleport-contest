@@ -1157,7 +1157,8 @@ export async function gd_move(grd) {
                 await gd_letknow(grd);
                 return -1;
             } else {
-                if (!Deaf()) await verbalize('Well, begone.');
+                /* vault.c:1003 (c94fd5225): not heard from too far away */
+                if (!Deaf() && distu(grd.mx, grd.my) <= 10 * 10) await verbalize('Well, begone.');
                 egrd.gddone = 1;
                 return await gd_move_cleanup(grd, semi_dead, false);
             }

@@ -220,7 +220,7 @@ export const DATABASE_ENTRIES = [
             "\tshall come forth, and sever the wicked from among the just,",
             "\tand shall cast them into the furnace of fire; there shall be",
             "\twailing and gnashing of teeth.",
-            "\t\t[ The Gospel According to Matthew, 13:37-42, 49-50 ]",
+            "\t\t[ The Gospel According to Matthew, 13:37-40, 49-50 ]",
         ],
     ],
     [
@@ -291,7 +291,7 @@ export const DATABASE_ENTRIES = [
             "\tAnu was the Babylonian god of the heavens, the monarch of",
             "\tthe north star.  He was the oldest of the Babylonian gods,",
             "\tthe father of all gods, and the ruler of heaven and destiny.",
-            "\tAnu features strongly in the _atiku_ festival in",
+            "\tAnu features strongly in the _akitu_ festival in",
             "\tBabylon, Uruk and other cities.",
         ],
     ],

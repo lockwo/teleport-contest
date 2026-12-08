@@ -1545,8 +1545,9 @@ export async function build_overview_lines(final = 0, how = 0) {
     // and so never marks that departure level in _visited_levels/_level_store.
     // The end-of-game disclosure still needs to list it (a mapseen entry was
     // made for it when the hero's character was first placed there), so add
-    // it here from the one general-purpose field that survives the shortcut.
-    if (final && u?.ucamefrom) ledgers.add(`${u.ucamefrom.dnum}:${u.ucamefrom.dlevel}`);
+    // it here from the one general-purpose field that survives the shortcut
+    // (unset is C's zeroed d_level, as a restored game has it).
+    if (final && u?.ucamefrom?.dlevel) ledgers.add(`${u.ucamefrom.dnum}:${u.ucamefrom.dlevel}`);
 
     const parsed = Array.from(ledgers).map((ledger) => {
         const [dnum, dlevel] = ledger.split(':').map(Number);
@@ -3028,13 +3029,12 @@ export function count_feat_lastseentyp(mptr, x, y) {
          *  once their structure's main entrance has been seen. */
     case DOOR:
         if (Is_knox_level(game.u?.uz)) {
-            let ty;
-            const tx = x - 4;
-
-            /* Throne is four columns to left, either directly in line or one
-             * row higher or lower, and doesn't have to have been seen yet. */
-            for (ty = y - 1; ty <= y + 1; ++ty)
-                if (isok(tx, ty) && IS_THRONE(game.level?.at(tx, ty)?.typ)) {
+            /* Throne is four columns away (knox.lua can be flipped), either
+             * directly in line or one row higher or lower, and doesn't have
+             * to have been seen yet. */
+            const throne = (tx, ty) => isok(tx, ty) && IS_THRONE(game.level?.at(tx, ty)?.typ);
+            for (let ty = y - 1; ty <= y + 1; ++ty)
+                if (throne(x - 4, ty) || throne(x + 4, ty)) {
                     mptr.flags.ludios = 1;
                     break;
                 }

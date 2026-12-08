@@ -1018,8 +1018,10 @@ export async function rhack(key) {
         // dispatch-epilogue recording (see the bottom of this function) and
         // already restores the queue afterward so a second ^A repeats again.
         // C ref: cmd.c parse() reads a fresh command here; a key read after a
-        // g/G/m prefix is that command's continuation, not a new command.
-        if (!replay) game.awaiting_command = !game.context?._prefix_seen && !mPrefixSeen;
+        // g/G/m prefix is that command's continuation, not a new command, and
+        // one read while a modal window still shows is C's menu or text-window
+        // read (wintty.c process_menu_window(), dmore()), a prompt.
+        if (!replay) game.awaiting_command = !game.context?._prefix_seen && !mPrefixSeen && !game._modal_screen;
         key = replay ? replay.key : await nhgetch();
         // C ref: cmd.c readchar_core() ALTMETA arm — with rc `altmeta` on, a
         // bare ESC read at the START of a fresh top-level command combines
@@ -1175,8 +1177,10 @@ export async function rhack(key) {
     const boundName = key !== 27 && game.cmd_bind?.cmd?.ef_txt;
     if (!game._modal_screen && boundName && game.extensions?.listeners.has('cmd_before')) {
         const answer = await extensionEvent('cmd_before', boundName);
+        // API.md §3 cmd_before: false vetoes (reset_cmd_vars(TRUE)); "handled"
+        // stands in for the command's ECMD_TIME result, leaving ^A and counts alone.
         if (answer === false || answer === 'handled') {
-            reset_cmd_vars(true);
+            if (answer === false) reset_cmd_vars(true);
             game.context.move = answer === 'handled' ? 1 : 0;
             if (game.context.move && boundName !== 'kick') game.kickedloc = { x: 0, y: 0 };
             return;
@@ -4382,8 +4386,8 @@ async function domove_core(dx, dy, attemptTracked) {
         // C discards use_pick_axe2()'s return value and unconditionally
         // returns TRUE (turn used), so we do the same.
         if (!off_edge && !game.u?.uinwater && game.context?.forcefight && game.uwep) {
-            const stillInvisMarked = !!loc?.invisMon;
-            if (!stillInvisMarked) {
+            const gk = pg_glyph_at(newx, newy).kind; // a hallucinated statue shows as a monster
+            if (gk !== 'invisible' && gk !== 'monster') {
                 const { dig_typ, use_pick_axe2 } = await import('./dig.js');
                 if (dig_typ(game.uwep, newx, newy)) {
                     await use_pick_axe2(game.uwep);
@@ -6981,7 +6985,7 @@ const EF_FUNCT = {
     runeast: 'do_run_east', runsoutheast: 'do_run_southeast',
     runsouth: 'do_run_south', runsouthwest: 'do_run_southwest',
     clicklook: 'doclicklook', mouseaction: 'domouseaction',
-    altadjust: 'adjust_split', altdip: 'dip_into',
+    altadjust: 'adjust_split', altdip: 'dip_into', altbuy: 'ia_buy',
     alttakeoff: 'ia_dotakeoff', altunwield: 'remarm_swapwep',
 };
 // C ref: cmd.c extcmdlist[] f_text column — only #search and #wait carry one.
@@ -7628,7 +7632,9 @@ export async function doextlist() {
                     flat.push({ text: headings[pass], ...menuHeadStyle() });
                     menushown[pass] = 1;
                 }
-                buf = ' ' + efp.ef_txt.padEnd(14) + ' '
+                buf = game.iflags?.menu_tab_sep /* cmd.c:677 (b52ea09e2) */
+                    ? ` ${efp.ef_txt}\t${doc_extcmd_flagstr(efp)}\t${cmd_desc}`
+                    : ' ' + efp.ef_txt.padEnd(14) + ' '
                     + String(doc_extcmd_flagstr(efp)).padStart(4)
                     + ' ' + cmd_desc;
                 push(buf);
@@ -8341,7 +8347,9 @@ export async function handler_rebind_keys_add(keyfirst) {
                 return;
         }
 
-        prevcmd = cmdbind_get(key);
+        /* remember the command, not the binding; binding overwrites it in place */
+        const wasbound = !!cmdbind_get(key);
+        prevcmd = cmdbind_get(key)?.cmd;
 
         const errors = [];
         const bound = cmd_bind_key(key, cmdstr, true, errors);
@@ -8351,10 +8359,10 @@ export async function handler_rebind_keys_add(keyfirst) {
             /* the rc-derived inputs the table is rebuilt from must keep it */
             (game.keybind ||= {})[String.fromCharCode(key)] = cmdstr;
             cmd_binds_sig = cmd_binds_signature();
-            if (prevcmd && prevcmd.cmd !== ec) {
+            if (wasbound && prevcmd !== ec) {
                 await pline(`Changed key '${cmd_key2txt(key)}' from `
-                    + `"${prevcmd.cmd.ef_txt}" to "${cmdstr}".`);
-            } else if (!prevcmd) {
+                    + `"${prevcmd.ef_txt}" to "${cmdstr}".`);
+            } else if (!wasbound) {
                 await pline(`Bound key '${cmd_key2txt(key)}' to "${cmdstr}".`);
             }
         } else {
@@ -8454,8 +8462,7 @@ export async function handler_rebind_keys() {
     }
 }
 
-// C ref: cmd.c:2208 count_bind_keys() — js/options.js owns that exported name;
-// this is the C-shaped one over the Cmd_bind list above.
+// C ref: cmd.c:2208 count_bind_keys(), the options menu's "bind keys" count.
 function cmd_count_bind_keys() {
     cmd_binds_init_once();
     let bind = gc_Cmd.cmdbinds;
@@ -8478,6 +8485,7 @@ function cmd_count_bind_keys() {
 
     return nbinds;
 }
+hooks.count_bind_keys = cmd_count_bind_keys; /* doset.js cannot import cmd.js */
 
 // C ref: cmd.c:2449 handler_change_autocompletions().
 export async function handler_change_autocompletions() {

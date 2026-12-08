@@ -407,6 +407,7 @@ function txt2key(txtIn) {
     if (txt === '<enter>') return '\n';
     if (txt === '<space>') return ' ';
     if (txt === '<esc>') return '\x1b';
+    if (txt === '<del>') return '\x7f'; /* key2txt() writes it for #saveoptions */
 
     /* things like \b and \7 and \mX */
     if (txt[0] === '\\') {
@@ -3995,13 +3996,10 @@ function remove_autopickup_exception(ape, result) {
     if (i >= 0) result.apelist.splice(i, 1);
 }
 
-// C ref: cmd.c count_autocompletions() / options.c count_bind_keys().
+// C ref: cmd.c count_autocompletions().
 export function count_autocompletions() {
     const a = game.autocomplete;
     return a ? Object.keys(a).length : 0;
-}
-export function count_bind_keys() {
-    return game.keybind ? Object.keys(game.keybind).length : 0;
 }
 
 // C ref: options.c allopt[].dupdetected, reset per config FILE by
@@ -4015,8 +4013,6 @@ function parseoptions(optstr, tinitial, result) {
     let opts = optstr;
     let retval = true;
 
-    using_alias = false;
-
     // Elements are processed RIGHT TO LEFT: split at the first comma and
     // recurse on the rest before handling the current element.  So with a
     // duplicated option the LEFTMOST occurrence is applied last and wins.
@@ -4028,6 +4024,8 @@ function parseoptions(optstr, tinitial, result) {
             opts = opts.slice(0, comma);
         }
     }
+    /* reset after the recursion; a later element may have used an alias */
+    using_alias = false;
     if (opts.length > BUFSZ / 2) {
         config_error_add(`Option too long, max length is ${BUFSZ / 2} characters`);
         return false;
@@ -4149,7 +4147,7 @@ function parseoptions(optstr, tinitial, result) {
 
 // C ref: options.c complain_about_duplicate().
 function complain_about_duplicate(o) {
-    const via = using_alias ? ` (via alias: ${o.alias ?? '(null)'})` : ''; /* using_alias leaks out of the right-to-left recursion; libc prints a NULL %s as (null) */
+    const via = using_alias ? ` (via alias: ${o.alias})` : '';
     config_error_add(`${o.typ === 'C' ? 'compound' : 'boolean'}`
                      + ` option specified multiple times: ${o.name}${via}`);
 }
@@ -5349,8 +5347,8 @@ export async function handler_disclose() {
     tmpwin = create_nhwindow(NHW_MENU);
     start_menu(tmpwin, MENU_BEHAVE_STANDARD);
     for (i = 0; i < NUM_DISCLOSURE_OPTIONS; i++) {
-        buf = `${String(disclosure_names[i]).padEnd(12, ' ')}`
-              + `[${end_disclose[i]}${DISCLOSURE_OPTIONS[i]}]`;
+        buf = `${disclosure_names[i]}${game.iflags?.menu_tab_sep ? '\t' /* b08c4f92b */
+            : ''.padEnd(12 - disclosure_names[i].length)}[${end_disclose[i]}${DISCLOSURE_OPTIONS[i]}]`;
         add_menu(tmpwin, null, { a_int: i + 1 }, DISCLOSURE_OPTIONS[i],
                  0, ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
         disc_cat[i] = 0;

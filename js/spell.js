@@ -1144,7 +1144,11 @@ export async function learn_step() {
     const g = game;
     const sb = g.context?.spbook;
     const book = sb?.book;
-    if (!book) return 0;
+    /* the book can be destroyed mid-study (burned by a fire explosion) */
+    if (!book) {
+        if (sb) sb.delay = sb.o_id = 0;
+        return 0;
+    }
     const u = g.u;
 
     // "JDS: lenses give 50% faster reading; 33% smaller read time" — the rn2(2)

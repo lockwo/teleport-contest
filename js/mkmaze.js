@@ -18,7 +18,7 @@ import {
 } from './const.js';
 import { maketrap, t_at, Invocation_lev } from './trap.js';
 import { m_at, newsym, pline, terrain_glyph, update_topl, Deaf_hero, stairway_find_dir } from './display.js';
-import { cmap_to_glyph } from './display.js';
+import { cmap_to_glyph, reuse_equal } from './display.js';
 import {
     block_point, recalc_block_point, unblock_point, vision_recalc,
 } from './vision.js';
@@ -352,7 +352,7 @@ function set_bubble_bg(loc, glyph, typ, lit) {
     loc.edge = false;
     loc.invisMon = false;
     const glyphNum = cmap_to_glyph(glyph.cmap);
-    loc.remembered_glyph = { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap };
+    loc.remembered_glyph = reuse_equal(loc.remembered_glyph, { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap });
     loc.glyph = glyphNum;
 }
 

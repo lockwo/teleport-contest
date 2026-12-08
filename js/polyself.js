@@ -482,8 +482,15 @@ function useup_worn(otmp) {
 // C ref: polyself.c break_armor() — shed worn armor that no longer fits the
 // new form, running each slot's *_off()/Armor_gone() side effects (speed
 // boots "slow down", extrinsics, AC) before the item is used up or dropped.
+/* Every completed set_uasmon() gets a distinct serial.  The callbacks
+   polymon() and break_armor() run can change the hero's form again, and
+   anything after such a callback would configure (and clean up again) a
+   form the hero no longer has. */
+let uasmon_generation = 0;
+
 async function break_armor() {
     const uptr = game.u.data;
+    const my_generation = uasmon_generation;
     const W = await import('./do_wear.js');
     const { yname, Blindf_off } = await import('./invent.js');
     const { vtense } = await import('./dothrow.js');
@@ -575,6 +582,12 @@ async function break_armor() {
             /* Glib manipulation (ends immediately) handled by Gloves_off */
             await dropp(otmp);
         }
+        /* drop_weapon() above can release an artifact whose invoked
+           levitation is keeping the hero up; landing in water or lava
+           reverts the form, and every test below asks about 'uptr', the
+           form the hero no longer has.  Stop at sub-block boundaries. */
+        if (uasmon_generation !== my_generation)
+            return;
         if ((otmp = game.uarms) != null) {
             await pline('You can no longer hold your shield!');
             await W.Shield_off();
@@ -587,6 +600,8 @@ async function break_armor() {
             await dropp(otmp);
         }
     }
+    if (uasmon_generation !== my_generation)
+        return; /* as above */
     if (nohands(uptr) || uptr?.verysmall || slithy(uptr) || uptr?.mlet === 'C') {
         if ((otmp = game.uarmf) != null) {
             cancel_if_donning(otmp);
@@ -596,6 +611,9 @@ async function break_armor() {
             await dropp(otmp);
         }
     }
+    if (uasmon_generation !== my_generation)
+        return; /* as above; Boots_off() -> spoteffects() is another
+                   re-entrant boundary */
     /* not armor, but eyewear shouldn't stay worn without a head to wear
        it/them on; amulet stays worn */
     if ((otmp = game.ublindf) != null && !has_head_poly(uptr)) {
@@ -782,6 +800,7 @@ export function set_uasmon(polyd = game.u.umonnum !== game.u.umonster) {
     // (nhlua.c nhl_gamestate() restoring the pre-tutorial `struct u`).
     game._ttyPolyFields = !!u.Upolyd;
     game.were_changes = 0;
+    ++uasmon_generation;
 }
 // C ref: set_uasmon()'s PROPSET(prop, FROMFORM) bit for the current form.
 export function fromform(prop) {
@@ -978,6 +997,9 @@ export async function polymon(mntmp) {
     u.umonnum = mntmp;
     set_uasmon(true);
     uasmon_light(old_light);
+    /* callbacks below can re-enter code which changes the form again;
+       stop configuring it once that happens */
+    const my_generation = uasmon_generation;
 
     const newMaxStr = uasmon_maxStr();
     if (strongmonst_flag(mdatNew)) {
@@ -1047,6 +1069,10 @@ export async function polymon(mntmp) {
     game._curcap = near_capacity();
     await break_armor();
     await drop_weapon(1);
+    /* break_armor() -> Boots_off() -> spoteffects() and drop_weapon()
+       releasing an invoked levitation artifact can revert the form */
+    if (uasmon_generation !== my_generation)
+        return 1;
     find_ac(); /* (repeated below) */
     /* if hiding under something and can't hide anymore, unhide now;
        but don't auto-hide when not already hiding-under */
@@ -1092,6 +1118,9 @@ export async function polymon(mntmp) {
             const { expels } = await import('./mhitu.js');
             await expels(u.ustuck, u.ustuck.data, expels_mesg);
             was_expelled = true;
+            /* expels() ends in spoteffects(), which can revert the hero */
+            if (uasmon_generation !== my_generation)
+                return 1;
         }
     } else if (u.ustuck && !sticking && (sticks(newdat) || unsolid_new)) {
         /* being held; if now capable of holding, make holder release */
@@ -1117,6 +1146,10 @@ export async function polymon(mntmp) {
         if (!can_ride(u.usteed))
             await dismount_steed(DISMOUNT_POLY);
     }
+    /* dismount_steed() -> teleds() -> spoteffects(), and instapetrify()
+       above can call polymon() directly */
+    if (uasmon_generation !== my_generation)
+        return 1;
 
     find_ac();
     const Lev = Levitation_hero();
@@ -1127,6 +1160,8 @@ export async function polymon(mntmp) {
         && !was_expelled) {
         const { spoteffects } = await import('./trap.js');
         await spoteffects(true);
+        if (uasmon_generation !== my_generation)
+            return 1;
     }
     if (fromform('Passes_walls') && u.utrap
         && (u.utraptype === TT_INFLOOR || u.utraptype === TT_BURIEDBALL)) {
@@ -1177,6 +1212,10 @@ export async function polymon(mntmp) {
 
     const { retouch_equipment } = await import('./artifact.js');
     await retouch_equipment(2);
+    /* a cross-aligned artifact blast here can take u.mh below 1 and
+       rehumanize(); stone-to-flesh can call polymon() directly */
+    if (uasmon_generation !== my_generation)
+        return 1;
     if (!game.uarmg)
         await selftouch(no_longer_petrify_resistant);
 

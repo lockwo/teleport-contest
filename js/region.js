@@ -377,8 +377,11 @@ export function mark_gas_cloud(cloud, damage) {
     cloud.expireF = EXPIRE_GAS_CLOUD;
     cloud.arg = damage;
     cloud.visible = true;
-    cloud.glyph = damage
-        ? { ch: '#', color: 10 /* CLR_BRIGHT_GREEN, S_poisoncloud */ }
+    cloud.glyph = gas_cloud_glyph(damage);
+}
+// S_poisoncloud (a damaging cloud) or S_cloud (vapor).
+export function gas_cloud_glyph(poison) {
+    return poison ? { ch: '#', color: 10 /* CLR_BRIGHT_GREEN, S_poisoncloud */ }
         : { ch: '#', color: 7 /* CLR_GRAY, S_cloud */ };
 }
 

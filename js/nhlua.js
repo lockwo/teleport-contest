@@ -1111,15 +1111,13 @@ export function get_table_str_opt(t, name, defval) {
 
 export function get_table_boolean(t, name) {
     const boolstr = ['true', 'false', 'yes', 'no', null];
-    /* static const int boolstr2i[] = { TRUE, FALSE, TRUE, FALSE, -1 };
-       C never uses it: the returned INDEX is what the caller gets, so "yes"
-       yields 2, not 1.  Kept as written. */
+    const boolstr2i = [1, 0, 1, 0, -1];
     let ret = -1;
 
     const v = t?.[name];
     const ltyp = _luatype(v);
     if (ltyp === LUA_TSTRING) {
-        ret = _checkoption(v, null, boolstr);
+        ret = boolstr2i[_checkoption(v, null, boolstr)];
     } else if (ltyp === LUA_TBOOLEAN) {
         ret = _toboolean(v) ? 1 : 0;
     } else if (ltyp === LUA_TNUMBER) {

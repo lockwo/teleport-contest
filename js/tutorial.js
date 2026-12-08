@@ -776,6 +776,8 @@ export function genTutorialLevel() {
     // C: clear_level_structures() -> stairway_free_all(): the new level's stair
     // list starts empty and must not inherit the level being left.
     const prevStairs = game.stairs;
+    // C: goto_level() saves the departing level's svu.updest/svd.dndest before mklev() sets the tutorial's
+    const prevDests = [game.updest, game.dndest];
     game.stairs = null;
     const lvl = new GameMap();
     setTutorialLevelFlags(lvl);
@@ -795,6 +797,8 @@ export function genTutorialLevel() {
     game._tutorial_stairs = game.stairs;
     game.stairs = prevStairs;
     game._tutorial_level = lvl;
+    game._tutorial_dests = [game.updest, game.dndest];
+    [game.updest, game.dndest] = prevDests;
     return lvl;
 }
 

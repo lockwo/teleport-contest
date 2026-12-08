@@ -72,11 +72,12 @@ export function checkExtensionState(key, value) {
 // In-memory import rewriting (API.md "Module identity and loading").
 // Visit JavaScript tokens, skipping comments and literal text (but not the
 // expressions inside template strings). Only module specifiers are rewritten.
+// `variables` reports a top-level let or var: module state of its own.
 export function rewriteModuleImports(source, staticURL, dynamicName) {
     const token = /\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[$\w]+|./gsy;
     const template = /(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
     const regexp = /\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
-    let pos = 0, copied = 0, out = '', dynamic = false;
+    let pos = 0, copied = 0, out = '', dynamic = false, variables = false;
     function replace(start, end, text) {
         out += source.slice(copied, start) + text;
         copied = end;
@@ -110,12 +111,12 @@ export function rewriteModuleImports(source, staticURL, dynamicName) {
             } else if (t === '(' && prev === 'import' && before !== '.' && before !== '#') {
                 dynamic = true;
                 replace(prevPos, prevPos + 6, dynamicName);
-            }
+            } else if (!depth && !substitution && (t === 'let' || t === 'var')) variables = true;
             before = prev; prev = t; prevPos = start;
         }
     }
     scan(false);
-    return { source: out + source.slice(copied), dynamic };
+    return { source: out + source.slice(copied), dynamic, variables };
 }
 
 const inRange = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;

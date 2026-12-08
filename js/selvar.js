@@ -82,19 +82,19 @@ export function selection_getpoint(x, y, sel) {
     return sel.map[sel.wid * y + x] - 1;
 }
 
-// C ref: selvar.c selection_setpoint().  Setting a point grows the cached
-// bounds only while the cache is still clean; ANY other write dirties it
-// (map[] never holds 0, so C's `map[i] != 0` test is always true there).
+// C ref: selvar.c selection_setpoint().  Setting a point always widens the
+// cached bounds, so they contain every point; only clearing a point that was
+// set dirties them (they may then be too large).
 export function selection_setpoint(x, y, sel, c) {
     if (!sel || !sel.map) return;
     if (x < 0 || y < 0 || x >= sel.wid || y >= sel.hei) return;
     const v = c ? 1 : 0;
-    if (v && !sel.bounds_dirty) {
+    if (v) {
         if (sel.bounds.lx > x) sel.bounds.lx = x;
         if (sel.bounds.ly > y) sel.bounds.ly = y;
         if (sel.bounds.hx < x) sel.bounds.hx = x;
         if (sel.bounds.hy < y) sel.bounds.hy = y;
-    } else {
+    } else if (selection_getpoint(x, y, sel)) {
         sel.bounds_dirty = true;
     }
     sel.map[sel.wid * y + x] = v + 1;

@@ -573,11 +573,9 @@ export async function dorestore() {
     rest_engravings_fixup(game.level?.engravings);
     for (const ent of Object.values(game._level_store || {}))
         rest_engravings_fixup(ent?.level?.engravings);
-    /* getlev() -> find_lev_obj() -> place_object(): no_charge is dropped while
-       no room has a resident shopkeeper yet (this level and every stored one) */
+    /* getlev() -> find_lev_obj() -> place_object(); stored levels get it when
+       goto_level() reloads them (do.js getlev_restore) */
     clear_no_charge_on_getlev(game.level);
-    for (const ent of Object.values(game._level_store || {}))
-        clear_no_charge_on_getlev(ent?.level);
     /* getlev() recomputes gd.doorindex from the last room (restore.c:1133); stored
        levels get the same when goto_level() reloads them (do.js getlev_restore) */
     restore_doorindex(game.level);

@@ -9,7 +9,7 @@
 
 import { game } from './gstate.js';
 import { rn2, rnd } from './rng.js';
-import { update_topl } from './display.js';
+import { update_topl, Deaf_hero } from './display.js';
 import { ORACLES_B64 } from './oracles_data.js';
 import { outrumor, BY_ORACLE } from './engrave.js';
 
@@ -121,7 +121,7 @@ async function oracle_says(truth) {
     const adverb = !rn2(4) ? 'offhandedly '
                  : (!rn2(3) ? 'casually '
                             : (rn2(2) ? 'nonchalantly ' : ''));
-    await update_topl(`True to her word, the Oracle ${adverb}says: `);
+    await update_topl(`True to her word, the Oracle ${adverb}${Deaf_hero() ? 'signs' : 'says'}: `);
     await update_topl(`"${line}"`);
 }
 

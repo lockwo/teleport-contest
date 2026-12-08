@@ -144,17 +144,9 @@ export function saveFileKey() {
 // u.uz to keep parts of the restore code from completely initializing all
 // in-core data structures".  Every OTHER level file is read back with getlev()
 // and rewritten with savelev().  With u.uz.dlevel == 0 the getlev() monster
-// loop (restore.c:1190 `if (!u.uz.dlevel || ...) continue;`) skips
-// mon_catchup_elapsed_time(), restore_cham() and hide_monst(), so the monsters
-// get NO catch-up for the turns spent away; but the time-relative state IS read
-// back against the saving clock (edog droptime/hungrytime and stasis_until via
-// relative_time_to_moves(), region ttl via rest_regions()'s tmstamp) and savelev()
-// stamps "lev-timestmp" with svm.moves.  So after a save, the level's catch-up
-// clock restarts at the save turn: a monster blinded 30 turns when the hero left
-// at turn 507 and saved at 531 is still blinded 30 when the restored hero
-// returns at 544, and then catches up only 544-531 turns, not 544-507.  The
-// per-level store keeps absolute timestamps against `omoves`, so shifting them by
-// the away time and re-stamping omoves reproduces the read+rewrite exactly.
+// loop skips the catch-up, and savelev() keeps the level's "lev-timestmp"
+// (110645619: preserve idle time when copying levels), so edog times,
+// stasis_until and the catch-up clock come back unchanged; only region ttls age.
 function copy_other_levels_for_save() {
     const store = game._level_store;
     if (!store) return;
@@ -168,17 +160,6 @@ function copy_other_levels_for_save() {
         restore_level_chains(ent.level);
         ent.level.light_base?.reverse();
         const away = now - (ent.omoves | 0);
-        if (away !== 0) {
-            for (const mtmp of (ent.level.monsters || [])) {
-                const edog = mtmp.edog;
-                if (!edog) continue;
-                edog.droptime = (edog.droptime | 0) + away;
-                edog.hungrytime = (edog.hungrytime | 0) + away;
-            }
-            const fl = ent.level.flags;
-            if (fl && typeof fl.stasis_until === 'number') fl.stasis_until += away;
-        }
-        ent.omoves = now;
         // C ref: region.c rest_regions() — ttl ages by (moves - tmstamp), and a
         // region that ran out is removed (swap-with-last, walking backward)
         // without firing expire_f; save_regions() then stamps the new clock.

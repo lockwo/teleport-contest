@@ -71,7 +71,7 @@ import { ROOMOFFSET, MOD_ENCUMBER, SLT_ENCUMBER, FOOT, WT_SQUEEZABLE_INV,
          TIP_ENHANCE, TIP_SWIM, TIP_UNTRAP_MON, TIP_GETPOS, NUM_TIPS,
          NHCORE_GETPOS_TIP, M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT, M_AP_MONSTER,
          GFILTER_VIEW, GFILTER_AREA, RUN_TPORT, RUN_LEAP, RUN_CRAWL,
-         has_mgivenname, OBJ_FLOOR } from './const.js';
+         has_mgivenname, OBJ_FLOOR, BUFSZ } from './const.js';
 import { in_rooms } from './shkroom.js';
 import { inside_room } from './mkroom.js';
 import { roomAt } from './roomat.js';
@@ -3849,12 +3849,7 @@ export async function monster_detect(otmp, mclass) {
     }
 
     const swallowed = u?.uswallow;                  // before unconstrain_map()
-    // C ref: display.c cls() — flush a pending topline before wiping the map.
-    await cls_flush_messages();
-    game.botlx = true; /* C ref: display.c cls() `disp.botlx = TRUE`: status repaints at the next flush_screen */
-    for (let x = 1; x < COLNO; x++)
-        for (let y = 0; y < ROWNO; y++)
-            show_glyph_cell(x, y, ' ', NO_COLOR, false);
+    await (await import('./display.js')).cls();
     const unconstrained = unconstrain_map();
     const msym = mclass ? def_monsyms[mclass]?.sym : 0;
     let woken = false;
@@ -4586,7 +4581,8 @@ async function display_dbase_window(lines, forceFull = false) {
         }
         for (let r = 0; r < page.length; r++) {
             if (offx !== 0) for (let c = offx; c < cols; c++) disp.setCell(c, r, ' ', NO_COLOR, 0);
-            if (page[r]) disp.putstr(textCol, r, textwin_line(page[r]), NO_COLOR, 0);
+            // C: `++ttyDisplay->curx < cols` never writes the last column
+            if (page[r]) disp.putstr(textCol, r, textwin_line(page[r]).slice(0, cols - 1 - textCol), NO_COLOR, 0);
         }
         // C ref: process_text_window() ends with tty_curs(BASE_WINDOW, offx+1, NHW_TEXT ? rows-1 : n): an NHW_MENU
         // data window (checkfile) puts its last --More-- on the row after the page content, not on row 23.
@@ -4860,14 +4856,21 @@ async function do_look_engrs(nearby) {
             const engrCh = eg.dec ? (DEC_TO_UNICODE[eg.ch] || eg.ch) : eg.ch;
             const shown = (coverChar === engrCh) || (isHeadstone && coverChar === graveCh);
             const symCh = isHeadstone ? graveCh : engrCh;
-            if (!shown) full += `, obscured by ${coverDropped ? '' : coverChar}`;
+            /* engraving or grave covered by object(s); kept separate from
+               the text so that truncating it can't cut the encoded glyph */
+            const obsc = !shown ? `, obscured by ${coverDropped ? '' : coverChar}` : '';
             count++;
             if (count === 1) {
                 lines.push(nearby ? 'Nearby seen or remembered engravings:'
                                   : 'Seen or remembered engravings on this level:');
                 lines.push('    '); // Qt fixed-width separator (renders blank)
             }
-            lines.push(`${look_coord_prefix(x, y, look_cmode(), false)}${symCh} ${full}`);
+            const prefix2 = `${look_coord_prefix(x, y, look_cmode(), false)}${symCh} `;
+            /* C's cut uses its buffer lengths: "%8s  " (10) + encglyph (10,
+               a 10-character "\G........" escape) + ' ' (1), plus the 24 of
+               ", obscured by \G........" when covered */
+            const keep = Math.max(0, BUFSZ - 1 - 21 - (obsc ? 24 : 0));
+            lines.push(prefix2 + full.slice(0, keep) + obsc);
         }
     }
     if (count)
@@ -5376,7 +5379,7 @@ export function notice_mon_text(mtmp) {
         if (spot && !mtmp.mspotted && !DEADMONSTER(mtmp)) {
             mtmp.mspotted = true;
             const nam = x_monnam(mtmp,
-                                 mtmp.mtame ? ARTICLE_YOUR
+                                 (mtmp.mtame && !Hallucination_u()) ? ARTICLE_YOUR /* 228576628 */
                                  : (!has_mgivenname(mtmp)
                                     && !type_is_pname(mtmp.data)) ? ARTICLE_A
                                  : ARTICLE_NONE,

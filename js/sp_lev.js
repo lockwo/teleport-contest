@@ -9,7 +9,7 @@
 // fill_special_room, flip_level, and the `quest_*`/`bigrm_*`/`vly_*`/`soko_*`/
 // `tower_*`/`splev_*` families that several levels call.  A helper that only one
 // level uses belongs in that level's file.
-import { game, hooks } from './gstate.js';
+import { game, hooks, register_process_static } from './gstate.js';
 import { depth as depth_of_level, dist2, distmin } from './hacklib.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { somexyspace } from './mkroom.js';
@@ -240,10 +240,15 @@ export function mapfrag_fromstr(str) {
     if (data.startsWith('\n')) data = data.slice(1);
     if (data.endsWith('\n')) data = data.slice(0, -1);
     const lines = data.length ? data.split('\n') : [];
+    const wid = lines.reduce((m, line) => Math.max(m, line.length), 0);
+    /* pad short rows with spaces so mapfrag_get() can find every row's
+       cells in its own row */
+    for (let i = 0; i < lines.length; i++)
+        lines[i] = lines[i].padEnd(wid, ' ');
     return {
-        data,
+        data: lines.join('\n'),
         lines,
-        wid: lines.reduce((m, line) => Math.max(m, line.length), 0),
+        wid,
         hei: lines.length,
     };
 }
@@ -4340,7 +4345,7 @@ const IS_DOORJOIN = (typ) => (IS_OBSTRUCTED(typ) || typ === IRONBARS);
 // C ref: sp_lev.c:192-198 -- the file-static coder state that
 // sp_level_coder_init() re-initialises before every level.  `coder` is
 // gc.coder (sp_lev.h struct sp_coder).
-const spl = {
+const initialSpl = () => ({
     coder: null,
     splev_init_present: false,
     icedpools: false,
@@ -4349,7 +4354,11 @@ const spl = {
     invent_carrying_monster: null,
     is_ok_location_func: null,           // sp_lev.c:1271
     floodfillchk_match_under_typ: 0,     // sp_lev.c:4584
-};
+});
+const spl = initialSpl();
+// A new process starts them unset: a special level's des.level_init must
+// not mark the next game's themed-room ice (sel_set_ter, sp_lev.c:4654).
+register_process_static(() => Object.assign(spl, initialSpl()));
 export function sp_lev_state() { return spl; }
 
 const levl_at = (x, y) => game.level?.at(x, y);
