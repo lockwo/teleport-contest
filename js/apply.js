@@ -1169,8 +1169,7 @@ async function do_break_wand(obj) {
             continue;
         } else if (obj.otyp === WAN_CREATE_MONSTER_OTYP) {
             /* u.ux,u.uy creates it near the hero — x,y might create it in rock */
-            const newmon = A.makemon.makemon(null, u.ux, u.uy, NO_MM_FLAGS);
-            if (newmon) await A.makemon.makemon_appears_msg(newmon, newmon.mx, newmon.my, NO_MM_FLAGS);
+            await A.makemon.makemon_announced(null, u.ux, u.uy, NO_MM_FLAGS);
             continue;
         } else if (x !== u.ux || y !== u.uy) {
             const mon = A.display.m_at(x, y);

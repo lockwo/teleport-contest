@@ -170,8 +170,7 @@ export async function nasty(summoner) {
                     M.set_malign(mtmp);
                 } else {
                     // Random substitute for a genocided selection.
-                    mtmp = M.makemon(null, bypos.x, bypos.y, mmflags);
-                    if (mtmp) await M.makemon_appears_msg(mtmp, mtmp.mx, mtmp.my, mmflags);
+                    mtmp = await M.makemon_announced(null, bypos.x, bypos.y, mmflags);
                     if (mtmp) {
                         m_cls = mdata(mtmp)?.mcls | 0;
                         if ((difcap > 0 && (mdata(mtmp)?.difficulty | 0) >= difcap

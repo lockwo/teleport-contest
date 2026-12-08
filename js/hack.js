@@ -4951,8 +4951,11 @@ async function do_look_all(nearby, do_mons) {
                     if (otmp && !covers_objects(loc)) {
                         const og = object_glyph(otmp);
                         const ogch = og.dec ? (DEC_TO_UNICODE[og.ch] || og.ch) : og.ch;
-                        const remObjShown = !!loc.remembered_glyph?.objotyp
-                            && loc.remembered_glyph.ch === loc.disp_ch;
+                        // A random object glyph remembered while hallucinating
+                        // (hallucotyp) is an object glyph all the same.
+                        const rg = loc.remembered_glyph;
+                        const remObjShown = !!(rg?.objotyp || rg?.hallucotyp)
+                            && rg.ch === loc.disp_ch;
                         if (cellSym(loc) === ogch || remObjShown) {
                             // C look_at_object(): distant_name(otmp, dknown ?
                             // doname_with_price : doname_vague_quan) — NOT doname.

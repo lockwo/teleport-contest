@@ -4279,6 +4279,36 @@ export async function getobj(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     return obj;
 }
 
+// C ref: invent.c getobj() cmdq path: a queued key is accepted only when
+// obj_ok() says SUGGEST/DOWNPLAY (first such match when several share '#');
+// anything else (a letter naming no such object, a non-key entry, an unwanted
+// count) discards the rest of CQ_CANNED and cancels silently.  A queued count
+// goes straight to split_otmp, skipping the botl/quan checks of the prompt.
+function getobj_queued(cq, obj_ok, cnt) {
+    let found = null, v;
+    if (cq.typ === CMDQ_KEY) {
+        const ilet = String.fromCharCode(cq.key);
+        if (ilet === HANDS_SYM) {
+            v = obj_ok(null);
+            if (v === GETOBJ_SUGGEST || v === GETOBJ_DOWNPLAY) found = hands_obj;
+        } else {
+            for (const o of inventoryArray())
+                if (o.invlet === ilet) {
+                    v = obj_ok(o);
+                    if (v === GETOBJ_SUGGEST || v === GETOBJ_DOWNPLAY) { found = o; break; }
+                }
+        }
+    }
+    if (!found) {
+        cmdq_clear(CQ_CANNED);
+        return null;
+    }
+    if (found === hands_obj || cnt <= 0 || cnt >= (found.quan || 1)) return found;
+    if (splittable(found)) return splitobj(found, cnt);
+    if (found.otyp === LOADSTONE && found.cursed) found.corpsenm = cnt;
+    return found;
+}
+
 // C ref: invent.c getobj() — prompt for an inventory object passing obj_ok.
 // Builds the candidate-letter summary from inventory in invlet order, renders
 // "What do you want to <word>? [<lets> or ?*]", reads a key and resolves it:
@@ -4289,6 +4319,19 @@ export async function getobj(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
 async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     let forceprompt = (ctrlflags & GETOBJ_PROMPT) !== 0;
     const allowcnt = (ctrlflags & GETOBJ_ALLOWCNT) !== 0;
+
+    // C ref: invent.c getobj() need_more_cq: -- a queued answer (CQ_REPEAT
+    // while #repeat replays, else CQ_CANNED) is resolved before anything else,
+    // in particular before a nofixinv reassign() re-letters the pack: repeating
+    // "read g" after g was used up must not read whatever has become 'g'.
+    let canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
+    let firstcnt = 0;
+    if (canned && canned.typ === CMDQ_INT && allowcnt) {
+        firstcnt = canned.intval;
+        canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
+    }
+    if (canned && canned.typ !== CMDQ_USER_INPUT)
+        return getobj_queued(canned, obj_ok, firstcnt);
 
     // C ref: invent.c getobj() — first ask obj_ok whether "hands"/self ('-') is
     // a valid target.  SUGGEST puts "- " at the front of the prompt and enables
@@ -4330,14 +4373,6 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     if (suggested > 5) buf = bufHands + compactify(lets);
 
     if (suggested === 0 && !forceprompt && !allownone) {
-        // C ref: invent.c getobj():1779-1818 — the command queue is popped
-        // BEFORE the candidate scan, so a #repeat (or canned) key that names no
-        // acceptable object cancels silently, without this message.
-        const cq = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
-        if (cq && cq.typ !== CMDQ_USER_INPUT) {
-            cmdq_clear(CQ_CANNED);
-            return null;
-        }
         await pline(`You don't have anything ${inaccess ? 'else ' : ''}to ${word}.`);
         return null;
     }
@@ -4356,27 +4391,21 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
     // (oneloop already set, no prompt, no key read) re-processes the previous
     // selection instead of reading a new one.
     let ilet = '';
-    for (;;) {
-        // C ref: invent.c getobj() — a canned command-queue key (pushed by
-        // itemactions, the "Do what with X?" submenu) is consumed as the object
-        // selection WITHOUT rendering the prompt (no extra frame), exactly as
-        // tty's cmdq_pop fast path does.
-        // C ref: cmdq_pop() reads CQ_REPEAT while gi.in_doagain, so a #repeat
-        // replays this prompt's recorded count and key.
-        let canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
-        let cqcnt = 0;
-        if (canned && canned.typ === CMDQ_INT && allowcnt) {
-            cqcnt = canned.intval;
-            canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
-        }
-        if (canned && canned.typ === CMDQ_USER_INPUT) {
-            canned = null; /* pick interactively; the rest stays queued */
-        } else if (canned && canned.typ !== CMDQ_KEY) {
-            cmdq_clear(CQ_CANNED); /* non-key (or unwanted count): C returns NULL */
-            return null;
+    for (let pass = 0; ; pass++) {
+        // A later pass (after an invalid pick) reads the queue again: C's
+        // readchar() pops CQ_REPEAT while gi.in_doagain.
+        let cqcnt = pass ? 0 : firstcnt;
+        if (pass) {
+            let canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
+            if (canned && canned.typ === CMDQ_INT && allowcnt) {
+                cqcnt = canned.intval;
+                canned = game.in_doagain ? cmdq_pop(CQ_REPEAT) : cmdq_pop(CQ_CANNED);
+            }
+            if (canned && canned.typ !== CMDQ_USER_INPUT)
+                return getobj_queued(canned, obj_ok, cqcnt);
         }
         let key;
-        if (!canned && game.in_doagain) {
+        if (game.in_doagain) {
             // C ref: invent.c getobj() `if (gi.in_doagain) { ilet = readchar();
             // } else if (...) {...} else {...}` — a #repeat (^A) replay skips
             // the prompt entirely and silently reads the next queued key as
@@ -4397,7 +4426,7 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             // the answered pass's message is acknowledged by the key: the next pline starts a fresh line
             if (hadMsg) { game._toplin = 0; game._yn_need_more = false; game._pending_message = ''; game._toplinSoft = null; game._toplines = ''; }
             ilet = String.fromCharCode(key);
-        } else if (!canned && !oneloop && game.flags?.force_invmenu) {
+        } else if (!oneloop && game.flags?.force_invmenu) {
             // C ref: invent.c getobj() ~1917 — force_invmenu skips the
             // single-line "[f or ?*]" prompt on the FIRST pass, auto-selecting
             // '?' (or '*' with no suggested letters) straight to the boxed
@@ -4413,43 +4442,13 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
             ilet = (lets || altlets.length) ? '?' : '*';
             key = ilet.charCodeAt(0);
             oneloop = true;  // C ref: invent.c getobj():1929
-        } else if (!canned && oneloop && game.flags?.force_invmenu) {
+        } else if (oneloop && game.flags?.force_invmenu) {
             // C ref: invent.c getobj() `if (!oneloop) ilet = ...` — on a later
             // pass `ilet` keeps whatever the previous pass left in it.
             key = ilet.charCodeAt(0);
         } else {
-            key = canned && canned.typ === CMDQ_KEY
-                ? canned.key : await topline_query(qbuf);
+            key = await topline_query(qbuf);
             ilet = String.fromCharCode(key);
-        }
-        // C ref: invent.c getobj() `if (!otmp) cmdq_clear(CQ_CANNED); return otmp;` --
-        // a queued key naming no inventory object (e.g. an ESC recorded from a
-        // cancelled prompt, replayed by #repeat) cancels silently.
-        if (canned && canned.typ === CMDQ_KEY) {
-            /* C ref: invent.c getobj() cmdq path: the queued key is accepted
-               only when obj_ok() says SUGGEST/DOWNPLAY (first such match when
-               several share '#'); anything else discards the rest of the
-               queue.  A queued count goes straight to split_otmp, skipping
-               the botl/quan checks of the interactive path. */
-            let found = null, v;
-            if (ilet === HANDS_SYM) {
-                v = obj_ok(null);
-                if (v === GETOBJ_SUGGEST || v === GETOBJ_DOWNPLAY) found = hands_obj;
-            } else {
-                for (const o of inventoryArray())
-                    if (o.invlet === ilet) {
-                        v = obj_ok(o);
-                        if (v === GETOBJ_SUGGEST || v === GETOBJ_DOWNPLAY) { found = o; break; }
-                    }
-            }
-            if (!found) {
-                cmdq_clear(CQ_CANNED);
-                return null;
-            }
-            if (found === hands_obj || cqcnt <= 0 || cqcnt >= (found.quan || 1)) return found;
-            if (splittable(found)) return splitobj(found, cqcnt);
-            if (found.otyp === LOADSTONE && found.cursed) found.corpsenm = cqcnt;
-            return found;
         }
         let cnt = cqcnt, cntgiven = cqcnt > 0;
 

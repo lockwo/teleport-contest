@@ -25,7 +25,7 @@ import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import { movemon, mcalcdistress, mcalcmove, base_mmove, fmonOrder } from './mon.js';
 import { terrain_effects } from './mon.js';
 import { run_regions, clear_regions } from './region.js';
-import { makemon_rnd_spawn, makemon_appears_msg, flush_group_newsyms } from './makemon.js';
+import { makemon_rnd_spawn, flush_group_newsyms } from './makemon.js';
 import { objects } from './mkobj.js';
 import { mflags1_of, M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE }
     from './monflags_data.js';
@@ -1049,10 +1049,7 @@ async function maybe_generate_rnd_mon() {
         // the goodpos position search depends on.  Only seed0103/seed0104 reach
         // an in-game spawn with the RNG stream still matching; every other
         // spawning session has already diverged before its first spawn.
-        const mtmp = makemon_rnd_spawn();
-        // C ref: makemon.c:1474-1500 — makemon()'s own tail announces the new
-        // monster when the hero can see or sense it.  RNG-free.
-        if (mtmp) await makemon_appears_msg(mtmp, mtmp.mx, mtmp.my, 0);
+        await makemon_rnd_spawn();
     }
 }
 

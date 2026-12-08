@@ -128,7 +128,7 @@ const PM_LEATHER_GOLEM_FT = _name_to_pmidx_cf('leather golem');
 const PM_MAIL_DAEMON = _name_to_pmidx_cf('mail daemon');
 import { castmu, buzzmu } from './mcastu.js';
 import { dog_move, dogfood, m_cansee, could_reach_item, finish_meating, monnear, relobj } from './dogmove.js';
-import { mon_msize, mon_cwt, monster_by_pmidx, makemon, makemon_appears_msg } from './makemon.js';
+import { mon_msize, mon_cwt, monster_by_pmidx, makemon_announced } from './makemon.js';
 import { level_difficulty } from './dungeon.js';
 import { set_msg_mon, flush_screen, newsym, map_invisible, unmap_object, show_glyph_cell, object_glyph, flash_obj_glyph, tmp_at_flash, tmp_at_flash_cell, pline, update_topl, see_with_infrared, bot, impossible, Hallucination_u, tp_sensemon, vobj_at, worm_seg_owner_at, You_hear, You_see, Deaf_hero, swallowed, m_at, You_feel, verbalize, nh_delay_output } from './display.js';
 import { show_bg_glyph } from './display.js';
@@ -4295,8 +4295,7 @@ async function m_respond_shrieker(mtmp) {
             mdat = monster_by_pmidx(((adult?.difficulty ?? 0) > maxdiff)
                                     ? PM_BABY_PURPLE_WORM : PM_PURPLE_WORM);
         }
-        const shriek_mon = makemon(mdat, 0, 0, 0);
-        if (shriek_mon) await makemon_appears_msg(shriek_mon, shriek_mon.mx, shriek_mon.my, 0);
+        await makemon_announced(mdat, 0, 0, 0);
     }
     aggravate();
 }

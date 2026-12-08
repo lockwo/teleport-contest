@@ -2070,11 +2070,9 @@ async function domagictrap() {
             u.uprops.HDeaf = (u.uprops.HDeaf || 0) + rn1(5, 15);
             game.botl = true;   // trap.c:4347
         }
-        const { makemon, makemon_appears_msg } = await import('./makemon.js');
-        for (let c = cnt; c-- > 0;) {
-            const mtmp = makemon(null, u.ux, u.uy, 0); // NO_MM_FLAGS
-            if (mtmp) await makemon_appears_msg(mtmp, mtmp.mx, mtmp.my, 0);
-        }
+        const { makemon_announced } = await import('./makemon.js');
+        for (let c = cnt; c-- > 0;)
+            await makemon_announced(null, u.ux, u.uy, 0); // NO_MM_FLAGS
         // "roar: wake monsters in vicinity, AFTER placing trap-created ones".
         const { wake_nearto } = await import('./mon.js');
         await wake_nearto(u.ux, u.uy, 7 * 7);

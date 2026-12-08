@@ -3497,7 +3497,30 @@ function is_bat(ptr) {
         || ptr?.name === 'vampire bat';
 }
 
+// C ref: makemon.c makemon().  The body is makemon_steps(), which yields each
+// group member m_initgrp() makes outside level creation at the point where C
+// runs that member's own makemon() tail (newsym, arrival line, dochugw).
+// makemon() runs straight through and leaves the members on the leader's
+// _grpMembers for a later makemon_appears_msg(); makemon_announced() runs each
+// member's tail as it is made, before the next member and the leader's own
+// inventory draws, then the leader's.
 export function makemon(mdat = null, x = 0, y = 0, mmflags = 0) {
+    const steps = makemon_steps(mdat, x, y, mmflags);
+    const members = [];
+    let r;
+    while (!(r = steps.next()).done) members.push(r.value);
+    if (r.value && members.length) r.value._grpMembers = members;
+    return r.value;
+}
+export async function makemon_announced(mdat, x, y, mmflags = 0) {
+    const steps = makemon_steps(mdat, x, y, mmflags);
+    let r;
+    while (!(r = steps.next()).done)
+        await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags | MM_NOGRP);
+    if (r.value) await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags);
+    return r.value;
+}
+function* makemon_steps(mdat, x, y, mmflags) {
     let ptr = mdat;
     let allow_minvent = (mmflags & NO_MINVENT) === 0;
 
@@ -3905,12 +3928,12 @@ export function makemon(mdat = null, x = 0, y = 0, mmflags = 0) {
     set_malign(mtmp);   // makemon.c:1429 "having finished peaceful changes"
     const grpFirstIdx = game.level?.monsters?.length ?? 0;
     const anymon = (mdat == null);
+    let grouped = 0;
     if (anymon && !(mmflags & MM_NOGRP)) {
         if ((ptr.geno & G_SGROUP) && rn2(2)) {
-            m_initgrp(mtmp, mtmp.mx, mtmp.my, 3, mmflags);
+            grouped = yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, 3, mmflags);
         } else if (ptr.geno & G_LGROUP) {
-            if (rn2(3)) m_initgrp(mtmp, mtmp.mx, mtmp.my, 10, mmflags);
-            else m_initgrp(mtmp, mtmp.mx, mtmp.my, 3, mmflags);
+            grouped = yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, rn2(3) ? 10 : 3, mmflags);
         }
     }
     {
@@ -3993,12 +4016,11 @@ export function makemon(mdat = null, x = 0, y = 0, mmflags = 0) {
     // "appears" Norep() and dochugw() that follow it in C need an async topline
     // and are done by the callers (see js/allmain.js maybe_generate_rnd_mon).
     // A group leader's own newsym comes AFTER its members' complete makemon()
-    // tails in C (m_initgrp runs earlier in the function), i.e. after each
-    // member's arrival line has already been flushed.  Callers run those lines
-    // later via makemon_appears_msg(), so the leader's draw waits for it
-    // (flush_group_newsyms() is the backstop for callers that never print one).
+    // tails in C (m_initgrp runs earlier in the function), so it waits for
+    // makemon_appears_msg() (flush_group_newsyms() is the backstop for callers
+    // that never print one).
     if (!game.in_mklev && x > 0) {
-        if (mtmp._grpMembers?.length || _mmGroupMember) (game._pendingGrpNewsym ||= []).push(mtmp);
+        if (grouped || _mmGroupMember) (game._pendingGrpNewsym ||= []).push(mtmp);
         else hooks.newsym?.(mtmp.mx, mtmp.my);
     }
     return mtmp;
@@ -4131,8 +4153,11 @@ function mon_mmove(ptr) {
 
 // C ref: makemon.c m_initgrp(mtmp, x, y, n, mmflags) — make a group like mtmp.
 // cnt = rnd(n) / (ulevel<3?4 : ulevel<5?2 : 1); at least 1.  Each non-peaceful
-// member is placed via enexto and created by makemon(..., MM_NOGRP).
-function m_initgrp(mtmp, x, y, n, mmflags) {
+// member is placed via enexto and created by makemon(..., MM_NOGRP); outside
+// level creation each member is yielded for its arrival tail (makemon_steps).
+// Returns the number yielded.
+function* m_initgrp(mtmp, x, y, n, mmflags) {
+    let yielded = 0;
     let cnt = rnd(n);                                  // makemon.c:85
     const ul = game.u?.ulevel || 1;
     cnt = Math.trunc(cnt / (ul < 3 ? 4 : ul < 5 ? 2 : 1));
@@ -4174,16 +4199,14 @@ function m_initgrp(mtmp, x, y, n, mmflags) {
                     mon._grpNewsymPeaceful = !!mon.mpeaceful;
                     mon.mpeaceful = false;
                     set_malign(mon);
-                    // C: each member's own makemon() tail prints its arrival
-                    // line / runs dochugw() before the leader's; the sync port
-                    // hands that to makemon_appears_msg() via this list.
-                    if (!game.in_mklev) (mtmp._grpMembers ||= []).push(mon);
+                    if (!game.in_mklev) { yield mon; yielded++; }
                 }
             }
         }
     } finally {
         if (staged) { const i = mons.indexOf(mtmp); if (i >= 0) mons.splice(i, 1); }
     }
+    return yielded;
 }
 
 // C ref: makemon.c peace_minded() — the only RNG-consuming case is a co-aligned
@@ -4232,8 +4255,9 @@ export function makemon_rnd_spawn() {
     // makemon.c:1352-1390 entirely: no mitem, and no cham/newcham(), which is
     // where a chameleon/doppelganger/sandestin picks its initial shape
     // (select_newcham_form -> rn2(3) + pick_animal for a chameleon).  It also
-    // skipped the long-worm tail and the cleric/Angel minion rolls.
-    return makemon(null, 0, 0, 0);
+    // skipped the long-worm tail and the cleric/Angel minion rolls.  It prints
+    // its arrival lines (makemon.c:1474) too.
+    return makemon_announced(null, 0, 0, 0);
 }
 
 
@@ -4269,9 +4293,8 @@ export async function create_critters(cnt, mptr, neverask) {
             const c = hooks.enexto_gpflags(x, y, monster_by_pmidx(name_to_pmidx('giant eel')), 0);
             if (c) { x = c.x; y = c.y; }
         }
-        const mon = makemon(mptr, x, y, 0);
+        const mon = await makemon_announced(mptr, x, y, 0); // makemon.c:1474
         if (!mon) continue; /* try again [should probably stop instead] */
-        await makemon_appears_msg(mon, mon.mx, mon.my, 0); // makemon.c:1474
         if ((canseemon_shared(mon) && (M_AP_TYPE(mon) === M_AP_NOTHING
                                        || M_AP_TYPE(mon) === M_AP_MONSTER))
             || sensemon(mon))
@@ -4711,12 +4734,9 @@ export async function bagotricks(bag, tipping, seencount) {
         if (!rn2(23))
             creatcnt += rnd(7);
         do {
-            const mtmp = makemon(null, game.u.ux, game.u.uy, 0 /* NO_MM_FLAGS */);
-            // C ref: makemon.c:1472 — makemon()'s own tail announces the new
-            // monster ("A newt suddenly appears next to you!").  makemon() is
-            // sync in this port, so the async announcement runs here, at the
-            // same point in the sequence (see makemon_appears_msg's note).
-            if (mtmp) await makemon_appears_msg(mtmp, mtmp.mx, mtmp.my, 0);
+            // makemon() announces the new monster ("A newt suddenly appears
+            // next to you!") and each member of its group, makemon.c:1472.
+            const mtmp = await makemon_announced(null, game.u.ux, game.u.uy, 0 /* NO_MM_FLAGS */);
             if (mtmp) {
                 ++moncount;
                 if ((await bagotricks_canseemon(mtmp)
