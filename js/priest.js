@@ -800,9 +800,9 @@ export async function ghod_hitsu(priest) {
         break;
     }
 
-    /* bolt of lightning cast by unspecified monster */
-    const oldcurrwand = game.current_wand;
-    game.current_wand = 0;
+    /* bolt of lightning cast by unspecified monster; leave current_wand
+       alone: the bolt might destroy the wand the hero is zapping, and
+       destroying it clears current_wand so the zap code knows it is gone */
     const oldbuzzer = game.buzzer;
     game.buzzer = 0;
     const { dobuzz } = await import('./zap.js');
@@ -812,7 +812,6 @@ export async function ghod_hitsu(priest) {
     await dobuzz(-10 - (AD_ELEC_ - 1), 6, x, y,
                  sgn_(game.tbx | 0), sgn_(game.tby | 0), true);
     game.buzzer = oldbuzzer;
-    game.current_wand = oldcurrwand;
     await exercise_(A_WIS_, false);
 }
 

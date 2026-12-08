@@ -36,7 +36,7 @@ import { extensionEvent, extensionObjectEvent, objectView } from './extensions.j
 import {
     invlet_basic, inventoryArray, near_capacity, inv_weight, xname, corpse_xname, killer_xname,
     obj_doname as doname, otense, currency, merge_choice, addinv, freeinv, flush_artitouch,
-    obj_here, prinv, is_worn, count_unpaid, count_buc, look_here, tally_BUCX,
+    prinv, is_worn, count_unpaid, count_buc, look_here, tally_BUCX,
     ansimpleoname, display_inventory_interactive, Stone_resistance_hero,
     describe_decor, sortloot, unsortloot, will_feel_cockatrice,
     SORTLOOT_LOOT, SORTLOOT_INVLET, SORTLOOT_PACK, SORTLOOT_PETRIFY,
@@ -1863,6 +1863,10 @@ export async function in_container(obj) {
             const { addtobill } = await import('./shk.js');
             await addtobill(obj, false, false, true);
         }
+        /* keep the bag where it is until it's used up below; things
+           landing at the hero's feet can knock it down a hole, and a
+           change of form can drop it if it's wielded */
+        cc.in_use = 1;
         if (obj.otyp === BAG_OF_HOLDING) /* one bag of holding into another */
             await do_boh_explosion(obj, obj.where === OBJ_FLOOR);
         obfree(obj, null); /* triggering item is always destroyed */
@@ -1878,8 +1882,9 @@ export async function in_container(obj) {
             cc.no_charge = save_no_charge;
         }
         await do_boh_explosion(cc, floor_container);
+        /* the blast may have moved the hero off the bag's spot */
         if (!floor_container) useup(cc);
-        else if (obj_here(cc, u.ux, u.uy)) await useupf(cc, cc.quan);
+        else if (cc.where === OBJ_FLOOR) await useupf(cc, cc.quan);
         await losehp(d(6, 6), 'magical explosion');
         p.current_container = null;
     }
@@ -2129,6 +2134,7 @@ export async function tipcontainer(box, targetbox = null) {
                 /* if putting one bag of holding into another, first
                    blow up the one going in, then (below) blow up the
                    one it's going into */
+                targetbox.in_use = 1; /* keep the bag until it's used up below */
                 if (otmp.otyp === BAG_OF_HOLDING) /* BoH into another */
                     await do_boh_explosion(otmp, !srcheld);
                 /* always delete the item which triggered the explosion */

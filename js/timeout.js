@@ -951,7 +951,6 @@ const _levl = (x, y) => game.level?.at?.(x, y) || null;
 // hack.h.  A JS reference IS that union: a_void is the identity member every
 // queue comparison uses, exactly like C's `curr->arg.a_void == arg->a_void`.
 function _obj_to_any(obj) { return { a_void: obj, a_obj: obj }; }
-function _monst_to_any(mon) { return { a_void: mon, a_monst: mon }; }
 function _long_to_any(v) { return { a_void: v, a_long: v }; }
 function _uint_to_any(v) { return { a_void: v, a_uint: v }; }
 
@@ -1387,8 +1386,7 @@ export async function slimed_to_death(kptr) {
      * hack but does not do polyself()'s light source bookkeeping.  Temporarily
      * ungenocide if necessary.
      */
-    const { emits_light, del_light_source, LS_MONSTER } = await import('./light.js');
-    if (emits_light(u?.data)) del_light_source(LS_MONSTER, _monst_to_any(u).a_void);
+    /* polymon() updates the hero's light source to match the new form */
     const mv = (game.mvitals = game.mvitals || []);
     mv[PM_GREEN_SLIME] = mv[PM_GREEN_SLIME] || { mvflags: 0 };
     const save_mvflags = mv[PM_GREEN_SLIME].mvflags | 0;

@@ -240,10 +240,15 @@ export function mapfrag_fromstr(str) {
     if (data.startsWith('\n')) data = data.slice(1);
     if (data.endsWith('\n')) data = data.slice(0, -1);
     const lines = data.length ? data.split('\n') : [];
+    const wid = lines.reduce((m, line) => Math.max(m, line.length), 0);
+    /* pad short rows with spaces so mapfrag_get() can find every row's
+       cells in its own row */
+    for (let i = 0; i < lines.length; i++)
+        lines[i] = lines[i].padEnd(wid, ' ');
     return {
-        data,
+        data: lines.join('\n'),
         lines,
-        wid: lines.reduce((m, line) => Math.max(m, line.length), 0),
+        wid,
         hei: lines.length,
     };
 }

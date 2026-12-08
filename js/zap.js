@@ -1374,6 +1374,8 @@ async function bhit(ddx, ddy, range, obj) {
     const u = game.u;
     let result = null;
     let shopdoor = false;
+    /* dozap() tracks the wand being zapped through current_wand */
+    const tracked = (obj === game.current_wand);
     game.bhitpos = { x: u.ux, y: u.uy };
     while (range-- > 0) {
         game.bhitpos.x += ddx;
@@ -1399,6 +1401,9 @@ async function bhit(ddx, ddy, range, obj) {
                 result = mtmp;
                 return result; /* bhit_done: skips the shopdoor payment */
             }
+            /* angering a temple priest brings down his god's lightning,
+               which might have destroyed the wand */
+            if (tracked && !game.current_wand) break;
             range -= 3;
         } else if (obj.otyp === WAN_PROBING && loc?.invisMon) {
             unmap_object(x, y);
@@ -1464,6 +1469,8 @@ function is_whirly_z(ptr) {
 }
 export async function bhitm(mtmp, otmp) {
     if (!mtmp || !otmp) return 0;
+    /* dozap() tracks the wand being zapped through current_wand */
+    const tracked = (otmp === game.current_wand);
     if (otmp.otyp !== WAN_NOTHING && game.extensions?.modules.length
         && !await extensionAttack(mtmp, extensionMagicKind(otmp))) return 0;
     const u = game.u;
@@ -1921,6 +1928,10 @@ export async function bhitm(mtmp, otmp) {
         if (cansee(bp.x, bp.y) && !canspotmon(mtmp))
             map_invisible(bp.x, bp.y);
     }
+    /* angering a temple priest brings down his god's lightning, which
+       might have destroyed the wand */
+    if (tracked && !game.current_wand)
+        learn_it = false;
     /* if effect was observable then discover the wand type provided
        that the wand itself has been seen */
     if (learn_it)
@@ -2024,6 +2035,8 @@ export async function weffects(obj) {
     let disclose = false;
     const was_unkn = !objects[otyp]?.oc_name_known;
     exercise(A_WIS, true);
+    /* dozap() tracks the wand being zapped through current_wand */
+    const tracked = (obj === game.current_wand);
     const u = game.u;
     if (u.usteed && objects[otyp]?.dir !== NODIR && !u.dx && !u.dy
         && (u.dz | 0) > 0 && await zap_steed(obj)) {
@@ -2065,6 +2078,9 @@ export async function weffects(obj) {
     // learnwand() discovers the wand type (which, when the type first becomes
     // name-known and credit_hero is set, exercises Wisdom -> rn2(19)); a wand
     // whose type was previously unknown also grants a little score/experience.
+    /* the priest's god's lightning might have destroyed the wand */
+    if (tracked && !game.current_wand)
+        disclose = false;
     if (disclose) {
         learnwand(obj);
         if (was_unkn) more_experienced(0, 10);
@@ -4345,6 +4361,8 @@ async function zap_getdir() {
 // and desynchronized the rest of the session.
 export async function zapyourself(obj, ordinary) {
     let learn_it = false;
+    /* dozap() tracks the wand being zapped through current_wand */
+    const tracked = (obj === game.current_wand);
     let damage = 0;
     let orig_dmg = 0;   /* for passing to destroy_items() */
     const u = game.u;
@@ -4704,6 +4722,10 @@ export async function zapyourself(obj, ordinary) {
     }
     // C ref: zap.c zapyourself() tail — discover the wand type if its effect
     // was observable and the wand itself has been seen.
+    /* the effect might have used up the wand (dealloc_obj() clears
+       current_wand when it does) */
+    if (tracked && !game.current_wand)
+        learn_it = false;
     if (learn_it) learnwand(obj);
     return damage;
 }
@@ -4867,7 +4889,7 @@ export async function dozap() {
     // no turn is consumed.  Omitting it let an overloaded hero zap.
     if (await check_capacity()) return ECMD_OK;
 
-    const obj = await getobj('zap', zap_ok, GETOBJ_NOFLAGS);
+    let obj = await getobj('zap', zap_ok, GETOBJ_NOFLAGS);
     if (!obj)
         return ECMD_CANCEL;
 
@@ -4897,18 +4919,22 @@ export async function dozap() {
         // C ref: dozap() — getdir() returned self (dx=dy=dz=0), so the wand's
         // effect lands on the hero.  zapyourself() returns the physical damage to
         // charge via losehp(); WAN_DEATH runs done(DIED) itself and returns 0.
+        // The effect might use up the wand, so name it first and track it
+        // through current_wand, which dealloc_obj() clears.
+        const { killer_xname } = await import('./objnam.js');
+        const him = game.u.Upolyd ? (game.u.mfemale ? 'her' : 'him')
+                                  : (game.flags?.female ? 'her' : 'him');
+        const buf = `zapped ${him}self with ${killer_xname(obj)}`;
+        game.current_wand = obj;
         const damage = await zapyourself(obj, true);
-        if (damage) {
-            const { killer_xname } = await import('./objnam.js');
-            const him = game.u.Upolyd ? (game.u.mfemale ? 'her' : 'him')
-                                      : (game.flags?.female ? 'her' : 'him');
-            await losehp(Maybe_Half_Phys(damage),
-                         `zapped ${him}self with ${killer_xname(obj)}`,
-                         NO_KILLER_PREFIX);
-        }
+        obj = game.current_wand;
+        game.current_wand = 0;
+        if (damage)
+            await losehp(Maybe_Half_Phys(damage), buf, NO_KILLER_PREFIX);
     } else {
         game.current_wand = obj;
         await weffects(obj);
+        obj = game.current_wand;
         game.current_wand = 0;
     }
     if (obj && obj.spe < 0) {

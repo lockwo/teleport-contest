@@ -3161,6 +3161,7 @@ export function dealloc_obj(obj) {
     }
     if (game.thrownobj === obj) game.thrownobj = null;
     if (game.gk_kickedobj === obj) game.gk_kickedobj = null;
+    if (game.current_wand === obj) game.current_wand = 0;
     if (game.context?.tin?.tin === obj) {
         game.context.tin.tin = null;
         game.context.tin.o_id = 0;

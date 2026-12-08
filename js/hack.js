@@ -71,7 +71,7 @@ import { ROOMOFFSET, MOD_ENCUMBER, SLT_ENCUMBER, FOOT, WT_SQUEEZABLE_INV,
          TIP_ENHANCE, TIP_SWIM, TIP_UNTRAP_MON, TIP_GETPOS, NUM_TIPS,
          NHCORE_GETPOS_TIP, M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT, M_AP_MONSTER,
          GFILTER_VIEW, GFILTER_AREA, RUN_TPORT, RUN_LEAP, RUN_CRAWL,
-         has_mgivenname, OBJ_FLOOR } from './const.js';
+         has_mgivenname, OBJ_FLOOR, BUFSZ } from './const.js';
 import { in_rooms } from './shkroom.js';
 import { inside_room } from './mkroom.js';
 import { roomAt } from './roomat.js';
@@ -4860,14 +4860,21 @@ async function do_look_engrs(nearby) {
             const engrCh = eg.dec ? (DEC_TO_UNICODE[eg.ch] || eg.ch) : eg.ch;
             const shown = (coverChar === engrCh) || (isHeadstone && coverChar === graveCh);
             const symCh = isHeadstone ? graveCh : engrCh;
-            if (!shown) full += `, obscured by ${coverDropped ? '' : coverChar}`;
+            /* engraving or grave covered by object(s); kept separate from
+               the text so that truncating it can't cut the encoded glyph */
+            const obsc = !shown ? `, obscured by ${coverDropped ? '' : coverChar}` : '';
             count++;
             if (count === 1) {
                 lines.push(nearby ? 'Nearby seen or remembered engravings:'
                                   : 'Seen or remembered engravings on this level:');
                 lines.push('    '); // Qt fixed-width separator (renders blank)
             }
-            lines.push(`${look_coord_prefix(x, y, look_cmode(), false)}${symCh} ${full}`);
+            const prefix2 = `${look_coord_prefix(x, y, look_cmode(), false)}${symCh} `;
+            /* C's cut uses its buffer lengths: "%8s  " (10) + encglyph (10,
+               a 10-character "\G........" escape) + ' ' (1), plus the 24 of
+               ", obscured by \G........" when covered */
+            const keep = Math.max(0, BUFSZ - 1 - 21 - (obsc ? 24 : 0));
+            lines.push(prefix2 + full.slice(0, keep) + obsc);
         }
     }
     if (count)

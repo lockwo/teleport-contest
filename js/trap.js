@@ -27,7 +27,7 @@ import { corpse_xname, Tobjnam, yname, body_part, near_capacity, update_inventor
          Ring_off, off_msg, obj_doname, carried, otense, obj_extract_self,
          obj_resists, useupall, remove_worn_item, is_plural, simpleonames,
          stackobj, freeinv, inventoryArray, welded, worn_extrinsic, worn_blocked,
-         splitobj, dropx, carried_weight, youmonst_data_pub, bimanual, useup, Free_action, Yname2, Yobjnam2, setnotworn, currency } from './invent.js';
+         splitobj, dropx, carried_weight, youmonst_data_pub, bimanual, useup, Free_action, Yname2, Yobjnam2, setnotworn, currency, o_on } from './invent.js';
 import { locomotion, bad_rock as bad_rock_hero } from './monmove.js';
 import { the } from './objnam.js';
 import { makeplural } from './plural.js';
@@ -2715,7 +2715,7 @@ async function trapeffect_landmine(trap, trflags) {
     const forcetrap = (trflags & FORCETRAP) !== 0 || (trflags & FAILEDUNTRAP) !== 0;
     const forcebungle = (trflags & FORCEBUNGLE) !== 0;
     let steed_mid = 0;
-    let saddle = null;
+    let saddle_oid = 0;
 
     if ((Levitation_fu() || Flying_fu()) && !forcetrap) {
         if (!already_seen && rn2(3)) return;
@@ -2736,9 +2736,10 @@ async function trapeffect_landmine(trap, trflags) {
         landmine_recursive = true;
         await steedintrap(trap, null);
         landmine_recursive = false;
-        // C ref: trap.c:2580 saddle = sobj_at(SADDLE, u.ux, u.uy): remembered so the
-        // saddle can follow a steed that the blast turned into a corpse.
-        saddle = sobj_at_floor(SADDLE_OTYP, u.ux, u.uy);
+        // C ref: trap.c saddle = sobj_at(SADDLE, u.ux, u.uy): remembered so the
+        // saddle can follow a steed that the blast turned into a corpse.  The
+        // blast can throw it into lava, where it burns up, so keep its o_id.
+        saddle_oid = sobj_at_floor(SADDLE_OTYP, u.ux, u.uy)?.o_id ?? 0;
         await set_wounded_legs(LEFT_SIDE, rn1(35, 41));
         await set_wounded_legs(RIGHT_SIDE, rn1(35, 41));
         exercise(A_DEX, false);
@@ -2749,7 +2750,9 @@ async function trapeffect_landmine(trap, trflags) {
     trap.madeby_u = 0;
     await losehp(Maybe_Half_Phys(damage), 'land mine');
     await blow_up_landmine(trap);
-    if (steed_mid && saddle && !u?.usteed)
+    const saddle = steed_mid && saddle_oid && !u?.usteed
+        ? o_on(saddle_oid, game.level?.objects) : null;
+    if (saddle)
         keep_saddle_with_steedcorpse(steed_mid, game.level?.objects, saddle);
     newsym(u.ux, u.uy); /* update trap symbol */
     /* fall recursively into the pit... */
@@ -5246,7 +5249,9 @@ export async function lava_effects() {
         const oldInLava = game._in_lava_effects;
         game._in_lava_effects = true;
         try {
-            for (const obj of [...inventoryArray()]) {
+            let list = [...inventoryArray()];
+            for (let i = 0; i < list.length; i++) {
+                const obj = list[i];
                 if (obj === protectedObj) {
                     obj.in_use = 1;
                     continue;
@@ -5259,6 +5264,10 @@ export async function lava_effects() {
                     continue;
                 }
                 if (!obj.in_use) continue;
+                /* taking off burning gloves while wielding a cockatrice
+                   corpse turns the hero to stone, and life-saving then
+                   uses up the amulet, which might be the next item */
+                const next = list[i + 1];
                 if (obj.owornmask) {
                     if (usurvive) {
                         await update_topl(`${Yobjnam2(obj, 'burst')} into flame!`); // C: Yobjnam2 keeps the count ("Your 59 elven arrows burst")
@@ -5268,6 +5277,11 @@ export async function lava_effects() {
                 }
                 useupall(obj);
                 ++burncount;
+                /* if so, start over; whatever was already burned is gone */
+                if (next && !inventoryArray().includes(next)) {
+                    list = [...inventoryArray()];
+                    i = -1;
+                }
             }
             if (usurvive && burncount > burnmesgcount) {
                 const remaining = burncount - burnmesgcount;

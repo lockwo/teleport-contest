@@ -2363,6 +2363,11 @@ function didlook(cc, looked, found, need_to_look, out_str, firstmatch,
         if (firstmatch.s) {
             const temp_buf = { s: ` (${firstmatch.s}` };
             add_quoted_engraving(cc.x, cc.y, temp_buf, false);
+            /* a long engraving can fill temp_buf; leave room for ')'
+               within what out_str can still take */
+            const room = BUFSZ - 2 - out_str.s.length;
+            if (temp_buf.s.length > room)
+                temp_buf.s = temp_buf.s.slice(0, Math.max(room, 0));
             temp_buf.s += ')';
             out_str.s = (out_str.s + temp_buf.s).slice(0, BUFSZ - 1);
             found = 1;                              /* we have something to look up */

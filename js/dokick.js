@@ -1791,6 +1791,8 @@ export async function impact_drop(missile, x, y, dlev) {
         if (obj === missile) continue;
         oct += (obj.quan || 1);
         if (obj === game.u?.uball || obj === game.u?.uchain) continue;
+        /* an object in use, such as a bag of holding blowing up, stays */
+        if (obj.in_use) continue;
         /* boulders can fall too, but rarely & never due to rocks */
         if ((isrock && obj.otyp === BOULDER)
             || rn2(obj.otyp === BOULDER ? 30 : 3))

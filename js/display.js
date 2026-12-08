@@ -5687,7 +5687,10 @@ async function pline_core(msg, opts, ctx) {
     // suppressHistory guards above/below would otherwise have broken).
     game._prevmsg = msg;
     game.last_msg = 0; // C vpline(): PLNMSG_UNKNOWN after a new message.
-    if (needsMore && !msg.startsWith('You die') && msg.length + cur.length + 3 < CO - 8) {
+    /* text shown without history (SUPPRESS_HISTORY) isn't in gt.toplines, so
+       don't append to it; the length test wouldn't count it */
+    if (needsMore && game._toplines
+        && !msg.startsWith('You die') && msg.length + cur.length + 3 < CO - 8) {
         note_topl_cells(cur + '  ' + msg, cur.length + 2);
         game._pending_message = cur + '  ' + msg;
         game._toplinSoft = game._pending_message;
