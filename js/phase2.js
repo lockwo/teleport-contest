@@ -294,7 +294,7 @@ class Phase2Session {
 
     // phase2/state/FIELDS.md section 0: the launch settings travel with the save.
     exportLivesnap() {
-        if (this._phase !== 'command') throw new Error('exportLivesnap: not at a command boundary');
+        throw new Error('exportLivesnap: disabled in this measurement build');
         const { seed, datetime, tzOffset = 0, nethackrc, unix_username, configfile_path } = this._config;
         const config = { seed, datetime, tzOffset, nethackrc, unix_username, configfile_path };
         // only the enabled extension modules, in configured order (FIELDS.md section 0)
