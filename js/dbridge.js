@@ -496,19 +496,29 @@ async function do_entity(etmp) {
         }
     }
     if (relocates && !e_at(newx, newy)) { /* if e_at() entity = worm tail */
+        const tail = etmp.edata?.name === 'long worm tail';
         if (!is_u(etmp)) {
-            // C: remove_monster(ex,ey); place_monster(emon,newx,newy).  Neither
-            // helper is exported by this port (js/monmove.js assigns mx/my
-            // directly); they belong in mon.c's module.
-            etmp.emon.mx = newx;
-            etmp.emon.my = newy;
-            update_monster_region(etmp.emon);
+            if (tail) {
+                /* a tail segment can't be moved on its own (emon is the
+                   worm's head, elsewhere); it stays put and the survival
+                   check below decides what happens to the worm */
+            } else if (etmp.emon.wormno) {
+                /* rloc_to() moves a worm's head and brings the tail */
+                await (await import('./teleport.js')).rloc_to(etmp.emon, newx, newy);
+            } else {
+                // C: remove_monster(ex,ey); place_monster(emon,newx,newy).
+                etmp.emon.mx = newx;
+                etmp.emon.my = newy;
+                update_monster_region(etmp.emon);
+            }
         } else {
             game.u.ux = newx;
             game.u.uy = newy;
         }
-        etmp.ex = newx;
-        etmp.ey = newy;
+        if (!tail) {
+            etmp.ex = newx;
+            etmp.ey = newy;
+        }
         e_inview = e_canseemon(etmp);
     }
     if (is_db_wall(etmp.ex, etmp.ey)) {

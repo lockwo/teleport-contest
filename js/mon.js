@@ -1298,11 +1298,14 @@ async function movemon_singlemon(mtmp) {
             await (await import('./vault.js')).gd_move(mtmp);
             mtmp.mlstmv = game.moves || 0;
         }
+        mtmp.movement = 0;
         return false;
     }
-    if (DEADMONSTER(mtmp)) return false;
-    if (mtmp.mx == null || mtmp.mx <= 0) return false; // off-map
-    if (mon_offmap(mtmp)) return false;
+    /* mon.c:1239-1251 (9f7a9d2c8): dead or off-map monsters bank no movement */
+    if (DEADMONSTER(mtmp) || mtmp.mx == null || mtmp.mx <= 0 || mon_offmap(mtmp)) {
+        mtmp.movement = 0;
+        return false;
+    }
 
     // C ref: mon.c:1248 — m_everyturn_effect() runs BEFORE the movement-point
     // gate, so a fog cloud trails vapor every turn even on turns it is too slow
@@ -2546,7 +2549,9 @@ export async function mongone(mdef) {
        can't remove them from the game */
     const { mdrop_special_objs } = await import('./steal.js');
     await mdrop_special_objs(mdef);
-    /* release rest of monster's inventory--it is removed from game */
+    /* release rest of monster's inventory--it is removed from game;
+       C's extract_from_minvent() -> mwepgone() puts out a lit artifact */
+    if (mdef.mw) await (await import('./weapon.js')).mwepgone(mdef);
     discard_minvent(mdef, false);
     await m_detach(mdef, mdef.data, false);
 }

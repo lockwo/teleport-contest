@@ -1657,10 +1657,10 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
        symbol that writes nothing can fall back to it. */
     if (!loc._termDirty) {
         loc._termDirty = true;
-        loc._term = loc.disp_ch === undefined ? null
+        loc._term = reuse_equal(loc._term, loc.disp_ch === undefined ? null
             : loc.disp_utf8 ? (loc.disp_utf8term ?? null)
             : { ch: loc.disp_ch, color: loc.disp_color, decgfx: loc.disp_decgfx,
-                attr: loc.disp_attr, dark: loc.disp_dark, monster: loc.disp_monster, warning: loc.disp_warning };
+                attr: loc.disp_attr, dark: loc.disp_dark, monster: loc.disp_monster, warning: loc.disp_warning });
     }
     // A UTF8 set's U+ symbol, or a control byte (NUL_CELL), writes no capture
     // cell: the glyph buffer holds it (disp_ch is its marker) while the
@@ -1707,6 +1707,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_objglyph = undefined;
     loc.disp_hallucobj = 0;
     loc.disp_region = false;
+    loc.disp_swallow = undefined;
     loc.disp_glyph_color = newColor;
     // tty_print_glyph() suppresses color for newly written glyphs immediately.
     // Unchanged glyphs retain the color already on the physical terminal.
@@ -2209,7 +2210,9 @@ function* see_monsters_loop() {
     let new_warn_obj_cnt = 0;
     for (let i = mons.length - 1; i >= 0; i--) {
         const mon = mons[i];
-        if (!mon || (mon.mhp != null && mon.mhp <= 0)) continue;
+        // C ref: display.c see_monsters() (d13eceb28) skips DEADMONSTER and
+        // PARKEDMONSTER, a vault guard waiting at <0,0>.
+        if (!mon || (mon.mhp != null && mon.mhp <= 0) || (mon.isgd && !mon.mx)) continue;
         // C ref: display.c see_monsters() `(mon->mstate & MON_STILL_ARRIVING)
         // continue`.  mon_arrive() returns early for u.usteed without clearing
         // the bit, so a steed that came along on a level change is never drawn
@@ -2433,17 +2436,7 @@ export async function swallowed(first) {
     // shows that species' mcolor ("a patchwork monster", per the comment there).
     // One DISP draw per rendered cell, in tl,tc,tr, ml, mr, bl,bc,br order.
     const halluc = Hallucination_u();
-    const put = (x, y, idx) => {
-        const s = SWALLOW_SYMS[idx];
-        const mnum = halluc ? random_monster() : null;
-        const color = (mnum != null)
-            ? (monster_by_pmidx(mnum)?.mcolor ?? NO_COLOR)
-            : (u.ustuck.data?.mcolor ?? NO_COLOR);
-        /* defsyms' ASCII '-' '|' unless the DECgraphics symset is active */
-        const dec = s.dec && useDECgraphics(
-            idx === 1 ? 'S_sw_tc' : idx === 6 ? 'S_sw_bc' : 'S_sw_ml');
-        show_glyph_cell(x, y, dec ? s.ch : (s.asc ?? s.ch), color, dec, 0);
-    };
+    const put = (x, y, idx) => show_swallow_cell(x, y, idx, halluc ? random_monster() : u.ustuck.data.pmidx);
     const left_ok = isok(u.ux - 1, u.uy), rght_ok = isok(u.ux + 1, u.uy);
     if (isok(u.ux, u.uy - 1)) {
         if (left_ok) put(u.ux - 1, u.uy - 1, 0);
@@ -2459,6 +2452,17 @@ export async function swallowed(first) {
         if (rght_ok) put(u.ux + 1, u.uy + 1, 7);
     }
     game._swallow_lastx = u.ux; game._swallow_lasty = u.uy;
+}
+
+// One square of the stomach box: S_sw_* symbol `idx` (tl,tc,tr,ml,mr,bl,bc,br)
+// in species `pm`'s color; the species stays on the square (disp_swallow) for
+// the Livesnap presentation's drawn glyphs.
+export function show_swallow_cell(x, y, idx, pm) {
+    const s = SWALLOW_SYMS[idx];
+    /* defsyms' ASCII '-' '|' unless the DECgraphics symset is active */
+    const dec = s.dec && useDECgraphics(idx === 1 ? 'S_sw_tc' : idx === 6 ? 'S_sw_bc' : 'S_sw_ml');
+    show_glyph_cell(x, y, dec ? s.ch : (s.asc ?? s.ch), monster_by_pmidx(pm)?.mcolor ?? NO_COLOR, dec, 0);
+    game.level.at(x, y).disp_swallow = pm;
 }
 
 // C ref: display.c map_object — `levl[x][y].glyph = glyph`, except for the
@@ -2485,6 +2489,16 @@ function remember_bg(loc, bg, glyph = (bg.mem || bg).glyph) {
 export function remember_glyph(loc, cell, glyph) {
     loc.remembered_glyph = cell;
     loc.glyph = glyph;
+}
+
+// `next`, or `old` when it has the same keys and values: a display record
+// rewritten unchanged keeps its object, so the square holding it is unchanged
+// to undo.js, whose snapshots share an unchanged object's saved contents (a
+// new record every turn copied the square into every snapshot).
+export function reuse_equal(old, next) {
+    if (!old || !next) return next;
+    const a = Object.keys(old), b = Object.keys(next);
+    return a.length === b.length && b.every((k, i) => a[i] === k && old[k] === next[k]) ? old : next;
 }
 
 // Value identity of loc.remembered_glyph, standing in for C's `lev->glyph`
@@ -3495,7 +3509,9 @@ const THREELINEORDER = [
     [BL_TITLE, BL_STR, BL_DX, BL_CO, BL_IN, BL_WI, BL_CH, BL_SCORE, BL_FLUSH],
     [BL_ALIGN, BL_GOLD, BL_HP, BL_HPMAX, BL_ENE, BL_ENEMAX,
      BL_AC, BL_XP, BL_EXP, BL_HD, BL_HUNGER, BL_CAP, BL_FLUSH],
-    [BL_LEVELDESC, BL_TIME, BL_CONDITION, BL_WEAPON, BL_ARMOR, BL_TERRAIN,
+    /* cd2f5acbf: conditions follow weapon/armor/terrain, since render_status()
+       may indent them to line up with hunger and only version may follow */
+    [BL_LEVELDESC, BL_TIME, BL_WEAPON, BL_ARMOR, BL_TERRAIN, BL_CONDITION,
      BL_VERS, BL_FLUSH],
 ];
 
@@ -4000,7 +4016,8 @@ function _renderStatus() {
                        fns.tty_hl.condbits);
         st.init = true;
     }
-    const hl = fns ? fns.status_hilite_poll(null) : null;
+    const hl = game._statusHold && 'hl' in game._statusHold ? game._statusHold.hl
+        : fns ? fns.status_hilite_poll(null) : null;
     const hlOn = !!(hl && game.iflags?.hilite_delta);
     const { val, active, lth, hpPct, critHp } = _botFields(order);
     /* the drum's Deaf lands inside its own pline, before bot() runs again */
@@ -4012,6 +4029,8 @@ function _renderStatus() {
     if (status_held('stoned', false) === true) condBits |= 0x00100000; /* BL_MASK_STONE */
     /* timeout.c SLIMED expiry: polymon()'s plines run before the bot() that drops Slime */
     if (status_held('slimed', false) === true) condBits |= 0x00040000; /* BL_MASK_SLIME */
+    /* timeout.c GLIB expiry: make_glib(0) finds Glib already 0 and leaves botl alone */
+    if (status_held('glib', false) === true) condBits |= 0x00080000; /* BL_MASK_SLIPPERY */
     /* steed.c mount/dismount: u.usteed flips before the stealth plines, disp.botl after */
     if (status_held('ride', null) === false) condBits &= ~0x00010000; /* BL_MASK_RIDE */
     else if (status_held('ride', null) === true) condBits |= 0x00010000;
@@ -4244,6 +4263,9 @@ function _ttyRenderStatus(c) {
                     // (a longer "Shield" under a shorter "Naked", indented
                     // condition words) are blanked too.
                     if (idx === BL_VERS && fields[i + 1] === BL_FLUSH) {
+                        /* C: x is out of synch after indented conditions */
+                        const vx = before[BL_CONDITION].x + before[BL_CONDITION].lth;
+                        if (i > 0 && fields[i - 1] === BL_CONDITION && x !== vx) x = vx;
                         const vstart = STATUS_COLS - n.lth;
                         if (x < vstart) {
                             do {
@@ -5289,6 +5311,12 @@ export async function cls() {
     if (display?.clearScreen) display.clearScreen();
     game._pending_message = '';
     blank_glyph_cells();
+    /* clear_glyph_buffer() leaves gnew 0 and the terminal is blank, so no map
+       glyph is printed over the status rows until it changes again */
+    if (game.level)
+        for (let y = 0; y < ROWNO; y++)
+            for (let x = 1; x < COLNO; x++) game.level.at(x, y)._gchg = false;
+    game._statusMapOwn = null;
     blank_terminal_snapshot();
 }
 
@@ -5671,7 +5699,10 @@ async function pline_core(msg, opts, ctx) {
     // suppressHistory guards above/below would otherwise have broken).
     game._prevmsg = msg;
     game.last_msg = 0; // C vpline(): PLNMSG_UNKNOWN after a new message.
-    if (needsMore && !msg.startsWith('You die') && msg.length + cur.length + 3 < CO - 8) {
+    /* text shown without history (SUPPRESS_HISTORY) isn't in gt.toplines, so
+       don't append to it; the length test wouldn't count it */
+    if (needsMore && game._toplines
+        && !msg.startsWith('You die') && msg.length + cur.length + 3 < CO - 8) {
         note_topl_cells(cur + '  ' + msg, cur.length + 2);
         game._pending_message = cur + '  ' + msg;
         game._toplinSoft = game._pending_message;
@@ -7060,7 +7091,9 @@ export function remembered_cell(glyph, x, y) {
     case 'invisible': return { ch: 'I', color: NO_COLOR, decgfx: false };
     case 'object': case 'corpse': case 'statue': {
         const otyp = p.kind === 'corpse' ? CORPSE_OTYP : p.kind === 'statue' ? STATUE_OTYP : p.otyp;
-        const oclass = objects[otyp].oc_class, generic = otyp < FIRST_OBJECT_D;
+        // the generic class placeholders are otyp 1..MAXOCLASSES-1; STRANGE_OBJECT
+        // (otyp 0, a mimic's ']') has its own color
+        const oclass = objects[otyp].oc_class, generic = otyp > 0 && otyp < FIRST_OBJECT_D;
         const g = generic ? { ch: oc_sym(oclass), color: GENERIC_OBJ_COLOR }
             : object_glyph({ otyp, oclass, corpsenm: p.pm, spe: p.female ? 1 : 0, dknown: 1 });
         return cell(g, { pile: p.pile, objotyp: otyp, corpsenm: g.corpsenm, female: !!g.female });

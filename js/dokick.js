@@ -582,7 +582,7 @@ export async function kick_nondoor(x, y, avrg_attrib) {
     if (IS_TREE(maploc.typ)) {
         /* nothing, fruit or trouble? 75:23.5:1.5% */
         if (rn2(3)) {
-            if (!rn2(6) && !species_gone('killer bee'))
+            if (!rn2(6) && !species_gone('killer bee') && !(maploc.looted & TREE_SWARM))
                 await You_hear('a low buzzing.'); /* a warning */
             await kick_ouch(x, y, '', maploc);
             return ECMD_TIME;
@@ -1791,6 +1791,8 @@ export async function impact_drop(missile, x, y, dlev) {
         if (obj === missile) continue;
         oct += (obj.quan || 1);
         if (obj === game.u?.uball || obj === game.u?.uchain) continue;
+        /* an object in use, such as a bag of holding blowing up, stays */
+        if (obj.in_use) continue;
         /* boulders can fall too, but rarely & never due to rocks */
         if ((isrock && obj.otyp === BOULDER)
             || rn2(obj.otyp === BOULDER ? 30 : 3))

@@ -2349,7 +2349,12 @@ function shrine_pos(roomno) {
     delta = troom.hy - troom.ly;
     by = troom.ly + Math.trunc(delta / 2);
     if ((delta % 2) && rn2(2)) by++;
-    return { x: bx, y: by };
+    const pos = { x: bx, y: by };
+    /* mkroom.c:597 (0f0e7c99b): irregular room or the location is blocked */
+    const loc = g.level.at(bx, by);
+    if (roomno !== loc.roomno || (loc.typ !== ROOM && loc.typ !== ICE && loc.typ !== CLOUD))
+        somexyspace(troom, pos);
+    return pos;
 }
 
 // C ref: mkroom.c mktemple(). Shrine altar goes at room center; alignment

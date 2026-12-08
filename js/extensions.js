@@ -176,7 +176,11 @@ export function selectExtensions(value, complain = () => {}) {
 }
 
 // Resolve only relative imports within the supplied, validated in-memory tree.
-// No filesystem or network module lookup is involved.
+// No filesystem or network module lookup is involved. Node and browsers keep
+// every imported module for the life of the process, so a file's URL is the
+// same in every game and its one instance serves them all. A file with a
+// top-level let or var gets a per-game URL so that state starts over with each
+// install (API.md "Persistence"), and so does every file importing it.
 async function importTree(record) {
     const generation = game.extensions.generation;
     const fail = extensionError(record.id);
@@ -198,7 +202,8 @@ async function importTree(record) {
     }
     // Each dynamic import uses the same private resolver and native ESM cache
     // as static imports, even when its specifier is computed during play.
-    const bridge = `data:text/javascript,export let load;export function bind(f){load=f}#${record.id}/${generation}`;
+    // Every install rebinds the resolver to its own tree.
+    const bridge = `data:text/javascript,export let load;export function bind(f){load=f}#${record.id}`;
     let needBridge = false;
     function url(path) {
         if (urls.has(path)) return urls.get(path);
@@ -209,14 +214,15 @@ async function importTree(record) {
             const original = files.get(path);
             let local = '__nh_import';
             while (original.includes(local)) local += '_';
-            let { source, dynamic } = rewriteModuleImports(original,
+            let { source, dynamic, variables } = rewriteModuleImports(original,
                 spec => url(resolve(path, spec)), local);
             if (dynamic) {
                 needBridge = true;
                 source += `\nimport {load as ${local}_load} from ${JSON.stringify(bridge)};`
                     + `\nfunction ${local}(spec,options){return ${local}_load(${JSON.stringify(path)},spec,options)}\n`;
             }
-            const bytes = new TextEncoder().encode(source + `\n//# sourceURL=extension:${record.id}/${path}?${generation}\n`);
+            const tag = variables ? `?${generation}` : '';
+            const bytes = new TextEncoder().encode(source + `\n//# sourceURL=extension:${record.id}/${path}${tag}\n`);
             let binary = '';
             for (let i = 0; i < bytes.length; i += 8192)
                 binary += String.fromCharCode(...bytes.subarray(i, i + 8192));

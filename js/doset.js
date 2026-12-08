@@ -653,7 +653,7 @@ const OPT_VALUE = {
     // The "Other settings:" rows all read "(N currently set)".
     autocompletions: () => currentlySet((game.autocomplete || []).length),
     'autopickup exceptions': () => currentlySet((game.apelist || []).length),
-    'bind keys': () => currentlySet(Object.keys(game.keybind || {}).length),
+    'bind keys': () => currentlySet(hooks.count_bind_keys()),
     'menu colors': () => currentlySet((game.menucolors || []).length),
     'message types': () => currentlySet((game.msgtypes || []).length),
     'status condition fields': () => currentlySet(count_cond()),

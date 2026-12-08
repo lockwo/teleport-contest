@@ -847,13 +847,13 @@ export async function mon_arrive(mtmp, when) {
     fromdlev.dnum = mtmp.mtrack?.[2]?.x ?? 0;
     fromdlev.dlevel = mtmp.mtrack?.[2]?.y ?? 0;
     mtmp.mtrack = [];            /* mon_track_clear(mtmp) */
-    /* in case Protection_from_shape_changers changed while mtmp was away */
-    {
-        const MON = await import('./mon.js');
-        await MON.restore_cham(mtmp);
-    }
+    /* restore_cham() below: in case Protection_from_shape_changers changed
+       while mtmp was away; it waits until mtmp is on the map because
+       reverting to normal shape redisplays it at <mx,my> */
+    const { restore_cham } = await import('./mon.js');
 
     if (mtmp === u.usteed) {
+        await restore_cham(mtmp); /* steed is already at the hero's spot */
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return; /* don't place steed on the map */
     }
@@ -870,6 +870,8 @@ export async function mon_arrive(mtmp, when) {
             const { mnexto } = await import('./mon.js');
             await mnexto(mtmp, RLOC_NOMSG);
         }
+        if (mtmp.mx) /* mnexto() might have put it in limbo */
+            await restore_cham(mtmp);
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return;
     } else if (when === Wiz_arrive) {
@@ -1018,6 +1020,8 @@ export async function mon_arrive(mtmp, when) {
             relmon_to_failed(mtmp);
         else /* when==Wiz_arrive => not being called by losedogs() */
             await m_into_limbo(mtmp);
+    } else {
+        await restore_cham(mtmp);
     }
     mtmp.mstate &= ~MON_STILL_ARRIVING;
 }

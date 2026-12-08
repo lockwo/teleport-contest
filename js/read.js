@@ -2181,6 +2181,7 @@ const SHIRT_MSGS = [
     'It is easier to curse the darkness than to light a candle',
     'rock--paper--scissors--lizard--Spock!',
     '/Valar morghulis/ -- /Valar dohaeris/',
+    'Asidonhopo once said: the namesake of my enemy is my enemy',
 ];
 export function tshirt_text(tshirt) {
     return erode_obj_text(tshirt,

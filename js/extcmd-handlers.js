@@ -19,7 +19,7 @@ import {
     name_inventory_object, call_inventory_object, doorganize, docall, call_ok, GETOBJ_EXCLUDE,
     addinv, let_to_name, report_merge_discovery,
     wiz_identify, renderWindowScreen, renderMenuLines, select_command_menu, menu_page_pending, useup, xname,
-    doattributes, dodrop, doremring, dotravel_target, dopay, doperminv,
+    doattributes, dodrop, doremring, dotravel_target, dopay, ia_buy, doperminv,
     dopickup, doputon, dowieldquiver, dothrow, dotravel, dowear, dowield,
     doprinuse, dofire, ddoinv, dotypeinv, dodiscovered, dolook, doswapweapon,
     dotakeoff, doprring, doprtool, doprwep, doprgold, dopramulet,
@@ -306,6 +306,7 @@ const EXTCMDLIST = [
     ["mouseaction", INTERNALCMD, null],
     ["altadjust", INTERNALCMD, null],
     ["altdip", INTERNALCMD, null],
+    ["altbuy", INTERNALCMD, null],
     ["alttakeoff", INTERNALCMD, null],
     ["altunwield", INTERNALCMD, null],
 ];
@@ -3200,7 +3201,7 @@ export async function picklock() {
                 alreadyunlocked = !(xl.door.doormask & D_LOCKED);
             } else {
                 xl.box.otrapped = 0;
-                xl.box.tknown = 0;
+                xl.box.tknown = 1; /* known not trapped (38064d0dc) */
                 what = (xl.box.otyp === CHEST) ? 'chest' : 'box';
                 alreadyunlocked = !xl.box.olocked;
             }
@@ -3722,6 +3723,7 @@ const HANDLERS = {
     // doextcmd() again (a fresh "enter an extended command" prompt) instead
     // of no-oping.
     '#': doextcmd,
+    altbuy: ia_buy,
     // C ref: cmd.c EXTCMDLIST's `{ M('?'), "?", ..., doextlist, ... }` row —
     // typing "?" as the extended-command name (or "#?") shows the "Extended
     // Commands List" menu.  Was entirely missing from HANDLERS: the "?" name

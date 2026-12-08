@@ -1991,12 +1991,8 @@ export function itimeout(val) {
 export async function make_glib(xtime) {
     const oldGlib = uprops().Glib | 0;
     if (game.u) {
-        /* C is literally `disp.botl |= (!Glib ^ !!xtime)` — note the missing
-           second `!`, so it also flags a redraw when BOTH are zero.  Kept as
-           written rather than "corrected"; the status line is redrawn, nothing
-           else reads it. */
-        const flip = ((oldGlib ? 0 : 1) ^ (xtime ? 1 : 0)) !== 0;
-        game.botl = game.botl || flip;
+        /* disp.botl |= (!!Glib ^ !!xtime): redraw when slipperiness changes */
+        if (!oldGlib !== !xtime) game.botl = true;
         uprops().Glib = itimeout(xtime);   /* set_itimeout(&Glib, xtime) */
     }
     /* may change "(being worn)" to "(being worn; slippery)" or vice versa */

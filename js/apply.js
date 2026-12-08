@@ -327,7 +327,7 @@ async function use_stethoscope(obj) {
     if (mtmp) {
         game.bhitpos = { x: rx, y: ry }; /* apply.c:399 */
         game.notonhead = (mtmp.mx !== rx || mtmp.my !== ry);
-        const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, 0x03 /* SUPPRESS_IT | SUPPRESS_INVISIBLE */, false);
+        const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, 0x13 /* SUPPRESS_IT | SUPPRESS_INVISIBLE | SUPPRESS_MAPPEARANCE */, false);
         const spotted = _uhitm.canspotmon(mtmp);
         if (mtmp.mundetected) {
             // C ref: apply.c:418 — the "hidden there" line is gated on

@@ -6,7 +6,7 @@
 // display.js/game_display.js; this file provides the coherent tty window
 // state and behavior that callers can move to incrementally.
 
-import { game } from './gstate.js';
+import { game, register_process_static } from './gstate.js';
 import { raw_print } from './rawprint.js';
 import { panic } from './panic.js';
 import { nhgetch } from './input.js';
@@ -174,6 +174,9 @@ function tgetch() { return ESC.charCodeAt(0); }
 
 export let BASE_WINDOW = WIN_ERR;
 export const wins = Array(MAXWIN).fill(null);
+// wintty.c's static wins[] starts empty in a new process; a game that ended
+// with a menu or text window open must not keep its slot.
+register_process_static(() => wins.fill(null));
 export let ttyDisplay = null;
 export const defmorestr = '--More--';
 

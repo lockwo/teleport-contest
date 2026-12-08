@@ -517,10 +517,10 @@ export async function explode(x, y, type, dam, olet, expltype) {
                 // set off the blast.  KILLED_BY_AN is 0 (hack.h:602); the old
                 // port wrote 2 (NO_KILLER_PREFIX) here and dropped "Killed by".
                 if (olet === MON_EXPLODE) {
-                    if (!generic && str !== game.killer?.name)
-                        game.killer = { name: str, format: 0 /* KILLED_BY_AN */ };
-                    else
-                        game.killer = { name: game.killer?.name || str, format: 0 };
+                    /* explode.c:646 (fc75a55d8): an unseen blast is "explosion" */
+                    const name = (generic ? str === 'explosion' : str !== game.killer?.name)
+                        ? str : game.killer?.name || str;
+                    game.killer = { name, format: 0 /* KILLED_BY_AN */ };
                 } else if (olet === TRAP_EXPLODE) {
                     game.killer = { name: `caught ${uhim()}self in a ${str}`, format: 2 };
                 } else if (type >= 0 && olet !== SCROLL_CLASS) {

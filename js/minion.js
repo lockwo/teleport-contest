@@ -547,7 +547,7 @@ export async function demon_talk(mtmp) {
         if (!Deaf())
             await pline(`${Amonnam(mtmp)} says, "Good hunting, ${game.flags?.female ? 'Sister' : 'Brother'}."`);
         else if (canseemon_shared(mtmp))
-            await pline(`${Amonnam(mtmp)} says something.`);
+            await pline(`${Amonnam(mtmp)} signs something.`); /* says() when Deaf (04963ecf8) */
         if (!await tele_restrict(mtmp))
             await rloc(mtmp, RLOC_MSG);
         return 1;
