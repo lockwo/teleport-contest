@@ -2000,6 +2000,8 @@ export function status_eval_next_unhilite() {
 
 /* C ref: botl.c:2321 — called by options handling when 'statushilites' changes. */
 export function reset_status_hilites() {
+    /* only disp.botlx: the status keeps its old highlights until bot() runs */
+    if (game.u) status_hold('hl', status_hilite_poll(null));
     if (game.iflags?.hilite_delta) {
         for (let i = 0; i < MAXBLSTATS; ++i)
             if (gb.blstats[0][i]) gb.blstats[0][i].time = gb.blstats[1][i].time = 0;

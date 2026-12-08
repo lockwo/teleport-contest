@@ -1188,7 +1188,8 @@ export function pg_glyph_at(x, y) {
        monster on the square lookat() names it via rndmonnam() */
     if (loc.disp_hstatue && !m_at(x, y)) return { kind: 'monster', mon: null, sym, x, y };
     const mon = m_at(x, y);
-    if (mon && sym === (mon.data?.mlet ?? '\0'))
+    if (mon && sym === (mon.data?.mlet ?? '\0')
+        && pg_M_AP_TYPE(mon) !== M_AP_OBJECT && pg_M_AP_TYPE(mon) !== M_AP_FURNITURE)
         return { kind: 'monster', mon, sym, x, y };
     /* display.c display_monster()'s worm_tail arm: a long worm's tail square is
        drawn with the PM_LONG_WORM_TAIL glyph, whose class symbol ('~') is not the
@@ -2360,20 +2361,22 @@ function didlook(cc, looked, found, need_to_look, out_str, firstmatch,
             look_buf = 'blocked staircase down';
 
         if (look_buf) firstmatch.s = look_buf;
+        /* C's out_str holds prefix's 10-byte "\GXXXXNNNN" encglyph(); here 1 */
+        const enc = 9;
         if (firstmatch.s) {
             const temp_buf = { s: ` (${firstmatch.s}` };
             add_quoted_engraving(cc.x, cc.y, temp_buf, false);
             /* a long engraving can fill temp_buf; leave room for ')'
                within what out_str can still take */
-            const room = BUFSZ - 2 - out_str.s.length;
+            const room = BUFSZ - 2 - enc - out_str.s.length;
             if (temp_buf.s.length > room)
                 temp_buf.s = temp_buf.s.slice(0, Math.max(room, 0));
             temp_buf.s += ')';
-            out_str.s = (out_str.s + temp_buf.s).slice(0, BUFSZ - 1);
+            out_str.s = (out_str.s + temp_buf.s).slice(0, BUFSZ - 1 - enc);
             found = 1;                              /* we have something to look up */
         }
         if (r.monbuf)
-            out_str.s = (out_str.s + ` [seen: ${r.monbuf}]`).slice(0, BUFSZ - 1);
+            out_str.s = (out_str.s + ` [seen: ${r.monbuf}]`).slice(0, BUFSZ - 1 - enc);
     }
     return found;
 }

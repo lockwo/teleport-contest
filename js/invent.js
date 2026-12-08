@@ -111,7 +111,7 @@ import { strongmonst_flag as strongmonst, throws_rocks_flag, is_were_flag, hates
          mflags1_of, mflags2_of, likes_gems_flag,
          M1_NOHEAD, M1_NOTAKE, M1_NOHANDS, M1_FLY,
          M1_SWIM, M1_AMPHIBIOUS, M1_BREATHLESS,
-         M2_DEMON, M2_UNDEAD, M2_ORC, M2_ELF, hides_under_flag } from './monflags_data.js';
+         M2_DEMON, M2_UNDEAD, M2_ORC, M2_ELF, hides_under_flag, msound_of } from './monflags_data.js';
 import { tin_variety, SPINACH_TIN, ROTTEN_TIN, HOMEMADE_TIN, tintxts, vegetarian, is_edible, loadEatDeps, paranoid_ynq } from './eat.js';
 import { enlightenment_lines, record_achievement } from './insight.js';
 import { ACH_BELL, ACH_CNDL, ACH_BOOK, ACH_AMUL, ACH_MINE_PRIZE, ACH_SOKO_PRIZE } from './const.js';
@@ -179,7 +179,7 @@ import { xname as on_xname, cxname_singular as on_cxname_singular, doname_base a
          ansimpleoname as on_ansimpleoname, minimal_xname as on_minimal_xname,
          distantname_adjust, distantname_active, The as on_The, the as on_the,
          killer_xname, an, not_fully_identified } from './objnam.js';
-import { y_monnam, name_from_player, some_mon_nam } from './do_name.js';
+import { y_monnam, name_from_player, some_mon_nam, mhis } from './do_name.js';
 // role.js imports only gstate/rng/const, so this is cycle-safe.
 import { roles, align_gname, align_str } from './role.js';
 // pickup.c lives in js/pickup.js.  The cycle back to this file is fine: both
@@ -6586,11 +6586,15 @@ async function ready_weapon(wep) {
             if (!Blind_for_wear())
                 await update_topl(`${Tobjnam(wep, 'begin')} to shine ${L.arti_light_description(wep)}!`);
         }
-        // C ref: wield.c:259-266 — wielding a shop's unpaid item draws a warning.
+        // C ref: wield.c:259-271 — wielding a shop's unpaid item draws a
+        // warning, nonverbal if the hero is deaf or the shk can't talk
+        // (b54c38c65).
         if (wep.unpaid) {
             const this_shkp = shop_keeper(shk_inside_shop(game.u.ux, game.u.uy));
             if (this_shkp)
-                await update_topl(`${shkname(this_shkp)} says "You be careful with my ${on_xname(wep)}!"`);
+                await update_topl(!Deaf_hero() && msound_of(this_shkp.data) > 17 /* MS_ANIMAL */
+                    ? `${shkname(this_shkp)} says "You be careful with my ${on_xname(wep)}!"`
+                    : `${shkname(this_shkp)} looks apprehensive about your wielding ${mhis(this_shkp)} ${on_xname(wep)}.`);
         }
     }
     void had_wep;

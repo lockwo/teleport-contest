@@ -3849,12 +3849,7 @@ export async function monster_detect(otmp, mclass) {
     }
 
     const swallowed = u?.uswallow;                  // before unconstrain_map()
-    // C ref: display.c cls() — flush a pending topline before wiping the map.
-    await cls_flush_messages();
-    game.botlx = true; /* C ref: display.c cls() `disp.botlx = TRUE`: status repaints at the next flush_screen */
-    for (let x = 1; x < COLNO; x++)
-        for (let y = 0; y < ROWNO; y++)
-            show_glyph_cell(x, y, ' ', NO_COLOR, false);
+    await (await import('./display.js')).cls();
     const unconstrained = unconstrain_map();
     const msym = mclass ? def_monsyms[mclass]?.sym : 0;
     let woken = false;
@@ -4586,7 +4581,8 @@ async function display_dbase_window(lines, forceFull = false) {
         }
         for (let r = 0; r < page.length; r++) {
             if (offx !== 0) for (let c = offx; c < cols; c++) disp.setCell(c, r, ' ', NO_COLOR, 0);
-            if (page[r]) disp.putstr(textCol, r, textwin_line(page[r]), NO_COLOR, 0);
+            // C: `++ttyDisplay->curx < cols` never writes the last column
+            if (page[r]) disp.putstr(textCol, r, textwin_line(page[r]).slice(0, cols - 1 - textCol), NO_COLOR, 0);
         }
         // C ref: process_text_window() ends with tty_curs(BASE_WINDOW, offx+1, NHW_TEXT ? rows-1 : n): an NHW_MENU
         // data window (checkfile) puts its last --More-- on the row after the page content, not on row 23.

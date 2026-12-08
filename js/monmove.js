@@ -3748,15 +3748,10 @@ export async function m_move(mtmp) {
                 if (mtmp.mx) newsym(mtmp.mx, mtmp.my);
                 return MMOVE_DIED;
             }
-            // C ref: monmove.c postmov():1541 — the tail of the
-            // mmoved==MMOVE_MOVED block redraws the monster's NEW square.
-            // gd_move_cleanup() parks a departing vault guard at <0,0> and
-            // still returns 1, so this reaches newsym() with an x that fails
-            // isok(); display.c newsym():931-936 turns column-0 misuse into
-            // impossible() rather than panic().  That second message is what
-            // puts the --More-- on "Suddenly, the guard disappears."
-            if (isok(mtmp.mx, mtmp.my)) newsym(mtmp.mx, mtmp.my);
-            else await impossible(`newsym: attempting screen update for <${mtmp.mx},${mtmp.my}>`);
+            // C ref: monmove.c postmov() (c42d35eac) — the tail of the
+            // mmoved==MMOVE_MOVED block redraws the monster's NEW square,
+            // except for a vault guard gd_move_cleanup() parked at <0,0>.
+            if (mtmp.mx) newsym(mtmp.mx, mtmp.my);
             return MMOVE_MOVED;
         }
     }

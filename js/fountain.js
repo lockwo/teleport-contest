@@ -37,7 +37,7 @@ import { makemon, name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import { enexto_gpflags } from './teleport.js';
 import { x_monnam, canspotmon } from './uhitm.js';
 import { somegold } from './steal.js';
-import { create_gas_cloud, visible_region_at } from './region.js';
+import { create_gas_cloud } from './region.js';
 import { monster_detect, nomul } from './hack.js';
 import { observe_object } from './o_init.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
@@ -728,14 +728,9 @@ export async function dryup(x, y, isyou) {
     // C ref: fountain.c:225 — the message is gated on cansee(x, y) (and on the
     // square not being hidden under a cloud glyph).
     if (cansee(x, y)) {
-        /* C ref: fountain.c:224-227 — `glyph_at(x, y)` is a cloud glyph only when
-           the visible region overlay is what is drawn there (no hero or sensed
-           monster on top of it; display.c _map_location() show_region()). */
-        const mon_here = m_at(x, y);
-        const cloud_shown = !Blind() && !!visible_region_at(x, y)
-            && !(game.u?.ux === x && game.u?.uy === y)
-            && !(mon_here && canspotmon(mon_here));
-        if (!cloud_shown) await update_topl('The fountain dries up!');
+        /* C ref: fountain.c:224-227 — glyph_at(x, y) is the displayed glyph */
+        const g = (await import('./pager.js')).pg_glyph_at(x, y);
+        if (g.kind !== 'cmap' || g.cmap !== (await import('./symbols.js')).S_cloud) await update_topl('The fountain dries up!');
     }
     // replace the fountain with ordinary floor
     loc.typ = ROOM;

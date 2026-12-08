@@ -4386,8 +4386,8 @@ async function domove_core(dx, dy, attemptTracked) {
         // C discards use_pick_axe2()'s return value and unconditionally
         // returns TRUE (turn used), so we do the same.
         if (!off_edge && !game.u?.uinwater && game.context?.forcefight && game.uwep) {
-            const stillInvisMarked = !!loc?.invisMon;
-            if (!stillInvisMarked) {
+            const gk = pg_glyph_at(newx, newy).kind; // a hallucinated statue shows as a monster
+            if (gk !== 'invisible' && gk !== 'monster') {
                 const { dig_typ, use_pick_axe2 } = await import('./dig.js');
                 if (dig_typ(game.uwep, newx, newy)) {
                     await use_pick_axe2(game.uwep);

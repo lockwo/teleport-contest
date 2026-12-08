@@ -2549,7 +2549,9 @@ export async function mongone(mdef) {
        can't remove them from the game */
     const { mdrop_special_objs } = await import('./steal.js');
     await mdrop_special_objs(mdef);
-    /* release rest of monster's inventory--it is removed from game */
+    /* release rest of monster's inventory--it is removed from game;
+       C's extract_from_minvent() -> mwepgone() puts out a lit artifact */
+    if (mdef.mw) await (await import('./weapon.js')).mwepgone(mdef);
     discard_minvent(mdef, false);
     await m_detach(mdef, mdef.data, false);
 }

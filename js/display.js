@@ -2210,7 +2210,9 @@ function* see_monsters_loop() {
     let new_warn_obj_cnt = 0;
     for (let i = mons.length - 1; i >= 0; i--) {
         const mon = mons[i];
-        if (!mon || (mon.mhp != null && mon.mhp <= 0)) continue;
+        // C ref: display.c see_monsters() (d13eceb28) skips DEADMONSTER and
+        // PARKEDMONSTER, a vault guard waiting at <0,0>.
+        if (!mon || (mon.mhp != null && mon.mhp <= 0) || (mon.isgd && !mon.mx)) continue;
         // C ref: display.c see_monsters() `(mon->mstate & MON_STILL_ARRIVING)
         // continue`.  mon_arrive() returns early for u.usteed without clearing
         // the bit, so a steed that came along on a level change is never drawn
@@ -4014,7 +4016,8 @@ function _renderStatus() {
                        fns.tty_hl.condbits);
         st.init = true;
     }
-    const hl = fns ? fns.status_hilite_poll(null) : null;
+    const hl = game._statusHold && 'hl' in game._statusHold ? game._statusHold.hl
+        : fns ? fns.status_hilite_poll(null) : null;
     const hlOn = !!(hl && game.iflags?.hilite_delta);
     const { val, active, lth, hpPct, critHp } = _botFields(order);
     /* the drum's Deaf lands inside its own pline, before bot() runs again */
@@ -4260,6 +4263,9 @@ function _ttyRenderStatus(c) {
                     // (a longer "Shield" under a shorter "Naked", indented
                     // condition words) are blanked too.
                     if (idx === BL_VERS && fields[i + 1] === BL_FLUSH) {
+                        /* C: x is out of synch after indented conditions */
+                        const vx = before[BL_CONDITION].x + before[BL_CONDITION].lth;
+                        if (i > 0 && fields[i - 1] === BL_CONDITION && x !== vx) x = vx;
                         const vstart = STATUS_COLS - n.lth;
                         if (x < vstart) {
                             do {
@@ -5305,6 +5311,12 @@ export async function cls() {
     if (display?.clearScreen) display.clearScreen();
     game._pending_message = '';
     blank_glyph_cells();
+    /* clear_glyph_buffer() leaves gnew 0 and the terminal is blank, so no map
+       glyph is printed over the status rows until it changes again */
+    if (game.level)
+        for (let y = 0; y < ROWNO; y++)
+            for (let x = 1; x < COLNO; x++) game.level.at(x, y)._gchg = false;
+    game._statusMapOwn = null;
     blank_terminal_snapshot();
 }
 
