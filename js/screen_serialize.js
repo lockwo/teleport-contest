@@ -19,7 +19,7 @@
 // per-cell body of the span loop is otherwise byte-for-byte identical to
 // frozen/terminal.js's serialize(), so every screen the old path already
 // rendered correctly keeps decoding to the exact same grid — see
-// swarm/bin/verify-screen-serialize.mjs for the round-trip proof.
+// the screen-serialization round-trip test.
 
 import { game } from './gstate.js';
 

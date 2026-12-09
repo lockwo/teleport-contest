@@ -250,9 +250,9 @@ export function bannerc_string(outbuf, bufsz, build_date) {
     let subbuf = '', versbuf = '';
 
     if (PORT_SUB_ID) subbuf = ` ${PORT_SUB_ID}`;
-    if (NH_DEVEL_STATUS !== NH_STATUS_RELEASED)
-        subbuf += (NH_DEVEL_STATUS === NH_STATUS_BETA) ? ' Beta'
-                                                       : ' Work-in-progress';
+    if (NH_DEVEL_STATUS === NH_STATUS_BETA) subbuf = ' Beta';
+    else if (NH_DEVEL_STATUS === NH_STATUS_WIP) subbuf = ' Work-in-progress';
+    else if (NH_DEVEL_STATUS === NH_STATUS_POSTRELEASE) subbuf = ' post-release';
 
     return `         Version ${mdlib_version_string(versbuf, '.')} `
         + `${PORT_ID}${subbuf}, ${date_via_env ? 'revised' : 'built'} `

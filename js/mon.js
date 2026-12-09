@@ -54,7 +54,7 @@ import { mhim, mhis, hcolor as hcolor_mon } from './do_name.js';
 // evaluation order) is unchanged; anything from a module mon.js does not
 // already import is reached with `await import()` inside the function body.
 import { isok } from './hacklib.js';
-import { NON_PM, LOW_PM, G_GENOD, MON_FLOOR, MON_OFFMAP, MON_DETACH, MON_LIMBO,
+import { NON_PM, LOW_PM, G_GENOD, mon_offmap, MON_OFF_MAP_BITS, MON_OFFMAP, MON_DETACH, MON_LIMBO,
     MON_ENDGAME_FREE, MON_ENDGAME_MIGR, MON_OBLITERATE, STRAT_WAITMASK,
     W_SADDLE, DISMOUNT_FELL, MIGR_APPROX_XY, MIGR_RANDOM, POOL, MOAT, LAVAPOOL, LAVAWALL, FOUNTAIN,
     ACCESSIBLE, thats_enough_tries, ismnum, engulfing_u, Has_contents,
@@ -203,7 +203,7 @@ const MFAST = 2;
 // 12 instead of 18, kraken 6 instead of 3.  A wrong speed does not shift the
 // RNG *stream*, but it hands the rn2(NORMAL_SPEED) allotment to the wrong
 // monsters, so a different SET of monsters acts and their m_move draws land in
-// a different order.  Verified index-for-index with swarm/bin/speedaudit.mjs.
+// a different order.  Verified index-for-index against the C table.
 const MMOVE_BY_PMIDX = Object.freeze([
     /*   0 */ 18, 18, 18, 18, 6, 24, 3, 1, 6, 4, 6, 6, 12, 15, 12, 12,
     /*  16 */ 18, 16, 16, 15, 12, 12, 12, 12, 12, 12, 14, 3, 1, 13, 13, 13,
@@ -742,14 +742,17 @@ function cant_drown(flags) {
 }
 
 // mon.c:5562,5606: check changed forms before the next monster movement pass.
-export function maybe_set_terrain_effects(mon) {
+export function maybe_set_terrain_effects(mon, oldmdat) {
     const { mx, my, data } = mon;
     if (!(is_pool(mx, my) || is_lava(mx, my) || Is_waterlevel(game.u?.uz)
-        || game.level?.at(mx, my)?.typ === FOUNTAIN)) return;
-    if (!(is_flyer_m(data) || is_floater(data))
-        || (mon === game.u?.usteed && (Flying_fu() || Levitation_fu()))
-        || !cant_drown(mflags1_of(data)))
-        game.level.terrain_fallout = mon.terrain_fallout = true;
+        || game.level?.at(mx, my)?.typ === FOUNTAIN)) return false;
+    const steed_aloft = mon === game.u?.usteed && (Flying_fu() || Levitation_fu());
+    const above_water = (is_flyer_m(data) || is_floater(data)) && !steed_aloft;
+    const was_above_water = oldmdat && (is_flyer_m(oldmdat) || is_floater(oldmdat)) && !steed_aloft;
+    const can_drown = !cant_drown(mflags1_of(data));
+    if (!above_water || can_drown) game.level.terrain_fallout = mon.terrain_fallout = true;
+    return (!above_water && (!oldmdat || !!was_above_water))
+        || (can_drown && (!oldmdat || !!cant_drown(mflags1_of(oldmdat))));
 }
 hooks.maybe_set_terrain_effects = maybe_set_terrain_effects;
 
@@ -940,7 +943,7 @@ async function m_calcdistress(mtmp) {
 
 // C ref: mon.c:1174 mcalcdistress(void) — `iter_mons(m_calcdistress);`.  Use the
 // real iter_mons() (mon.c:4527) rather than an inline fmon walk: iter_mons skips
-// DEADMONSTER *and* mon_offmap() monsters (mstate != MON_FLOOR), and the second
+// DEADMONSTER *and* mon_offmap() monsters, and the second
 // half of that filter was missing here.  A monster that is in the level list but
 // off the map — MON_MIGRATING (muse.js mon_leave / dog.js migrate_to_level),
 // MON_LIMBO, MON_STILL_ARRIVING, MON_OFFMAP — was getting a full distress pass:
@@ -1750,8 +1753,6 @@ function mvitals_at(mndx) {
 }
 export function genocided_pm(mndx) { return ((mvitals_at(mndx).mvflags | 0) & G_GENOD) !== 0; }
 
-// C ref: monst.h:255 mon_offmap(mon) == (mon->mstate != MON_FLOOR).
-function mon_offmap(mon) { return (mon?.mstate | 0) !== MON_FLOOR; }
 
 // C ref: mondata.h flag predicates.  Restated locally rather than imported so
 // mon.js keeps its current static-import set (see the banner).
@@ -2279,7 +2280,7 @@ export async function replmon(mtmp, mtmp2) {
 
     /* finish adding its replacement */
     if (mtmp !== game.u?.usteed) { /* don't place a steed onto the map */
-        mtmp2.mstate = MON_FLOOR; /* C: place_monster() resets mstate */
+        mtmp2.mstate &= ~MON_OFF_MAP_BITS;
         const list = (game.level.monsters = game.level.monsters || []);
         if (!list.includes(mtmp2)) list.push(mtmp2);
     }
@@ -2881,6 +2882,8 @@ export function set_ustuck(mtmp) {
     game.botl = true;
     if (game.disp) game.disp.botl = true;
     u.ustuck = mtmp;
+    if (u.ustuck_mid)
+        u.ustuck_mid = 0;
     if (!u.ustuck) {
         u.uswallow = 0;
         u.uswldtim = 0;
@@ -3427,6 +3430,7 @@ export async function normal_shape(mon) {
         const mcan = mon.mcan;
 
         await newcham_wizard_aware(mon, monster_by_pmidx(mcham), NC_SHOW_MSG);
+        if (DEADMONSTER(mon)) return;
         mon.cham = NON_PM;
         /* newcham() may uncancel a polymorphing monster; override that */
         if (mcan) mon.mcan = 1;

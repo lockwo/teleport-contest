@@ -1,3 +1,4 @@
+import { mon_offmap } from './const.js';
 // dig.js — Digging / tunnelling terrain modification.
 // C ref: src/dig.c — the monster-digging entry points mdig_tunnel() and the
 // hack.c may_dig() helper (kept here alongside the digging code it guards).
@@ -1070,11 +1071,11 @@ async function angry_guards(silent) {
 }
 // C ref: mon.c get_iter_mons(fn) — first monster on the level for which fn()
 // answers TRUE.  C walks fmon newest-first and skips DEADMONSTER and
-// mon_offmap() (mstate != MON_FLOOR) monsters.
+// mon_offmap() monsters.
 import { fmonOrder as fmonOrder_dig, DEADMONSTER as DEADMONSTER_dig } from './mon.js';
 function get_iter_mons(fn) {
     for (const mtmp of fmonOrder_dig())
-        if (!DEADMONSTER_dig(mtmp) && (mtmp.mstate | 0) === 0 && fn(mtmp)) return mtmp;
+        if (!DEADMONSTER_dig(mtmp) && !mon_offmap(mtmp) && fn(mtmp)) return mtmp;
     return null;
 }
 // C ref: trap.c xytodir(dx, dy) — index into xdir[]/ydir[], or DIR_ERR.

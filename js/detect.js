@@ -234,10 +234,12 @@ export async function show_map_spot(x, y, cnf) {
     // still recognises it.  disp_color is the has_color()-suppressed colour
     // (CLR_GRAY -> NO_COLOR), so carry the remembered glyph's raw colour.
     const oldrg = lev.remembered_glyph;
+    // C's oldglyph is glyph_at() (the displayed gbuf glyph), so a pile-top
+    // object glyph comes back as a pile: hilite_pile's inverse survives.
     const oldcell = {
         ch: lev.disp_ch, color: disp_cell_color(lev), dec: lev.disp_decgfx,
         memColor: (oldrg && oldrg.ch === lev.disp_ch) ? oldrg.color : undefined,
-        pile: oldrg?.pile, bwEngr: oldrg?.bwEngr,
+        pile: lev.disp_pile ?? oldrg?.pile, attr: lev.disp_attr | 0, bwEngr: oldrg?.bwEngr,
         female: oldrg?.female, corpsenm: oldrg?.corpsenm, hallucotyp: oldrg?.hallucotyp,
     };
     lev.seenv = 0xff;
@@ -292,7 +294,7 @@ export async function show_map_spot(x, y, cnf) {
                     corpsenm: oldcell.corpsenm, hallucotyp: oldcell.hallucotyp,
                 };
             }
-            show_glyph_cell(x, y, oldcell.ch, oldcell.color, oldcell.dec);
+            show_glyph_cell(x, y, oldcell.ch, oldcell.color, oldcell.dec, oldcell.attr, false, false, !!oldcell.pile);
         }
     }
     // C ref: detect.c:1416 — "possibly update #overview".  Magic mapping learns

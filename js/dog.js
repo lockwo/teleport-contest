@@ -1,3 +1,4 @@
+import { MON_OFF_MAP_BITS } from './const.js';
 // dog.js - Pet creation.
 // C ref: dog.c - pet_type, makedog.
 
@@ -427,7 +428,7 @@ export async function m_into_limbo(mtmp) {
 function place_monster(mon, x, y) {
     mon.mx = x;
     mon.my = y;
-    mon.mstate = 0; /* C: mon->mstate = MON_FLOOR */
+    mon.mstate &= ~MON_OFF_MAP_BITS;
     const fm = fmon_list();
     if (!fm.includes(mon)) fm.push(mon);
 }
@@ -1322,12 +1323,14 @@ export async function discard_migrations() {
         }
     }
 
-    /* objects get similar treatment */
+    /* objects get similar treatment; API.md §2 level.stashState preserves active stash boxes */
+    const { stashBoxes } = await import('./extension-branch.js');
+    const stashes = new Set(stashBoxes());
     for (let i = 0; i < g.migrating_objs.length; ) {
         const otmp = g.migrating_objs[i];
         dest.dnum = otmp.ox;
         dest.dlevel = otmp.oy;
-        if (In_endgame(dest)) {
+        if (In_endgame(dest) || stashes.has(otmp)) {
             i++;                                /* keep on migrating_objs */
         } else {
             /* bypass obj_extract_self() */

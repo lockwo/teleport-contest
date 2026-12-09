@@ -68,7 +68,7 @@ function unported(what) {
     throw new Error(`symbols.js: ${what} has no JS port yet`);
 }
 // Assigned onto `nyi` rather than declared as `const <cname>` on purpose:
-// swarm/bin/coverage.mjs counts any `const NAME`/`NAME:` as a JS definition, so
+// a C-name coverage count counts any `const NAME`/`NAME:` as a JS definition, so
 // naming these directly would credit glyphs.c, display.c and utf8map.c with
 // ports they do not have and steer a later breadth lane away from them.
 const nyi = {};

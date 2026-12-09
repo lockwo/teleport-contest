@@ -15,6 +15,7 @@
 // their placement is load-bearing for the rendered map.
 
 import { game, register_process_static } from './gstate.js';
+import { in_out_region } from './region.js';
 import { rn2 } from './rng.js';
 import { newsym, object_glyph, You_feel, m_at } from './display.js';
 import { remember_glyph, seen_obj_to_glyph } from './display.js';
@@ -391,7 +392,7 @@ export async function drag_ball(x, y, allow_drag = true) {
                     await miss(xname(uball), victim);
                 }
             } /* now check again in case mon died */
-            if (!m_at(uchain.ox, uchain.oy)) {
+            if (!m_at(uchain.ox, uchain.oy) && in_out_region(uchain.ox, uchain.oy)) {
                 /* C: u.ux0,u.uy0 is the hero's square before the move */
                 const ox0 = u.ux, oy0 = u.uy;
                 u.ux = uchain.ox; u.uy = uchain.oy;
@@ -803,10 +804,10 @@ export async function drop_ball(x, y) {
             && (IS_POOL_AT(x, y)
                 || ((t = t_at(x, y))
                     && (is_pit(t.ttyp)
-                        || is_hole(t.ttyp))))) {
+                        || is_hole(t.ttyp)))) && in_out_region(x, y)) {
             u.ux = x;
             u.uy = y;
-        } else {
+        } else if (in_out_region(x - u.dx, y - u.dy)) {
             u.ux = x - u.dx;
             u.uy = y - u.dy;
         }

@@ -71,7 +71,11 @@ export class GameDisplay {
     // C ref: 006-nomux-capture.patch termcap.c clear_screen(): the game has
     // taken the screen, so raw output (configuration-file errors) is over and
     // the cursor is the windows' again (nomux_reset_raw_mode()).
-    clearScreen() { game._nomux_raw = null; return this.terminal.clearScreen(); }
+    clearScreen() {
+        if (game._nomux_raw) game._nomux_raw_last = { ...game._nomux_raw };   // nomux_raw_last_row/col
+        game._nomux_raw = null;
+        return this.terminal.clearScreen();
+    }
     clearRow(row) { return this.terminal.clearRow(row); }
     scrollUp() { return this.terminal.scrollUp(); }
     moveCursor(x, y) { return this.terminal.moveCursor(x, y); }

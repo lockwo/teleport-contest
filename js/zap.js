@@ -1036,8 +1036,8 @@ export async function bhito(obj, otmp) {
                     const pname = !!cptr && (mflags2_of(cptr) & M2_PNAME) !== 0;
                     if (cansee(ox, oy)) {
                         if (canspotmon(mtmp)) {
-                            const { noname_monnam } = await import('./do_name.js');
-                            await pline(`${upstart(noname_monnam(mtmp, 1 /* ARTICLE_THE */))} is resurrected!`);
+                            const { YMonnam } = await import('./do_name.js');
+                            await pline(`${mtmp.mtame ? YMonnam(mtmp) : Monnam(mtmp)} is resurrected!`);
                             learn_it = by_u ? true : !!game.zap_oseen;
                         } else {
                             /* saw corpse but don't see monster: maybe
@@ -5601,6 +5601,7 @@ async function cant_revive_z(mt, revival, from_obj) {
 // tamedog() for a tame ghost.
 export async function revive(corpse, by_hero) {
     let mtmp = null;
+    let use_corpse_name = true;
     let container = null;
     let x = 0, y = 0;
     let mmflags = NO_MINVENT | MM_NOWAIT | MM_NOMSG;
@@ -5801,6 +5802,13 @@ export async function revive(corpse, by_hero) {
                     mtmp.mtame = ghost.mtame;
                 }
             }
+            const { has_mgivenname, MGIVENNAME } = await import('./const.js');
+            if (has_mgivenname(ghost)) {
+                const { christen_monst } = await import('./do_name.js');
+                mtmp = christen_monst(mtmp, MGIVENNAME(ghost));
+                use_corpse_name = false;
+            }
+            (await import('./mon.js')).copy_mextra(mtmp, ghost);
             /* was ghost, now alive, it's all very confusing */
             mtmp.mconf = 1;
             /* separate ghost monster no longer exists */
@@ -5810,7 +5818,7 @@ export async function revive(corpse, by_hero) {
     }
 
     /* monster retains its name */
-    if (has_oname(corpse) && !unique_corpstat(mtmp.data)) {
+    if (use_corpse_name && has_oname(corpse) && !unique_corpstat(mtmp.data)) {
         const { christen_monst } = await import('./do_name.js');
         mtmp = christen_monst(mtmp, ONAME(corpse));
     }

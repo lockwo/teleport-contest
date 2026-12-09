@@ -55,26 +55,28 @@ function dlb_fgets(data, pos, max) {
     return { line: s, next: i };
 }
 
-// C ref: rumors.c:577 init_oracles(fp) — skip the "don't edit" comment, read
-// the count, then that many "%5lx" offsets.  Called once; oracle_loc is then
+// C ref: rumors.c:577 init_oracles(fp): skip the "don't edit" comment, read
+// the count, then that many "%5lx" offsets, the file's oracularities in order.
+export function oracle_offsets() {
+    let { next } = dlb_fgets(ORACLES_DATA, 0, BUFSZ);       /* comment */
+    let line;
+    ({ line, next } = dlb_fgets(ORACLES_DATA, next, BUFSZ));
+    const loc = [];
+    for (let i = 0, cnt = parseInt(line, 10); i < cnt; i++) {
+        ({ line, next } = dlb_fgets(ORACLES_DATA, next, BUFSZ));
+        loc.push(parseInt(line.trim(), 16));
+    }
+    return loc;
+}
+
+// The first outoracle() loads the table (go.oracle_flg); oracle_loc is then
 // mutated by outoracle() as oracularities are used up.
 // C saves oracle_cnt and oracle_loc in savegamestate(). Keep the table on
 // game so it survives a real process boundary and resets for a new game.
 function init_oracles() {
     if (game.oracles) return game.oracles;
-    let { next } = dlb_fgets(ORACLES_DATA, 0, BUFSZ);       /* comment */
-    let line;
-    ({ line, next } = dlb_fgets(ORACLES_DATA, next, BUFSZ));
-    const cnt = parseInt(line, 10);
-    const loc = [];
-    if (cnt > 0) {
-        for (let i = 0; i < cnt; i++) {
-            ({ line, next } = dlb_fgets(ORACLES_DATA, next, BUFSZ));
-            loc.push(parseInt(line.trim(), 16));
-        }
-    }
-    game.oracles = { cnt: cnt > 0 ? cnt : 0, loc };
-    return game.oracles;
+    const loc = oracle_offsets();
+    return (game.oracles = { cnt: loc.length, loc });
 }
 
 // C ref: rumors.c:640 outoracle(special, delphi).  The one draw is
@@ -151,7 +153,6 @@ export async function doconsult(oracl) {
         return ECMD_OK;
     }
 
-    const o = init_oracles();
     const c = await ynq(`"Wilt thou settle for a minor consultation?" (${
         minor_cost} ${currency(minor_cost)})`);
     if (c === 'y') {
@@ -161,7 +162,8 @@ export async function doconsult(oracl) {
         }
         u_pay = minor_cost;
     } else if (c === 'n') {
-        if (umoney <= minor_cost || o.cnt === 1) return ECMD_OK;
+        /* oracle_cnt stays 0 until the first outoracle() loads the table */
+        if (umoney <= minor_cost || game.oracles?.cnt === 1) return ECMD_OK;
         const c2 = await y_n(`"Then dost thou desire a major one?" (${
             major_cost} ${currency(major_cost)})`);
         if (c2 !== 'y') return ECMD_OK;
@@ -510,7 +512,7 @@ function Sfi_ulong(nhfp, _tag) {
 // svo.oracle_loc[] offsets; the FREEING pass drops the table and clears
 // go.oracle_flg so a later outoracle() re-runs init_oracles().
 export function save_oracles(nhfp) {
-    const o = init_oracles();
+    const o = game.oracles ?? { cnt: 0, loc: [] };  /* not loaded until the first outoracle() */
 
     if (update_file(nhfp)) {
         Sfo_ulong(nhfp, o.cnt, 'oracle-oracle_cnt');

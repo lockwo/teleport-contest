@@ -7,7 +7,7 @@
 // RNG: dbridge.c draws in exactly three places — e_missed() rnd(8),
 // e_jumps() rnd(10), and destroy_drawbridge()'s debris loop
 // `for (i = rn2(6); i > 0; --i) mksobj_at(IRON_CHAIN, rn2(2)?x:x2, rn2(2)?y:y2)`.
-// No recorded C stream in sessions/, heldout-wave3/ or heldout-proxy/ contains a
+// No recorded C stream in the recorded sessions contains a
 // single draw attributed to dbridge.c, so none of the three is confirmed by a
 // trace; they are transcribed straight from the C.
 

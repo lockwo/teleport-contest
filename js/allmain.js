@@ -20,18 +20,19 @@ import { disp_cell_color } from './display.js';
 import { vision_recalc, vision_reset, init_vision_globals, Blind } from './vision.js';
 import { phase_of_the_moon, friday_13th, NEW_MOON, FULL_MOON, night } from './calendar.js';
 import { init_objects } from './o_init.js';
-import { init_dungeons } from './dungeon.js';
+import { init_dungeons, mark_level_saved } from './dungeon.js';
 import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import { movemon, mcalcdistress, mcalcmove, base_mmove, fmonOrder } from './mon.js';
 import { terrain_effects } from './mon.js';
 import { run_regions, clear_regions } from './region.js';
-import { makemon_rnd_spawn, makemon_appears_msg, flush_group_newsyms } from './makemon.js';
+import { makemon_rnd_spawn, flush_group_newsyms } from './makemon.js';
 import { objects } from './mkobj.js';
 import { mflags1_of, M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE }
     from './monflags_data.js';
 import { dosounds } from './sounds.js';
 import { age_spells } from './spell.js';
-import { newuhs } from './eat.js';
+import { newuhs, paranoid_query } from './eat.js';
+import { sysopt } from './cfgfiles.js';
 import { reset_eat } from './eat.js';
 import { adj_erinys } from './makemon.js';
 import { find_ac, u_init_skills_discoveries, moveloop_preamble_startup,
@@ -361,7 +362,26 @@ async function newgame_real(rc) {
     // vary_init_attr() re-rolls St/Dx/Co/In/Wi/Ch, u_init_role()/u_init_race()
     // clears and regenerates starting inventory), so re-running it here is
     // the whole reroll, matching C exactly.
-    while (g.u.uroleplay?.reroll && await reroll_menu()) {
+    let last_reroll_time = Math.floor(Date.now() / 1000), cur_reroll_time;
+    let rerolls_this_second = 0;
+    reroll: while (g.u.uroleplay?.reroll && await reroll_menu()) {
+        if (sysopt.maxrerollrate > 0) {
+            for (;;) {
+                cur_reroll_time = Math.floor(Date.now() / 1000);
+                if (last_reroll_time !== cur_reroll_time) {
+                    last_reroll_time = cur_reroll_time;
+                    rerolls_this_second = 1;
+                    break;
+                }
+                if (rerolls_this_second < sysopt.maxrerollrate) {
+                    ++rerolls_this_second;
+                    break;
+                }
+                if (!await paranoid_query(true, 'Continue rerolling?'))
+                    break reroll;
+            }
+        }
+        g.u.uroleplay.numrerolls = (g.u.uroleplay.numrerolls | 0) + 1;
         u_init_inventory_attrs();
         await bot();
     }
@@ -383,6 +403,7 @@ async function newgame_real(rc) {
     // C ref: allmain.c newgame():837-838 save_currentstate() under INSURANCE.
     // savelev(WRITING) purges detached monsters before writing the chain and
     // resets each engraving's text pointer to its buffer start.
+    mark_level_saved(true);
     if (game.iflags?.purge_monsters) await (await import('./mon.js')).dmonsfree();
     await (await import('./engrave.js')).save_engravings(WRITING);
 
@@ -577,6 +598,7 @@ async function enter_tutorial_level() {
     vision_recalc(2);
     await update_mlstmv();
     g.lastseentyp = tutorialSeen;
+    mark_level_saved();
     (g._level_store ||= {})[`${g.u.uz.dnum}:${g.u.uz.dlevel}`] = {
         level: g.level, stairs: g.stairs, omoves: g.moves ?? 0,
         billobjs: g.billobjs,
@@ -623,6 +645,7 @@ async function enter_tutorial_level() {
     // domagicportal()'s `!on_level(&u.uz, &u.uz0)` guard made the tutorial's
     // exit portal inert (uz0 still named the starting level).
     g.u.uz0 = { dnum: g.u.uz.dnum, dlevel: g.u.uz.dlevel };
+    mark_level_saved(true);
 
     // Hero placement: teleport_region {9,3} (Lua) -> abs cell {12,6}.
     g.u.ux = g.u.ux0 = 12; g.u.uy = g.u.uy0 = 6; // dungeon.c:1624 u_on_newpos() on a new level
@@ -827,6 +850,9 @@ async function ask_do_tutorial() {
         // PICK_ANY-only bulk selections: no-ops here.
     }
     game._pending_message = '';
+    // options.c returns the answer in a local and leaves flags.tutorial set;
+    // FIELDS.md 4.6 still exports a declined tutorial as tutorialEnabled false
+    game._tutorial_declined = !game._tutorial_yes;
 }
 
 // C ref: allmain.c maybe_do_tutorial() tutorial-yes branch:
@@ -1049,10 +1075,7 @@ async function maybe_generate_rnd_mon() {
         // the goodpos position search depends on.  Only seed0103/seed0104 reach
         // an in-game spawn with the RNG stream still matching; every other
         // spawning session has already diverged before its first spawn.
-        const mtmp = makemon_rnd_spawn();
-        // C ref: makemon.c:1474-1500 — makemon()'s own tail announces the new
-        // monster when the hero can see or sense it.  RNG-free.
-        if (mtmp) await makemon_appears_msg(mtmp, mtmp.mx, mtmp.my, 0);
+        await makemon_rnd_spawn();
     }
 }
 
@@ -1916,7 +1939,7 @@ export async function moveloop_input_redraw() {
     // so no moveloop_core() iteration runs between its keys.  This port reads
     // those keys one per runSegment step, and the redraw below made a
     // hallucinating hero pay see_monsters()/see_objects() display-rng draws on
-    // every page key (heldout-fuzza-long8053 nz17 step 1178: 6 draws C never
+    // every page key (in one recorded game, 6 draws C never
     // makes), desynchronising every later random glyph.
     if (g._modal_screen) return;
     const dsp = await import('./display.js');
@@ -1988,6 +2011,16 @@ export async function end_turn_callbacks() {
            (--More--) over the map as the action left it, not after the pets and
            monsters of the following turn have moved. */
         if (g._noticeQueue?.length) await hooks.flushNotices();
+    }
+    // C ref: allmain.c:549-557 — "when running in non-tport mode, this gets
+    // done through domove()": otherwise every 7th step of a multi-turn action
+    // (gm.multi % 7, or svm.moves % 7 while traveling) flushes the map, and a
+    // running hero with the 'time' option gets the whole status line marked
+    // dirty, so the next bot() publishes T: mid-run (a teleport-mode travel's
+    // --More-- shows it).  flags.runmode is stored by name here (hack.js).
+    if ((!svc_context_run() || g.flags?.runmode === 'teleport') && g.multi
+        && (!g.context.travel ? !(g.multi % 7) : !((g.moves | 0) % 7))) {
+        if (g.flags?.time && svc_context_run()) g.botl = true;
     }
     if (g._tutorial_active) await (await import('./nhlua.js')).tutorial_turn();
     if (!g.program_state?.gameover && g.extensions?.listeners.has('end_turn')) {
@@ -2476,7 +2509,12 @@ async function moveloop_core_body() {
     // dolook's "You see no objects here." survives onto the captured screen.
     g._end_turn_cb_ran = false;
     if (countedWalk) await domove(g.u.dx, g.u.dy, false);
-    else await rhack(cmd_key);
+    else {
+        await rhack(cmd_key);
+        // cmd.c:3762-3773: an accepted menu prefix reads the next key in
+        // this pass, before deferred travel, redraws or end_turn callbacks.
+        while (g.context._m_seen) await rhack(0);
+    }
 
     if (!g.extensions?.modules.length) await post_command_goto();
 

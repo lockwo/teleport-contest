@@ -1,6 +1,6 @@
 // monflags_data.js — GENERATED, do not hand-edit.
 // Source: nethack-c/recorder/include/{monsters.h,monflag.h} (the C build that
-// produced the recorded sessions), via swarm/bin/gen-monflags.mjs.
+// produced the recorded sessions), by a generator script.
 //
 // mflags1/2/3 for every monster, indexed by the SAME pmidx js/makemon.js uses;
 // the generator refuses to emit unless all 382 indices match that table by

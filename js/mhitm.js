@@ -1,3 +1,4 @@
+import { MON_OFF_MAP_BITS } from './const.js';
 // mhitm.js — monster-vs-monster (incl. pet) melee combat.
 // C ref: src/mhitm.c — mattackm(), hitmm(), mdamagem(), passivemm(); the
 // knockback RNG lives in src/uhitm.c mhitm_knockback(); the kill tail
@@ -337,7 +338,7 @@ function mm_ops() {
 // (drop_throw() imports dokick.js ship_object()/down_gate() itself).  Every
 // `deps.X` mthrowu.js reads MUST be a key here: a missing one reads as
 // undefined and `deps.X?.()` silently skips the C behavior
-// (swarm/bin/importcheck.mjs lists any that are missing).
+// (an import check lists any that are missing).
 // tmp_at_flash/tmp_at_step/tmp_at_end draw the in-flight missile (DISP_FLASH).
 export async function thrwmmDeps() {
     const MM = await import('./monmove.js');
@@ -1661,7 +1662,7 @@ function mm_remove_monster(x, y) {
 }
 // C ref: steed.c:898 place_monster(mon, x, y) — the grid write plus the
 // coordinate write.  Only the coordinates exist here.
-function mm_place_monster(mon, x, y) { mon.mx = x; mon.my = y; mon.mstate = 0; mon.mgridoff = false; }
+function mm_place_monster(mon, x, y) { mon.mx = x; mon.my = y; mon.mstate &= ~MON_OFF_MAP_BITS; mon.mgridoff = false; }
 
 // C ref: mhitm.c:736 gazemm(magr, mdef, mattk) — an AT_GAZE attack against
 // another monster.  Returns the same values as mdamagem().

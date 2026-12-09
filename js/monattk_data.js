@@ -1,6 +1,6 @@
 // monattk_data.js — GENERATED, do not hand-edit.
 // Source: nethack-c/recorder/include/{monsters.h,monattk.h} (the C build that
-// produced the recorded sessions), via swarm/bin/gen-monattk.mjs.
+// produced the recorded sessions), by a generator script.
 //
 // MATTK[pmidx] is the monster's mattk[] table as an array of
 // [aatyp, adtyp, damn, damd] tuples, in monsters.h slot order, with the

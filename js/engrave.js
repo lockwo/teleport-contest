@@ -1803,7 +1803,7 @@ export function rest_engravings(saved) {
 
     for (const rec of list) {
         const lth = rec.engr_alloc | 0;
-        if (lth === 0) return;    /* C's `if (lth == 0) return` terminator */
+        if (lth === 0) break;     /* C's `if (lth == 0) break` terminator */
         const src = rec.engr || {};
         const ep = {
             engr_x: src.engr_x, engr_y: src.engr_y,
@@ -1831,6 +1831,9 @@ export function rest_engravings(saved) {
            the player must have finished engraving to be able to move again */
         ep.engr_time = game.moves | 0;
     }
+    /* the loop above prepends, reversing saved order; reverse once so
+       the restored chain matches the order that was written */
+    game.level.engravings.reverse();
 }
 
 // C ref: engrave.c:1626 engr_stats(hdrfmt, hdrbuf, count, size) — the '#stats'

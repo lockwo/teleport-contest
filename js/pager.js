@@ -986,7 +986,7 @@ import { defsyms, def_oc_syms, def_monsyms, MAXPCHARS, MAXMCLASSES,
          S_upstair, S_dnstair, S_upladder, S_dnladder, S_trwall,
          S_brupstair, S_brdnstair, S_brupladder, S_brdnladder, S_vodoor, S_hodoor, def_r_oc_syms, LOADSYMS_PCHAR_NAMES }
     from './symbols.js';
-import { m_at, vobj_at, covers_objects, object_glyph, trap_glyph,
+import { m_at, vobj_at, covers_objects, object_glyph, trap_glyph, glyph_parts,
          update_topl, Hallucination_u, impossible as pg_impossible_async,
          stairway_at, known_branch_stairs, stairs_go_down, mimic_object_glyph, furniture_mimic_glyph,
          is_cmap_engraving_at, engraving_glyph,
@@ -1156,6 +1156,12 @@ const CURSES_REMAPPED = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
 export function pg_glyph_at(x, y) {
     const loc = game.level?.at(x, y);
     if (!loc) return { kind: 'unexplored', x, y };
+    if (loc.disp_reflection != null) {
+        const p = glyph_parts(loc.disp_reflection), sym = loc.disp_ch;
+        if (p.kind === 'monster') return { kind: 'monster', mon: m_at(x, y), sym, x, y };
+        return { kind: 'object', otyp: p.kind === 'corpse' ? CORPSE : p.kind === 'statue' ? STATUE : p.otyp,
+                 corpsenm: p.pm, sym, x, y };
+    }
     /* C ref: display.c under_water() -- submerged (not on the Plane of Water) the
        display buffer is cls()ed and only pool/lava/ice squares in the 3x3 around the
        hero are redrawn (all of them GLYPH_UNEXPLORED while Blind but the hero's own

@@ -991,9 +991,12 @@ export async function mdrop_obj(mtmp, obj, verbosely) {
     // dropped item with a duplicate stack already on the tile, so fobj scans
     // (dog_goal's dogfood() obj_resists rn2(100)) see one object, as in C.
     const { flooreffects } = await import('./do.js');
+    const objcopy = unwornmask ? { ...obj } : null;
     if (!await flooreffects(obj, omx, omy, 'fall')) {
         place_object(obj, omx, omy);
         stackobj(obj);
+    } else if (unwornmask) {
+        obj = objcopy;
     }
     // C ref: steal.c:846 — do this last, after placing obj on the floor;
     // removing a steed's saddle throws the rider.

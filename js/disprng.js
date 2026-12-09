@@ -26,10 +26,10 @@ function dispCtx() {
 // C ref: rnd.c:70 rn2_on_display_rng(x).
 //
 // The recorded sessions carry only rnglist[CORE], so scripts/rngdiff.mjs and
-// swarm/bin/rngstep.mjs are BLIND to this stream.  The optional trace below is
+// an RNG step diff are BLIND to this stream.  The optional trace below is
 // the substitute oracle: set globalThis.__DISPLOG to an array (and
 // __DISPLOG_SITES for JS call sites) and compare against a recording made with
-// NETHACK_RNGLOG_DISP=1.  swarm/bin/dispdiff.mjs drives it.
+// NETHACK_RNGLOG_DISP=1.  A display-RNG diff script drives it.
 export function rn2_on_display_rng(x) {
     if (x <= 0) return 0;
     const v = Number(isaac64_next_uint64(dispCtx()) % BigInt(x));

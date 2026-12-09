@@ -16,13 +16,15 @@ export const extensionError = id => rule => { throw new TypeError(`Extension ${i
 // A null policy is notification-only, so every listener runs.
 const veto = result => result === false;
 const handled = result => result === true;
+// object_used: a loot or broken use never stops the dispatch.
+const objectUsedStops = (result, { how }) =>
+    !['loot', 'broken'].includes(how) && (handled(result) || result === 'used_up');
 export const extensionEvents = {
     cmd_before: result => veto(result) || result === 'handled',
     hero_step: veto, hero_bump: null, hero_kick: veto, hero_climb: veto,
     door_message: result => typeof result === 'string' && !!result,
     attack_monster: veto, hero_attack_monster: veto, pick_lock: veto, pickup: null,
-    object_used: (result, { how }) =>
-        !['loot', 'broken'].includes(how) && (handled(result) || result === 'used_up'),
+    object_used: objectUsedStops,
     monster_lifesave: handled, monster_action: veto, monster_attack_hero: veto,
     monster_killed: null, chat: handled, level_leave: null, level_travel: null, end_turn: null,
 };

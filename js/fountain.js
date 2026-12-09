@@ -1,3 +1,4 @@
+import { mon_offmap } from './const.js';
 // fountain.js - fountain interactions (dip / dry up).
 // C ref: fountain.c dipfountain()/dryup().  Faithful port of the branches a
 // non-polymorphed contest hero reaches (potion/food/other dip, curse/uncurse,
@@ -712,7 +713,7 @@ export async function dryup(x, y, isyou) {
         loc.looted = (loc.looted || 0) | F_WARNED; // SET_FOUNTAIN_WARNED
         let found = false;
         for (const mtmp of fmonOrder()) {
-            if (!mtmp || mtmp.mhp <= 0 || (mtmp.mstate | 0) !== 0) continue; /* DEADMONSTER || mon_offmap */
+            if (!mtmp || mtmp.mhp <= 0 || mon_offmap(mtmp)) continue; /* DEADMONSTER || mon_offmap */
             if (await watchman_warn_fountain(mtmp)) { found = true; break; }
         }
         if (!found) await update_topl('The flow reduces to a trickle.');
