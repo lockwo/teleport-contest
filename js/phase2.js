@@ -6,7 +6,7 @@
 //   createSession(config, context)  launch a game; resolves with the first
 //       observation and a session API { step, close, exportLivesnap }.
 //   importLivesnap(record, config, context)  check the record's launch
-//       settings (checkImportConfig, README "Refusing a record"), expand the
+//       settings (refuseImportIfConfigDiffers, README "Refusing a record"), expand the
 //       fields the record leaves at their defaults (livesnap.js withDefaults()),
 //       launch from them with bootOptions() appended to the rc file, play to
 //       the first command prompt, then install the record (applyLivesnap()).
@@ -29,10 +29,10 @@
 //
 // Phases: 'command' (top-level command prompt), 'prompt' (any other key
 //   read), 'terminal' (the game ended, _finish()).  Only command boundaries
-//   allow exportLivesnap() and record undo history (_atBoundary(), undo.js).
+//   allow exportLivesnap() and record undo history (_onCommandBoundary(), undo.js).
 //
 // Undo (phase2/UNDO.md): step() intercepts ^Z with an optional count
-//   (_undoCount) and counts undo conduct; #undo/#redo and cancelled
+//   (_countedUndoMoves) and counts undo conduct; #undo/#redo and cancelled
 //   extended commands arrive as undo.js history requests at the boundary.
 
 import { game } from './gstate.js';
@@ -44,7 +44,7 @@ import { warmupBotlStatusFns, overlay_topline } from './display.js';
 import { serializeGrid } from './screen_serialize.js';
 import { NetHackGameOver, NetHackPanic } from './panic.js';
 import { DEC_TO_UNICODE } from './terminal.js';
-import { History, take_history_request, undo_enabled } from './undo.js';
+import { History, take_pending_history_request, undo_enabled } from './undo.js';
 import { applyLivesnap, exportLivesnap, bootOptions, loadRecordModules, withDefaults } from './livesnap.js';
 
 const ROWS = 24, COLS = 80;
@@ -250,7 +250,7 @@ class Phase2Session {
         if (this._closed) throw new Error(CLOSED);
         let obs = this._pending || this._observe('prompt', boundaryCursor());
         this._pending = null;
-        if (obs.phase === 'command' && !this._unwinding) obs = this._atBoundary(obs);
+        if (obs.phase === 'command' && !this._unwinding) obs = this._onCommandBoundary(obs);
         const blocked = new Promise((resolve, reject) => { this._key = { resolve, reject }; });
         this._deliver(obs);
         return blocked;
@@ -258,10 +258,10 @@ class Phase2Session {
 
     // UNDO.md: each top-level command boundary ends a move, unless the move
     // was #undo, #redo or a cancelled extended command.
-    _atBoundary(obs) {
-        const h = this._history, request = take_history_request();
+    _onCommandBoundary(obs) {
+        const h = this._history, request = take_pending_history_request();
         if (request?.kind === 'cancel') {
-            if (h.redoable) return h.go(0);
+            if (h.waitingMoves) return h.go(0);
             h.replace(obs);
             return obs;
         }
@@ -295,12 +295,7 @@ class Phase2Session {
     // phase2/state/FIELDS.md section 0: the launch settings travel with the save.
     exportLivesnap() {
         if (this._phase !== 'command') throw new Error('exportLivesnap: not at a command boundary');
-        const { seed, datetime, tzOffset = 0, nethackrc, unix_username, configfile_path } = this._config;
-        const config = { seed, datetime, tzOffset, nethackrc, unix_username, configfile_path };
-        // only the enabled extension modules, in configured order (FIELDS.md section 0)
-        if (game.extensions?.modules.length) config.jsModules = game.extensions.modules.map((m) => m.record);
-        for (const k of Object.keys(config)) if (config[k] === undefined) delete config[k];
-        return exportLivesnap(config, { historyEnabled: game.iflags?.undo !== false });
+        return exportLivesnap(buildSessionConfig(this._config), { historyEnabled: game.iflags?.undo !== false });
     }
 
     // Play the launch to its first command prompt, then install the record
@@ -328,7 +323,7 @@ class Phase2Session {
             return { ...last, rng: [], animationFrames: [] };
         }
         const code = String(key).charCodeAt(0) & 0xff;
-        const undo = this._undoCount(code);
+        const undo = this._countedUndoMoves(code);
         if (undo) {
             await this._unwind();
             const obs = this._history.go(undo);
@@ -338,7 +333,7 @@ class Phase2Session {
         // UNDO.md "Undo conduct": the first key of a move played over undone
         // moves counts one use of undo, before the key is played.  A move
         // that turns out not to discard them restores its boundary instead.
-        if (this._phase === 'command' && this._history.redoable) {
+        if (this._phase === 'command' && this._history.waitingMoves) {
             const conduct = (game.u.uconduct ??= {});
             conduct.reserved1 = (conduct.reserved1 | 0) + 1;
         }
@@ -356,7 +351,7 @@ class Phase2Session {
     // UNDO.md "^Z": with undo on, the undo key at a command boundary, or after
     // a decimal count typed there ('n' first with number_pad), undoes that
     // many moves.  Returns the count, or 0 when the key goes to the game.
-    _undoCount(code) {
+    _countedUndoMoves(code) {
         if (this._phase === 'command') this._count = '';
         const count = this._count, ip = game.iflags || {};
         if (count === null || !undo_enabled()) return 0;
@@ -411,10 +406,20 @@ export async function createSession(config, context = {}) {
     return { session: sessionApi(session), observation: await session.launch() };
 }
 
+// The record's config (FIELDS.md section 0): the launch settings, and only the
+// enabled extension modules, in configured order.
+function buildSessionConfig(launch) {
+    const { seed, datetime, tzOffset = 0, nethackrc, unix_username, configfile_path } = launch;
+    const config = { seed, datetime, tzOffset, nethackrc, unix_username, configfile_path };
+    if (game.extensions?.modules.length) config.jsModules = game.extensions.modules.map((m) => m.record);
+    for (const k of Object.keys(config)) if (config[k] === undefined) delete config[k];
+    return config;
+}
+
 // README "Refusing a record": every launch setting must match.  The record's
 // modules are checked against the configured ones (in order, same id, entry
 // and file bytes) when the launch loads them: restore.js loadSavedModules().
-function checkImportConfig(saved, config) {
+function refuseImportIfConfigDiffers(saved, config) {
     for (const k of ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path']) {
         const omitted = k === 'tzOffset' ? 0 : undefined;
         if ((saved[k] ?? omitted) !== (config[k] ?? omitted)) throw new Error(`importLivesnap: config.${k} differs from the record`);
@@ -423,7 +428,7 @@ function checkImportConfig(saved, config) {
 
 export async function importLivesnap(record, config = record?.config, context = {}) {
     if (record?.format !== 'mazes-phase2-session-3') throw new Error('importLivesnap: not a mazes-phase2-session-3 record');
-    checkImportConfig(record.config, config);
+    refuseImportIfConfigDiffers(record.config, config);
     record = withDefaults(record);
     const session = await openSession(config, context);
     session._bootRc = bootOptions(record);

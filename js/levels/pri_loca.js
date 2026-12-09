@@ -426,8 +426,8 @@ function pri_create_roamer(name, mx, my, peaceful) {
 // This file previously passed MKTRAP_NOSPIDERONWEB and skipped mklev.c:2104's
 // `makemon(&mons[PM_GIANT_SPIDER], ...)`, so a rolled WEB lost the spider's
 // whole creation group (next_ident / newmonhp / gender / m_initinv) and every
-// later draw on the level was read by the wrong caller: mirrorx m1300000
-// seed0367-priest-quest-tour idx 4325, m1400000 idx 4467.  Same wrong default
+// later draw on the level was read by the wrong caller: recordings
+// of a priest quest tour.  Same wrong default
 // that js/levels/quest_home_common.js quest_trap() already fixed.
 const MKTRAP_MAZEFLAG = 0x02;
 export async function pri_create_trap(ttyp, mx, my) {

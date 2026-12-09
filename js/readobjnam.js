@@ -981,7 +981,7 @@ function postparse3(d) {
 // parse_charges,postparse1,postparse2,postparse3}(), just spelled shorter.
 // readobjnam() below keeps calling the short local names directly (unchanged
 // control flow / RNG order); these wrappers exist only so the C-name-based
-// coverage tool (swarm/bin/coverage.mjs) can see that the C functions are
+// coverage count can see that the C functions are
 // ported. Nothing calls them.
 export function readobjnam_init(bp) { return newData(bp); }
 export function readobjnam_preparse(d) { return preparse(d); }

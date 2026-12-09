@@ -167,6 +167,7 @@ export const sysopt = {
     dumplogfile: null,          /* #ifdef DUMPLOG — off (config.h:669) */
     env_dbgfl: 0,
     maxplayers: 0,
+    maxrerollrate: 0,
     seduce: 1,                  /* compiled in, so default on */
     check_save_uid: 1,
     check_plname: 0,
@@ -519,6 +520,19 @@ export function cnf_line_MAXPLAYERS(bufp) {
     return true;
 }
 
+// C ref: cfgfiles.c cnf_line_MAX_REROLL_RATE(): rerolls per second allowed
+// before newgame() asks for confirmation; 0 = unlimited.
+export function cnf_line_MAX_REROLL_RATE(bufp) {
+    let n = atoi(bufp);
+
+    if (n < 0 || n > 255) {
+        config_error_add('Illegal value in MAX_REROLL_RATE (maximum is 255)');
+        n = 10;
+    }
+    sysopt.maxrerollrate = n;
+    return true;
+}
+
 // C ref: cfgfiles.c:954.  Note the asymmetry with the message: the floor is 1
 // but the replacement value is 0.
 export function cnf_line_PERSMAX(bufp) {
@@ -707,6 +721,7 @@ export const CONFIG_LINE_STMT_SYSCF = [
     ['SEDUCE', 6, cnf_line_SEDUCE],
     ['HIDEUSAGE', 9, cnf_line_HIDEUSAGE],
     ['MAXPLAYERS', 10, cnf_line_MAXPLAYERS],
+    ['MAX_REROLL_RATE', 10, cnf_line_MAX_REROLL_RATE],
     ['PERSMAX', 7, cnf_line_PERSMAX],
     ['PERS_IS_UID', 11, cnf_line_PERS_IS_UID],
     ['ENTRYMAX', 8, cnf_line_ENTRYMAX],

@@ -2087,9 +2087,13 @@ export function continue_fobj_stamps(objs) {
 // stamped one.  Callers: dog_goal (the traversal order decides which object's
 // APPORT rn2(8) fires first), see_objects (which hallucinated cell draws its
 // display-rng pick first), the Wizard's item hunt, etc.
-export function fobj(lev = game.level) {
-    const arr = lev?.objects;
+export function fobj(lev = game.level, x, y) {
+    let arr = lev?.objects;
     if (!arr) return [];
+    if (x !== undefined) {
+        arr = arr.filter(o => o.where === OBJ_FLOOR && o.ox === x && o.oy === y);
+        if (arr.length < 2) return arr;
+    }
     const n = arr.length;
     return arr.map((o, i) => [o.fobj_seq != null ? o.fobj_seq : i - n, o])
         .sort((a, b) => b[0] - a[0]).map((e) => e[1]);
@@ -2112,7 +2116,10 @@ function obj_no_longer_held_floor(obj) {
 }
 export function place_object(otmp, x, y) {
     if (!otmp) return otmp;
-    obj_no_longer_held_floor(otmp);
+    /* objects being read back in from a level file were already on the
+       floor, so don't give a fixed crysknife another chance to revert */
+    if (!game.program_state?.in_getlev)
+        obj_no_longer_held_floor(otmp);
     if (game.level) {
         if (!Array.isArray(game.level.objects)) game.level.objects = [];
         const objs = game.level.objects;

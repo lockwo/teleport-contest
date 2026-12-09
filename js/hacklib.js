@@ -117,13 +117,21 @@ export function depth(uz) {
 // C's atoi() in the C locale: skip isspace() (' ' and \t\n\v\f\r only), an
 // optional sign, then digits.  parseInt() also skips Unicode spaces such as
 // U+00A0, a byte that a typed meta key can leave in a getlin() buffer.
+// glibc atoi() is (int) strtol(): the 64-bit long saturates at LONG_MAX /
+// LONG_MIN and the cast keeps its low 32 bits, so "1111444444444" is
+// -952085220 (a level teleport to heaven, not to level 50).
+const LONG_MAX = (1n << 63n) - 1n;
 export function atoi(s) {
     s = String(s ?? '');
     let i = 0, n = 0, neg = false;
     while (i < s.length && ' \t\n\v\f\r'.includes(s[i])) i++;
     if (s[i] === '+' || s[i] === '-') neg = s[i++] === '-';
+    const start = i;
     while (i < s.length && s[i] >= '0' && s[i] <= '9') n = n * 10 + (s.charCodeAt(i++) - 48);
-    return neg ? -n : n;
+    if (n <= 0x7fffffff) return neg ? -n : n;
+    let v = BigInt(s.slice(start, i));
+    v = neg ? (v > LONG_MAX + 1n ? -(LONG_MAX + 1n) : -v) : (v > LONG_MAX ? LONG_MAX : v);
+    return Number(BigInt.asIntN(32, v));
 }
 
 // C ref: hacklib.c mungspaces() — remove excess whitespace: tabs become

@@ -1,3 +1,4 @@
+import { mon_offmap } from './const.js';
 // bones.js — bones-file handling (death legacy levels) for the C->JS port.
 //
 // C ref: nethack-c/upstream/src/bones.c (NetHack 5.0).
@@ -164,7 +165,7 @@ export function no_bones_level(lev) {
 // but the rn2(3) has already advanced the stream).  After that the bones file
 // never exists, so getbones() always ultimately returns 0 (false) here.
 //
-// DO NOT "fix" a getbones() first-divergence reported against heldout-mirrorx.
+// DO NOT "fix" a getbones() first-divergence reported against a recorded corpus.
 // 144 of that corpus's 528 recordings contain
 //     Cannot open file "<lock>.0" for level 0 (errno 2).--More--
 //     Probably someone removed it.--More--
@@ -177,7 +178,7 @@ export function no_bones_level(lev) {
 // menu open until the 'y' of a wished-for "gray dragon scale mail" answers it
 // yes, so C generates tut-1 (headed, as every mklev() is, by this rn2(3))
 // where the clean run never leaves Dlvl 1.  The artifact appears in 0 of the
-// 277 sessions across sessions/, heldout-blind, heldout-mirror44 and the seven
+// 277 sessions across sessions/ and the nine
 // other corpora; it is a recorder-environment race, not a port defect.
 export async function getbones() {
     if (is_discover()) return false;   // C: if (discover) return 0;  (no rng)
@@ -821,7 +822,7 @@ export async function savebones(how = 0, corpse = null) {
                 // rn2(100) per carried item before the monster is detached.
                 /* iter_mons(): fmon newest-first, skipping DEADMONSTER and mon_offmap */
                 for (const m of [...mons_list].reverse())
-                    if (!DEADMONSTER(m) && (m.mstate | 0) === 0
+                    if (!DEADMONSTER(m) && !mon_offmap(m)
                         && await remove_mon_from_bones(m, PM_MEDUSA, PM_VLAD, PM_ORACLE)) {
                         await mongone(m);
                         const i = mons_list.indexOf(m);

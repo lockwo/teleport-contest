@@ -6836,7 +6836,7 @@ function find_okay_roompos(croom, crd) {
 // set_mktrap_victim() is handed over.  This is the ONE binding call in the
 // tree; anything sp_lev.js can import without cycling is imported directly
 // there instead of going through EXT.
-bind_sp_lev_externs({ topologize, mkstairs, add_door, stairway_add, count_level_features,
+bind_sp_lev_externs({ topologize, mkstairs, add_door, stairway_add, count_level_features, set_wall_state,
     induced_align, wallification, level_finalize_topology, mineralize, create_room, create_subroom, mktrap,
     // sp_lev.c:1985 create_monster(): `PM_ARCHEOLOGIST <= id <= PM_WIZARD` -> mk_mplayer(pm, x, y, FALSE)
     mk_mplayer: (pm, x, y, special) => mk_mplayer(pm, x, y, special, { mongets: mongets_pub }) });

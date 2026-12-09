@@ -109,8 +109,8 @@ function tower_traptype_rnd() {
 // create_trap() never sets the flag.  mklev.c:2104 therefore spawns a giant
 // spider on every rolled WEB, spending its whole creation group (next_ident /
 // newmonhp / gender / m_initinv) before the victim check.  Omitting it made
-// every later draw on the level read by the wrong caller: heldout-mirrorx
-// m1500000 seed0360-wizard-world-tour idx 63072.
+// every later draw on the level read by the wrong caller: a recorded
+// wizard world tour.
 async function tower_create_trap_random_at(mx, my) {
     const x = q_absx(mx), y = q_absy(my);
     let kind;

@@ -7,7 +7,7 @@ import {
     ROOM, CORR, ICE, SDOOR, ROOMOFFSET,
     IS_DOOR, IS_FURNITURE, IS_POOL, IS_WALL,
     isok, LAVAPOOL, LAVAWALL, POOL, MOAT, WATER,
-    is_pool, is_lava, ANY_TYPE, ANY_SHOP, SHOPBASE, OROOM
+    is_pool, is_lava, ANY_TYPE, ANY_SHOP, SHOPBASE, OROOM, MAXNROFROOMS
 } from './const.js';
 
 // C ref: trap.c:6502 t_at — return the trap at (x,y), or null.
@@ -266,17 +266,31 @@ export function save_rooms(nhfp) {
 }
 
 // C ref: mkroom.c:874 rest_room(nhfp, r).  `subrooms` is C's gs.subrooms[]
-// scratch array and `cursor` its gn.nsubroom write index (a single shared
-// counter across the whole recursion, incremented AFTER the recursive call —
-// that ordering is what makes a subroom's own subrooms land above it).
-export function rest_room(nhfp, r, subrooms, cursor) {
+// array and `cursor` its gn.nsubroom count (a single shared counter across the
+// whole recursion).
+export async function rest_room(nhfp, r, subrooms, cursor) {
     nhfp.mkroom(r, 'room-mkroom');
 
     for (let i = 0; i < (r.nsubrooms | 0); i++) {
-        subrooms[cursor.value] = subrooms[cursor.value] || {};
-        r.sbrooms[i] = subrooms[cursor.value];
-        rest_room(nhfp, subrooms[cursor.value], subrooms, cursor);
-        subrooms[cursor.value++].resident = null;
+        const tmproom = {};
+        let sidx;
+
+        /* Put each subroom back into the slot it was created in.
+           levl[][].roomno refers to a subroom by its slot, but
+           save_room() writes subrooms in parent-room order, and after
+           sort_rooms() that need not be the order they were made in;
+           restoring them into consecutive slots would leave the map
+           pointing at the wrong subrooms. */
+        await rest_room(nhfp, tmproom, subrooms, cursor);
+        sidx = tmproom.roomnoidx - (MAXNROFROOMS + 1);
+        if (sidx < 0 || sidx >= MAXNROFROOMS) {
+            await (await import('./display.js')).impossible(`rest_room: bad subroom index ${sidx}`);
+            sidx = cursor.value;
+        }
+        subrooms[sidx] = tmproom;
+        subrooms[sidx].resident = null;
+        r.sbrooms[i] = subrooms[sidx];
+        cursor.value++;
     }
 }
 
@@ -284,7 +298,7 @@ export function rest_room(nhfp, r, subrooms, cursor) {
 // rooms structure from the disk."  The two trailing `hx = -1` writes are the
 // sentinels every svr.rooms[]/gs.subrooms[] scan in the game stops on; dropping
 // them makes those scans run off the end of the live rooms.
-export function rest_rooms(nhfp, subrooms = []) {
+export async function rest_rooms(nhfp, subrooms = []) {
     const nroom = { value: 0 };
 
     nhfp.int(nroom, 'room-nroom');
@@ -293,7 +307,7 @@ export function rest_rooms(nhfp, subrooms = []) {
     const cursor = { value: 0 };            /* gn.nsubroom = 0 */
     for (let i = 0; i < nroom.value; i++) {
         rooms[i] = rooms[i] || {};
-        rest_room(nhfp, rooms[i], subrooms, cursor);
+        await rest_room(nhfp, rooms[i], subrooms, cursor);
         rooms[i].resident = null;
     }
     rooms[nroom.value] = rooms[nroom.value] || {};

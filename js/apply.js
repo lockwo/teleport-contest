@@ -24,7 +24,7 @@
 import { makeplural } from './plural.js';
 import { Levitation_hero, Fumbling_hero, Passes_walls_hero, Wounded_legs_hero, Deaf_hero, Stunned_hero, See_invisible_hero, Stone_resistance_hero } from './youprop.js';
 import { HBlinded_hero, Blinded_hero, Blindfolded_hero } from './youprop.js';
-import { game } from './gstate.js';
+import { game, svc_context_run } from './gstate.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { Blind as Blind_vision } from './vision.js';
 import { Hallucination_u } from './display.js';
@@ -1169,8 +1169,7 @@ async function do_break_wand(obj) {
             continue;
         } else if (obj.otyp === WAN_CREATE_MONSTER_OTYP) {
             /* u.ux,u.uy creates it near the hero — x,y might create it in rock */
-            const newmon = A.makemon.makemon(null, u.ux, u.uy, NO_MM_FLAGS);
-            if (newmon) await A.makemon.makemon_appears_msg(newmon, newmon.mx, newmon.my, NO_MM_FLAGS);
+            await A.makemon.makemon_announced(null, u.ux, u.uy, NO_MM_FLAGS);
             continue;
         } else if (x !== u.ux || y !== u.uy) {
             const mon = A.display.m_at(x, y);
@@ -1679,7 +1678,7 @@ async function reapply_after_wield(obj, command = doapply) {
     // --More-- freezes is the one painted here, redrawn cells included.
     const flush_if_status_dirty = async () => {
         if (game.botl || game.botlx
-            || (game.flags?.time && !game.context?.run && game.moves !== moves_before))
+            || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
             await _display.flush_screen(1);
     };
     if (game._cmdqAbandonRetry) {
@@ -1935,7 +1934,7 @@ async function pole_cmap_name(x, y) {
 // at all, the call site is kept IN POSITION behind an `ap_`-prefixed shim that
 // draws nothing — so landing the real callee later restores the draw without
 // moving anything else.  A shim never takes a C name, so it cannot claim
-// another C file's coverage in swarm/bin/coverage.mjs.
+// another C file's coverage in a C-name coverage count.
 //
 // The ap_ shims below now delegate to the real ports (mintrap, make_familiar,
 // hurtle, boulder_hits_pool, revive_corpse, tele_to_rnd_pet, enexto, timers).

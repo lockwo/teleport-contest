@@ -1,6 +1,6 @@
 // monmr_data.js — GENERATED, do not hand-edit.
 // Source: nethack-c/recorder/include/monsters.h (the C build that produced the
-// recorded sessions), via swarm/bin/gen-monmr.mjs.
+// recorded sessions), by a generator script.
 //
 // permonst.mr — each monster's BASE MAGIC RESISTANCE PERCENTAGE, the 4th field of
 // the LVL(lvl, mov, ac, mr, aln) macro, indexed by the same pmidx js/makemon.js

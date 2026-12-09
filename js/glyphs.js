@@ -31,6 +31,7 @@ import {
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { NUMMONS } from './disprng.js';
 import { monster_by_pmidx } from './makemon.js';
+import { attacktype, AT_ENGL } from './monattk_data.js';
 import { rgbstr_to_int32, set_map_customcolor } from './coloratt.js';
 import { config_error_add } from './options.js';
 import { game, register_process_static } from './gstate.js';
@@ -1258,6 +1259,7 @@ export function parse_id(id, findwhat) {
                                      : DESCR_BY_OTYP[i];
                         buf[0] = "G_"
                                  + (glyph_is_normal_piletop_obj(glyph)
+                                    || glyph_is_piletop_generic_obj(glyph)
                                     ? "piletop_" : "")
                                  + buf2 + buf3;
                     }
@@ -1332,8 +1334,10 @@ export function parse_id(id, findwhat) {
                         ];
 
                         j = glyph - GLYPH_SWALLOW_OFF;
-                        cmap = glyph_to_swallow(glyph);
                         mnum = Math.floor(j / ((S_sw_br - S_sw_tl) + 1));
+                        if (!attacktype(monster_by_pmidx(mnum), AT_ENGL))
+                            skip_this_one = true;
+                        cmap = glyph_to_swallow(glyph);
                         buf[3] = "swallow " + monsdump_nm[mnum] + " "
                                  + swallow_texts[cmap];
                         buf3 = buf[3];
@@ -1417,9 +1421,8 @@ export function parse_id(id, findwhat) {
                 return 1;
             }
         }
-        /* permonst entries.  C's `<=` reads one past the SYM_MON block, so
-           the first SYM_OTH name ("S_nothing") also matches here. */
-        for (i = 0; i <= pm_count; ++i) {
+        /* permonst entries */
+        for (i = 0; i < pm_count; ++i) {
             if (strcmpi_eq(loadsyms[i + pm_offset].name.slice(2),
                            id.slice(2))) {
                 findwhat.findtype = find_pm;

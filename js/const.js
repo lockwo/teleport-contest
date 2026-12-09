@@ -1340,6 +1340,10 @@ export const MON_LIMBO = 0x08;
 export const MON_BUBBLEMOVE = 0x10;
 export const MON_ENDGAME_FREE = 0x20;
 export const MON_ENDGAME_MIGR = 0x40;
+export const MON_PARKED = 0x200;
+export const MON_OFF_MAP_BITS = MON_OFFMAP | MON_DETACH | MON_LIMBO | MON_MIGRATING
+    | MON_ENDGAME_FREE | MON_ENDGAME_MIGR | MON_BUBBLEMOVE | MON_PARKED;
+export function mon_offmap(mon) { return (mon.mstate & MON_OFF_MAP_BITS) !== 0; }
 export const MON_OBLITERATE = 0x80;
 export const MON_STILL_ARRIVING = 0x100;
 export const M_AP_TYPMASK = 0x7;
@@ -3087,6 +3091,8 @@ export function Unaware() {
 
 export function In_mines(uz) { return (uz ?? game?.u?.uz)?.dnum === game?.mines_dnum; }
 export function In_sokoban(uz) { return (uz ?? game?.u?.uz)?.dnum === game?.sokoban_dnum; }
+// rm.h: Sokoban is the current level's puzzle flag, not dungeon membership.
+export function Sokoban() { return !!game.level?.flags?.sokoban_rules; }
 export function In_V_tower(uz) { return (uz ?? game?.u?.uz)?.dnum === game?.tower_dnum; }
 export function Is_stronghold(uz) { const g = game; return g?.stronghold_level && (uz ?? g?.u?.uz)?.dnum === g.stronghold_level.dnum && (uz ?? g?.u?.uz)?.dlevel === g.stronghold_level.dlevel; }
 // C ref: dungeon.c:1637 — Is_botlevel checks if level is the deepest

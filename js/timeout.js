@@ -2175,19 +2175,20 @@ async function _display_nhwindow(win, _blocking) {
     let col = Math.max(0, Math.min(Math.min(82, Math.floor(cols / 2)),
                                    cols - maxcol - 1)) + 1;
     const footerRow = lines.length;
-    if (footerRow + 1 >= rows) col = 1;
+    // C ref: wintty.c:1927-1934 (H2344_BROKEN): only a window whose maxrow
+    // (its line count) reaches the screen height goes full width.
+    if (lines.length >= rows) col = 1;
     display.putstr(col, footerRow, '--More--', NO_COLOR, 0);
     display.setCursor(col + '--More--'.length, footerRow);
     return true;
 }
 function _destroy_nhwindow(_win) {}
 
-// C ref: decl.c fmt_ptr(ptr) — prints the argument's ADDRESS, which nothing can
-// reproduce; the object/monster id is the stable stand-in.
+// C ref: alloc.c fmt_ptr(ptr) as built for the recorder
+// (nethack-c/patches/010-fmt-ptr-placeholder.patch): an address would differ
+// on every run, so it prints "<ptr>", or "<null>" for a null pointer.
 function _fmt_ptr(v) {
-    if (v && typeof v === 'object')
-        return `#${v.o_id ?? v.m_id ?? '?'}`;
-    return String(v);
+    return v ? '<ptr>' : '<null>';
 }
 
 // C ref: timeout.c timer_base includes the same object timers that mkobj.js
@@ -2760,6 +2761,19 @@ hooks.flip_melt_ice_timers = (flp, FlipX, FlipY) => {
     for (const lt of (game.level?.level_timers || []))
         lt.where = flip_where(lt.where | 0);
 };
+
+// API.md §5 api.map.permuteRectangles: move queued MELT_ICE_AWAY timers with their cells.
+export function translate_melt_ice_timers(translatePoint) {
+    for (let curr = timer_base; curr; curr = curr.next) {
+        if (curr.func_index === MELT_ICE_AWAY && curr.arg) {
+            const p = { x: (curr.arg.a_long >> 16) & 0xffff, y: curr.arg.a_long & 0xffff };
+            translatePoint(p);
+            const where = (p.x << 16) | p.y;
+            curr.arg.a_long = where;
+            curr.arg.a_void = where;
+        }
+    }
+}
 
 // C ref: timeout.c:2458 spot_time_left(x, y, func_index).
 export function spot_time_left(x, y, func_index) {

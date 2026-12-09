@@ -1244,8 +1244,8 @@ export async function polymon(mntmp) {
     return 1;
 }
 
-// C ref: polyself.c change_sex() — the role-title reload (svp.pl_character)
-// is derived from flags.female / u.mfemale on demand in this port.
+// C ref: polyself.c change_sex(); svp.pl_character takes the new sex's role
+// name here (polyself.c:324-327) and nowhere else after character creation.
 export function change_sex() {
     const u = game.u;
     const ptr = youmonst_data_pub();
@@ -1255,6 +1255,8 @@ export function change_sex() {
         game.flags.female = !game.flags.female;
     if (u.Upolyd) /* poly'd: also change saved sex */
         u.mfemale = !u.mfemale;
+    game.pl_character = (u.Upolyd ? u.mfemale : game.flags.female) && game.urole.name.f
+        ? game.urole.name.f : game.urole.name.m;
     if (!u.Upolyd) {
         u.umonnum = u.umonster;
     } else if (u.umonnum === PM_AMOROUS_DEMON) {

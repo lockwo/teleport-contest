@@ -19,7 +19,7 @@
 //   - js/options.js's local ATR_INVERSE is 6; include/wintype.h:134 says 7.
 //   - js/const.js carries 1 for ATR_ULINE and 4 for ATR_BLINK;
 //     include/wintype.h:132-133 say 4 and 5.  (Phrased without an `=` so
-//     swarm/bin/constaudit.mjs does not read this note as an annotation.)
+//     a constant audit does not read this note as an annotation.)
 // This file uses the wintype.h values, so an attr produced here does not
 // necessarily compare equal to one produced by js/options.js.
 

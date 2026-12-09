@@ -19,7 +19,7 @@
 // per-monster rolls around it — distfleeck's rn2(5) and mcalcmove's
 // rn2(NORMAL_SPEED) — do not mention the monster, so a different SET of
 // monsters acting produces a byte-identical call sequence.  Only the C
-// recorder's monster dump (swarm/bin/mondiff.mjs / movepair.mjs) showed it.
+// recorder's monster dump showed it.
 //
 
 import { Half_spell_damage_hero, Antimagic_hero, See_invisible_hero } from './youprop.js';
@@ -36,7 +36,7 @@ import { attacktype, dmgtype, attacktype_fordmg, AT_GAZE, AT_EXPL, AT_BREA,
     AD_FIRE, AD_COLD, AD_HEAL, AD_MAGM, AD_RBRE } from './monattk_data.js';
 import { POT_SPEED, LARGE_BOX, BAG_OF_TRICKS, BOULDER, STRANGE_OBJECT,
     objects as OBJECTS, place_object, weight, nextoid, add_to_container, unknow_object, unbless } from './mkobj.js';
-import { monster_by_pmidx, makemon, makemon_appears_msg, little_to_big, name_to_pmidx, pmname_of_pmidx, rndmonst, mpickobj } from './makemon.js';
+import { monster_by_pmidx, makemon, makemon_appears_msg, makemon_announced, little_to_big, name_to_pmidx, pmname_of_pmidx, rndmonst, mpickobj } from './makemon.js';
 import { set_mon_data, slimeproof, monstseesu, monstunseesu, resists_ston as md_resists_ston,
     resists_acid as md_resists_acid, can_blow } from './mondata.js';
 import { mon_knows_traps, mon_learns_traps } from './montraps.js';
@@ -1172,8 +1172,7 @@ export async function use_defensive(mtmp) {
         const cc = enexto_gpflags(mtmp.mx, mtmp.my, pm, 0);
         if (!cc) return 0;
         await mzapwand(mtmp, otmp, false);
-        const mon = makemon(null, cc.x, cc.y, 0);
-        if (mon) await makemon_appears_msg(mon, cc.x, cc.y, 0);
+        const mon = await makemon_announced(null, cc.x, cc.y, 0);
         if (mon && canspotmon(mon) && oseen) makeknown(OT().WAN_CREATE_MONSTER);
         return 2;
     }
@@ -1194,8 +1193,7 @@ export async function use_defensive(mtmp) {
         while (cnt--) {
             const cc = enexto_gpflags(mtmp.mx, mtmp.my, fish, 0);
             if (!cc) break;
-            const mon = makemon(pm, cc.x, cc.y, 0);
-            if (mon) await makemon_appears_msg(mon, cc.x, cc.y, 0);
+            const mon = await makemon_announced(pm, cc.x, cc.y, 0);
             if (mon && canspotmon(mon)) known = true;
         }
         if (known) makeknown(OT().SCR_CREATE_MONSTER);
@@ -1904,7 +1902,7 @@ export async function use_offensive(mtmp, throw_potion) {
            was a documented GAP ("this port does not have dobuzz"), but zap.js
            has had dobuzz with the type<0 monster arm since breath attacks
            landed — leaving the arm empty simply dropped the whole ray
-           (w3-human-knight-debug step 162: the robbed shopkeeper's wand). */
+           (the robbed shopkeeper's wand). */
         await mzapwand(mtmp, otmp, false);
         if (oseen) makeknown(otmp.otyp);
         m_using = true;

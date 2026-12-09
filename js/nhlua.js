@@ -49,7 +49,7 @@
 //
 // NAMING.  nhlua.c's own names are kept verbatim and exported.  Helpers that
 // stand in for functions belonging to OTHER C files are `_`-prefixed, so
-// swarm/bin/coverage.mjs cannot read them as ports of those files.
+// a C-name coverage count cannot read them as ports of those files.
 //
 // ALREADY PORTED, DELIBERATELY NOT REPEATED HERE:
 //   * splev_chr2typ() (nhlua.c:382) — js/sp_lev.js:158 has it as a file-local.
