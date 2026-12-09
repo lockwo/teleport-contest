@@ -1,7 +1,7 @@
 // Inventory, item selection, equipment commands and look-here support.
 // C refs: src/invent.c, do_wear.c, wield.c and dothrow.c.
 
-import { game, register_process_static } from './gstate.js';
+import { game, register_process_static, svc_context_run } from './gstate.js';
 import { undo_vars } from './undo.js';
 import { branchWaterName, dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
@@ -3090,7 +3090,14 @@ export function invletter_value(c) {
     return invlet_basic + 3;
 }
 
-function greatest_erosion_sl(o) { return Math.max(o?.oeroded || 0, o?.oeroded2 || 0); }
+// C ref: obj.h:126-132 greatest_erosion() reads the oeroded/oeroded2 bits,
+// which C shares with orotten and odiluted (oeroded) and norevive (oeroded2);
+// this port keeps those as separate fields, so fold them back in.
+function greatest_erosion_sl(o) {
+    const e1 = (o?.oeroded | 0) || (o?.orotten ? 1 : 0) || (o?.odiluted ? 1 : 0);
+    const e2 = (o?.oeroded2 | 0) || (o?.norevive ? 1 : 0);
+    return Math.max(e1, e2);
+}
 export function sortloot_cmp(sli1, sli2) {
     const obj1 = sli1.obj;
     const obj2 = sli2.obj;
@@ -3138,89 +3145,31 @@ export function sortloot_cmp(sli1, sli2) {
     return sli1.indx - sli2.indx;
 }
 
-// C ref: libc qsort() as shipped with the recorder's platform (macOS: Apple
-// Libc stdlib/FreeBSD/qsort.c, insertion sort up to 7 items, a bounded
-// insertion pass after a swap-free partition, the smaller side recursed
-// first, heapsort.c past the depth limit).  sortloot_cmp() is not pure:
-// loot_classify() and loot_xname() call observe_object() lazily, so the ORDER
-// in which qsort hands pairs to the comparator decides which object type is
-// "encountered" first and therefore the order of the '\\' discoveries list.
-export function c_qsort(arr, cmp) {
-    const swap = (i, j) => { const t = arr[i]; arr[i] = arr[j]; arr[j] = t; };
-    const vecswap = (i, j, n) => { for (; n > 0; n--, i++, j++) swap(i, j); };
-    const CMP = (i, j) => cmp(arr[i], arr[j]);
-    const med3 = (a, b, c) => (CMP(a, b) < 0
-        ? (CMP(b, c) < 0 ? b : (CMP(a, c) < 0 ? c : a))
-        : (CMP(b, c) > 0 ? b : (CMP(a, c) < 0 ? a : c)));
-    // _isort(): false once the swaps reach `limit` (0: unbounded)
-    const insertion = (a, n, limit) => {
-        for (let pm = a + 1; pm < a + n; pm++)
-            for (let pl = pm; pl > a && CMP(pl - 1, pl) > 0; pl--) {
-                swap(pl, pl - 1);
-                if (limit && !--limit) return false;
+// invent.c:635 sorts via hacklib.c:62's index array. glibc msort_with_tmp
+// visits the left half, the right half, then merges. The comparison order
+// matters: loot_classify observes each object on its first comparison,
+// appending its appearance to the discoveries list.
+function sortloot_entries(arr) {
+    const tmp = arr.length > 2 ? new Array(arr.length >> 1) : null;
+    const sort = (lo, hi) => {
+        if (hi - lo < 2) return;
+        if (hi - lo === 2) {
+            if (sortloot_cmp(arr[lo], arr[lo + 1]) > 0) {
+                const t = arr[lo]; arr[lo] = arr[lo + 1]; arr[lo + 1] = t;
             }
-        return true;
-    };
-    // heapsort.c, 1-based
-    const heapsort = (a, n) => {
-        const at = (i) => a + i - 1;
-        const child = (i, n) => { let j = 2 * i; if (j < n && CMP(at(j), at(j + 1)) < 0) j++; return j; };
-        for (let l = n >> 1; l; l--)
-            for (let i = l, j; 2 * i <= n && CMP(at(j = child(i, n)), at(i)) > 0; i = j) swap(at(i), at(j));
-        while (n > 1) {
-            const k = arr[at(n)];
-            arr[at(n--)] = arr[a];
-            let i = 1;
-            for (let j; 2 * i <= n; i = j) arr[at(i)] = arr[at(j = child(i, n))];
-            while (i > 1 && cmp(k, arr[at(i >> 1)]) >= 0) arr[at(i)] = arr[at(i >>= 1)];
-            arr[at(i)] = k;
+            return;
         }
+        const mid = lo + ((hi - lo) >> 1);
+        sort(lo, mid);
+        sort(mid, hi);
+        const n = mid - lo;
+        for (let i = 0; i < n; i++) tmp[i] = arr[lo + i];
+        let left = 0, right = mid, dst = lo;
+        while (left < n && right < hi)
+            arr[dst++] = sortloot_cmp(tmp[left], arr[right]) <= 0 ? tmp[left++] : arr[right++];
+        while (left < n) arr[dst++] = tmp[left++];
     };
-    const qs = (a, n, depth) => {
-        for (;;) {
-            let swap_cnt = 0;
-            if (depth-- <= 0) { heapsort(a, n); return; }
-            if (n <= 7) { insertion(a, n); return; }
-            let pm = a + Math.trunc(n / 2);
-            let pl = a, pn = a + n - 1;
-            if (n > 40) {
-                const d = Math.trunc(n / 8);
-                pl = med3(pl, pl + d, pl + 2 * d);
-                pm = med3(pm - d, pm, pm + d);
-                pn = med3(pn - 2 * d, pn - d, pn);
-            }
-            pm = med3(pl, pm, pn);
-            swap(a, pm);
-            let pa = a + 1, pb = pa, pc = a + n - 1, pd = pc, r;
-            for (;;) {
-                let c;
-                while (pb <= pc && (c = CMP(pb, a)) <= 0) {
-                    if (c === 0) { swap_cnt = 1; swap(pa, pb); pa++; }
-                    pb++;
-                }
-                while (pb <= pc && (c = CMP(pc, a)) >= 0) {
-                    if (c === 0) { swap_cnt = 1; swap(pc, pd); pd--; }
-                    pc--;
-                }
-                if (pb > pc) break;
-                swap(pb, pc);
-                swap_cnt = 1;
-                pb++; pc--;
-            }
-            pn = a + n;
-            r = Math.min(pa - a, pb - pa);
-            vecswap(a, pb - r, r);
-            r = Math.min(pd - pc, pn - pd - 1);
-            vecswap(pb, pn - r, r);
-            if (swap_cnt === 0 && insertion(a, n, 2 + (n >> 2))) return;
-            const d1 = pb - pa, d2 = pd - pc;
-            if (d1 > d2) { if (d2 > 1) qs(pn - d2, d2, depth); n = d1; }
-            else { if (d1 > 1) qs(a, d1, depth); a = pn - d2; n = d2; }
-            if (n <= 1) return;
-        }
-    };
-    qs(0, arr.length, 2 * (31 - Math.clz32(arr.length)));
-    return arr;
+    sort(0, arr.length);
 }
 
 export function sortloot(olist, mode = 0, by_nexthere = false, filterfunc = null) {
@@ -3237,7 +3186,7 @@ export function sortloot(olist, mode = 0, by_nexthere = false, filterfunc = null
     }
     if (mode && arr.length > 1) {
         game.sortlootmode = mode;
-        c_qsort(arr, sortloot_cmp);
+        sortloot_entries(arr);
         game.sortlootmode = 0;
         for (const item of arr) item.str = null;
     }
@@ -8456,7 +8405,7 @@ async function dofire_first_turn() {
     await moveloop_turn();
     if (game.botl || game.botlx
         || game.u.uhp !== hp_before || game.u.uen !== pw_before
-        || (game.flags?.time && !game.context?.run && game.moves !== moves_before))
+        || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
         await flush_screen(1);
     return !!game._cmdqAbandonRetry;
 }
@@ -8687,7 +8636,7 @@ export async function dofire(getDir) {
             // flag for regen, so compare the values.
             if (game.botl || game.botlx
                 || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                || (game.flags?.time && !game.context?.run && game.moves !== moves_before))
+                || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
                 await flush_screen(1);
             // C ref: dothrow.c:568-569 `cmdq_add_ec(doswapweapon);
             // cmdq_add_ec(dofire); return res;` — the requeued dofire is a
@@ -8720,7 +8669,7 @@ export async function dofire(getDir) {
             // redraw's fresh (hallucinated) glyphs reach the terminal after it.
             if (game.botl || game.botlx
                 || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                || (game.flags?.time && !game.context?.run && game.moves !== moves_before))
+                || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
                 await flush_screen(1);
             // retry dofire: now the launcher is wielded.
             obj = game.uquiver;
@@ -8813,7 +8762,7 @@ export async function dofire(getDir) {
                     // status line or the T: counter republishes the map.
                     if (game.botl || game.botlx
                         || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                        || (game.flags?.time && !game.context?.run && game.moves !== moves_before))
+                        || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
                         await flush_screen(1);
                     // C: an interrupt during the wield's turn dropped the
                     // queued dofire (cmdq_clear(CQ_CANNED)).
@@ -8826,7 +8775,7 @@ export async function dofire(getDir) {
                     await moveloop_input_redraw(); /* next moveloop_core() head, before the requeued dofire */
                     if (game.botl || game.botlx
                         || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                        || (game.flags?.time && !game.context?.run && game.moves !== moves_before))
+                        || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
                         await flush_screen(1);
                 } else {
                     // C ref: cmd.c rhack() — a queued dowield that took no time

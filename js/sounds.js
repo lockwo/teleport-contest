@@ -8,7 +8,7 @@ import { Invis_hero as Invis_hero_yp } from './youprop.js';
 
 import { letter } from './hacklib.js';
 import { game, svc_context_run } from './gstate.js';
-import { ere_compile } from './pickup.js';
+import { ere_compile } from './posixregex.js';
 import { p_coaligned, inhistemple } from './priest.js';
 import { roomAt } from './roomat.js';
 import { rn2 } from './rng.js';
@@ -1593,8 +1593,7 @@ export function release_sound_mappings() {
 
 // C ref: sys/share/posixregex.c regex_compile(), shared by all config patterns.
 function compile_nhregex(text) {
-    const ere = ere_compile(text);
-    return ere.error ? null : new RegExp(ere.jsSource);
+    return ere_compile(text).regex ?? null;
 }
 // C ref: options.c msgtype_parse_add(str) — the MESG form's optional message
 // type prefix is registered as a msgtype rule.  Not ported (msgtype has no

@@ -85,7 +85,8 @@ export async function retainStashes() {
     undo_levels_changed();   // the boxes leave their stored levels
     for (const { box, chain, dnum, dlevel } of stashRecords()) {
         if (chain === game.migrating_objs) continue;
-        for (const obj of contentsTree([box])) await obj_stop_timers(obj);
+        for (const obj of contentsTree([box])) { await obj_stop_timers(obj); obj.timed = 0; }
+        if (game.xlock?.box === box) game.xlock.box = null;
         chain.splice(chain.indexOf(box), 1);
         box.no_charge = 0;
         add_to_migration(box);

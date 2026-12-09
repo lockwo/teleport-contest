@@ -24,7 +24,7 @@ import { m_at, newsym, update_topl, map_invisible, tmp_at_flash, tmp_at_flash_ce
 import { cansee, Blind } from './vision.js';
 import { TELEDS_ALLOW_DRAG, NO_KILLER_PREFIX, M_AP_TYPE, Is_airlevel, Is_waterlevel,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL,
-    is_pool, is_lava, is_moat } from './const.js';
+    is_pool, is_lava, is_moat, Sokoban } from './const.js';
 import { BRK_FROM_INV, BRK_KNOWN_OUTCOME, BRK_KNOWN2BREAK, BRK_KNOWN2NOTBREAK,
          Trap_Effect_Finished, Trap_Caught_Mon, Trap_Killed_Mon, Trap_Moved_Mon } from './const.js';
 import { isok, IS_FURNITURE, IS_SINK, LAVAWALL, WATER, POOL, MOAT, IRONBARS, DOOR, TREE, IS_STWALL, W_NONPASSWALL,
@@ -1317,8 +1317,6 @@ const Passes_walls_hurtle = () => Passes_walls_hero();
 // C ref: youprop.h Punished — the hero is chained to the heavy iron ball.
 const uball_of = () => (game.u?.uball ?? null);
 const Punished_hurtle = () => !!uball_of();
-// C ref: youprop.h Sokoban.
-const Sokoban_hurtle = () => game.u?.uz?.dnum === game.sokoban_dnum;
 
 // C ref: hack.c:939 may_passwall(x, y).  js/monmove.js:289 holds the faithful
 // copy but does not export it; the fix is to export that one.  rm.h:
@@ -1334,7 +1332,7 @@ function may_passwall_hurtle(x, y) {
 // need.  tunnels(mdat) && may_dig() only relaxes it for a rock-eater.
 function bad_rock_hurtle(mdat, x, y) {
     const typ = typ_at(x, y);
-    if (Sokoban_hurtle() && I.sobj_at(BOULDER, x, y)) return true;
+    if (Sokoban() && I.sobj_at(BOULDER, x, y)) return true;
     /* rm.h IS_OBSTRUCTED(typ) == (typ < POOL); phasing is M1_WALLWALK */
     return typ < POOL_TYP && (mflags1_of(mdat) & M1_WALLWALK) === 0;
 }
@@ -1520,7 +1518,7 @@ export async function hurtle_step(arg, x, y) {
         && bad_rock_hurtle(ydat, u.ux, y)
         && bad_rock_hurtle(ydat, x, u.uy)) {
         /* Move at a diagonal. */
-        if (Sokoban_hurtle()) {
+        if (Sokoban()) {
             await update_topl('You come to an abrupt halt!');
             return false;
         }
@@ -1593,7 +1591,7 @@ export async function hurtle_step(arg, x, y) {
             await T.dotrap(ttmp, NO_TRAP_FLAGS_); /* doesn't print messages */
         } else if (tt === FIRE_TRAP_TRAP) {
             await T.dotrap(ttmp, NO_TRAP_FLAGS_);
-        } else if ((is_pit || is_hole) && Sokoban_hurtle()) {
+        } else if ((is_pit || is_hole) && Sokoban()) {
             /* air currents overcome the recoil in Sokoban; when jumping, the
                caller performs the last step and enters the trap */
             if (!via_jumping) await T.dotrap(ttmp, NO_TRAP_FLAGS_);

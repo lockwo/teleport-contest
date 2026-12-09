@@ -66,7 +66,7 @@ import { COLNO, ROWNO, STONE, DOOR, D_CLOSED, D_LOCKED,
          FOUNTAIN, SINK, THRONE, GRAVE, ALTAR, AIR, CLOUD,
          A_STR, A_DEX, A_CON, A_WIS, Is_rogue_level,
          TT_BEARTRAP, TT_PIT, TT_WEB, TT_LAVA, TT_INFLOOR, TT_BURIEDBALL, WEB,
-         PIT, SPIKED_PIT, STATUE_TRAP, TIP_SWIM, TIP_UNTRAP_MON, TRAPNUM, In_sokoban, ICE,
+         PIT, SPIKED_PIT, STATUE_TRAP, TIP_SWIM, TIP_UNTRAP_MON, TRAPNUM, In_sokoban, Sokoban, ICE,
          is_hole, LANDMINE, HOLE, TRAPDOOR, LEVEL_TELEP, TELEP_TRAP,
          ROLLING_BOULDER_TRAP,
          W_NONDIGGABLE, SHOPBASE, SHOP_DOOR_COST, BRK_BY_HERO, BRK_FROM_INV, BRK_MELEE,
@@ -660,6 +660,8 @@ function feel_refused_step(x, y, dx, dy) {
 export function test_move_quiet(x, y, dx = game.u.dx, dy = game.u.dy,
                                 ux = game.u.ux, uy = game.u.uy) {
     const u = game.u;
+    // C ref: hack.c:1001 — every test_move() call starts by clearing door_opened.
+    game.context.door_opened = false;
     if (!isok(x, y)) return false;
     // C ref: hack.c:1011-1040 test_move() obstacle arm: once Passes_walls is
     // ruled out, a non-DO_MOVE query only fails for Underwater, for iron bars a
@@ -1146,7 +1148,9 @@ export async function rhack(key) {
         reset_cmd_vars(true);
         return;
     }
-
+    // C ref: cmd.c:3690 — "handle most movement commands" clears travel state
+    // after the key is read; set_move_cmd()/reset_cmd_vars() clear it again.
+    game.context.travel = game.context.travel1 = 0;
 
     // Entries getobj()/getdir() append to CQ_REPEAT while this command runs
     // sit behind this index; C queues the command first, so they are moved
@@ -1178,9 +1182,22 @@ export async function rhack(key) {
     if (!game._modal_screen && boundName && game.extensions?.listeners.has('cmd_before')) {
         const answer = await extensionEvent('cmd_before', boundName);
         // API.md §3 cmd_before: false vetoes (reset_cmd_vars(TRUE)); "handled"
-        // stands in for the command's ECMD_TIME result, leaving ^A and counts alone.
+        // stands in for the command's ECMD_TIME result (C ref: cmd.c:3752
+        // still records the command on CQ_REPEAT for ^A).
         if (answer === false || answer === 'handled') {
             if (answer === false) reset_cmd_vars(true);
+            else if (!repeatingCommand) {
+                const repeatBind = cmdbind_get(origKey & 0xff)?.cmd;
+                const repeatName = repeatBind?.ef_funct;
+                const isPrefixCmd = !!(repeatBind?.flags & PREFIXCMD);
+                if (repeatName && repeatName !== 'doextcmd' && repeatName !== 'do_repeat' && !isPrefixCmd) {
+                    const midRepeat = cmdq_of(CQ_REPEAT).splice(repeatMark);
+                    if (!game.context._prefix_seen && !mPrefixSeen) cmdq_of(CQ_REPEAT).length = 0;
+                    if (repeatBind.flags & CMD_PARAM) cmdq_add_ec(CQ_REPEAT, repeatName);
+                    else cmdq_add_key(CQ_REPEAT, origKey);
+                    cmdq_of(CQ_REPEAT).push(...midRepeat);
+                }
+            }
             game.context.move = answer === 'handled' ? 1 : 0;
             if (game.context.move && boundName !== 'kick') game.kickedloc = { x: 0, y: 0 };
             return;
@@ -4185,6 +4202,8 @@ async function domove_core(dx, dy, attemptTracked) {
                 return;
             }
         }
+        // C ref: hack.c:1001 — test_move(DO_MOVE) clears door_opened on entry.
+        if (!displaceu) game.context.door_opened = false;
         const _bd = { shkp: null };
         const _blockedDiag = !displaceu
             && blocksDiagonalDoor(u.ux, u.uy, newx, newy, u.dx, u.dy, _bd);
@@ -4503,6 +4522,9 @@ async function domove_core(dx, dy, attemptTracked) {
         //  fall through to the normal move below — not exercised here.)
     }
 
+    // C ref: hack.c:1001 — test_move(DO_MOVE) clears door_opened on entry.
+    game.context.door_opened = false;
+
     // ── walk into a closed door ──  C ref: hack.c test_move() door branch.
     // C order: the IS_DOOR(tmpr->typ) branch tests closed_door(x,y) FIRST
     // (hack.c:1075); the autoopen path (hack.c:1097, doopen_indir) and the
@@ -4567,6 +4589,7 @@ async function domove_core(dx, dy, attemptTracked) {
                 // C ref: hack.c:1104-1108 — a canned kick queued by autounlock's
                 // "Kick it?" fakes door_opened so it runs as the next command.
                 const doorOpened = !(tgt.doormask & (D_CLOSED | D_LOCKED)) || canned_kick_queued();
+                game.context.door_opened = doorOpened;
                 await extensionBump(newx, newy);
                 if (!doorOpened) {
                     game.context.move = 0;
@@ -4596,6 +4619,7 @@ async function domove_core(dx, dy, attemptTracked) {
                         exercise(A_DEX, false);
                     }
                     nomul(0);
+                    game.context.door_opened = true;
                     game.context.move = 1; // C: context.door_opened = context.move = TRUE
                     await extensionBump(newx, newy);
                     return;
@@ -5268,7 +5292,7 @@ export async function climb_pit() {
     }
     // The hero's own form: a polymorphed hero may cling (M1_CLING) or be huge.
     const form = u.Upolyd ? u.data : null;
-    if ((Flying_fu() || (form && (mflags1_of(form) & M1_CLING) !== 0)) && !In_sokoban(u.uz)) {
+    if ((Flying_fu() || (form && (mflags1_of(form) & M1_CLING) !== 0)) && !Sokoban()) {
         await pline(`You ${u_locomotion('climb')} from the ${pitname}.`);
         set_utrap(0, 0); /* reset_utrap(FALSE) */
         await fill_pit(u.ux, u.uy);
@@ -5280,7 +5304,7 @@ export async function climb_pit() {
     const easy = !!form && (form.pmidx === 300 /* PM_PIT_FIEND */ || (form.msize ?? 0) >= 4 /* MZ_HUGE */);
     if (!(--u.utrap) || easy) {
         set_utrap(0, 0); /* reset_utrap(FALSE) */
-        await pline(`${(In_sokoban(u.uz) && Levitation_fu())
+        await pline(`${(Sokoban() && Levitation_fu())
             ? 'You struggle against the air currents and float'
             : u.usteed ? 'You ride' : 'You crawl'} to the edge of the ${pitname}.`);
         await fill_pit(u.ux, u.uy);
@@ -5358,14 +5382,11 @@ function hero_verysmall() {
     const u = game.u;
     return !!u?.Upolyd && ((u.data?.msize ?? 2) < 1);
 }
-// C ref: rm.h Sokoban == svl.level.flags.sokoban_rules.  js/dungeon.js:1723
-// keeps the same private copy under the same name.
-function Sokoban_boulder() { return !!game.level?.flags?.sokoban_rules; }
 // C ref: trap.c:7039 sokoban_guilt().  js/read.js:2153 keeps the same private
 // copy (gated on In_sokoban there; the real C guard is Sokoban, this port's
 // level-flag copy, which is what is used here).
 function sokoban_guilt_boulder() {
-    if (!Sokoban_boulder()) return;
+    if (!Sokoban()) return;
     const u = game.u;
     u.uconduct = u.uconduct || {};
     u.uconduct.sokocheat = (u.uconduct.sokocheat || 0) + 1;
@@ -5419,7 +5440,7 @@ async function acid_msg_boulder(barsx, barsy, nodissolve) {
 async function cannot_push(otmp, sx, sy) {
     const u = game.u;
     if (hero_throws_rocks()) {
-        const canpickup = !Sokoban_boulder()
+        const canpickup = !Sokoban()
             && (inv_cnt(false) < invlet_basic || !carrying(BOULDER));
         const willpickup = canpickup && game.flags?.pickup
             && !game.context?.nopick && autopick_testobj(otmp, true);
@@ -5525,7 +5546,7 @@ async function test_move_boulder(newx, newy) {
     // C ref: hack.c test_move(): the whole boulder arm (run stop and moverock())
     // is gated on `sobj_at(BOULDER, x, y) && (Sokoban || !Passes_walls)`: a hero
     // who passes through walls (xorn form...) walks onto the boulder's square.
-    if (bobj && hero_passes_walls() && !In_sokoban(u.uz)) return false;
+    if (bobj && hero_passes_walls() && !Sokoban()) return false;
     // C ref: hack.c:1217 — a hero who is rushing/running/travelling
     // (context.run >= 2) stops in front of a boulder instead of pushing it,
     // and C's `if (!test_move(...DO_MOVE)) { move = 0; nomul(0); }` at
@@ -5543,7 +5564,7 @@ async function test_move_boulder(newx, newy) {
         const form = youmonst_data_pub();
         if ((mflags1_of(form) & M1_TUNNEL) !== 0
             && (mflags1_of(form) & 0x40 /* M1_NEEDPICK */) === 0
-            && !In_sokoban(u.uz)) {
+            && !Sokoban()) {
             if (!await still_chewing(newx, newy)) return false;
             await refused_step(newx, newy);
             return true;
@@ -5653,7 +5674,7 @@ async function moverock(otmp, sx, sy, dx, dy) {
         const costly = costly_spot(sx, sy) && !!shop_keeper(in_rooms(sx, sy, SHOPBASE)[0]);
 
         // C ref: hack.c:442 KMH: Sokoban doesn't let you push boulders diagonally.
-        if (Sokoban_boulder() && dx && dy) {
+        if (Sokoban() && dx && dy) {
             if (Blind()) feel_location(sx, sy);
             await pline(`${The_pushable_name(otmp)} won't roll diagonally on this ${surface(sx, sy)}.`);
             return await cannot_push(otmp, sx, sy);

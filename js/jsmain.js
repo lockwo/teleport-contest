@@ -1162,12 +1162,22 @@ export class NethackGame {
         const k = saved.length;
         let clet = (k <= 'n'.charCodeAt(0) - 97) ? 'n'
             : (k <= 26 + 'N'.charCodeAt(0) - 65) ? 'N' : '';
-        lines.push({ sel: clet || autoSel(), act: { k: 'new' },
+        const newSel = clet || autoSel();
+        lines.push({ sel: newSel, act: { k: 'new' },
                      text: 'Start a new character' });
         clet = (k + 1 <= 'q'.charCodeAt(0) - 97 && clet === 'n') ? 'q'
             : (k + 1 <= 26 + 'Q'.charCodeAt(0) - 65 && clet === 'N') ? 'Q' : '';
-        lines.push({ sel: clet || autoSel(), act: { k: 'quit' }, preselect: true,
+        const quitSel = clet || autoSel();
+        lines.push({ sel: quitSel, act: { k: 'quit' }, preselect: true,
                      text: 'Never mind (quit)' });
+        // C ref: restore.c:1726-1733 gives both entries the group accelerators
+        // 'N' and 'Q'; wintty.c:1355-1381 makes each one that differs from its
+        // selector a PICK_ONE group key, which finishes the menu (wintty.c:1746-
+        // 1753): 'N' picks the new game, 'Q' toggles the preselected "Never
+        // mind" off, an empty selection restore_menu() also takes as quit.
+        const gacc = new Map();
+        if (newSel !== 'N') gacc.set('N', { k: 'new' });
+        if (quitSel !== 'Q') gacc.set('Q', { k: 'quit' });
         lines.push({ text: '(end)', morestr: true });
 
         // clear_nhwindow(bannerwin): the copyright notice is redone in the menu
@@ -1182,6 +1192,8 @@ export class NethackGame {
         let act;
         for (;;) {
             const ch = await this._readPromptKey();
+            act = gacc.get(ch);
+            if (act) break;
             if (this._menuPreKey(ch)) continue;
             act = this._curMenuSel.get(ch);
             if (act) break;

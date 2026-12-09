@@ -2013,6 +2013,12 @@ function on_level(lev1, lev2) {
 export function ledger_no(lev) {
     return (lev.dlevel | 0) + (game.dungeons?.[lev.dnum]?.ledger_start | 0);
 }
+// save.c:541: writing a level, unlike merely freeing it, sets VISITED.
+export function mark_level_saved(checkpoint = false) {
+    if (checkpoint && !(game.flags.ins_chkpt ?? game.flags.checkpoint ?? true)) return;
+    const info = (game.level_info ??= []);
+    (info[ledger_no(game.u.uz)] ??= { flags: 0 }).flags |= VISITED;
+}
 function maxledgerno() {
     const d = game.dungeons?.[(game.n_dgns | 0) - 1];
     return d ? (d.ledger_start | 0) + (d.num_dunlevs | 0) : 0;

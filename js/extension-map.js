@@ -21,9 +21,10 @@ function displaysOpenGround(loc, x, y) {
     // does not identify a creature, reflection or transient overlay above it.
     if (u_at(x, y) || loc.disp_monster || loc.disp_warning || loc.disp_region
         || loc.disp_objotyp || loc.disp_hstatue || loc.disp_trap
-        || game.extensions?.reflections?.[`${x},${y}`]?.painted) return false;
+        || loc.disp_reflection != null) return false;
     const rg = loc.remembered_glyph;
-    return !!rg && rg.ch === loc.disp_ch && !!rg.decgfx === !!loc.disp_decgfx
+    if (!rg) return loc.disp_ch === ' ';
+    return rg.ch === loc.disp_ch && !!rg.decgfx === !!loc.disp_decgfx
         && openGround.has(glyph_parts(loc.glyph).cmap);
 }
 
@@ -228,6 +229,8 @@ export async function permuteRectangles(rectangles, order, options = {}) {
         }
         return result;
     });
+    const { translate_melt_ice_timers } = await import('./timeout.js');
+    translate_melt_ice_timers(point);
     for(const timer of map.level_timers||[]) {
         const p={x:timer.where>>16,y:timer.where&0xffff}; point(p); timer.where=(p.x<<16)|p.y;
     }

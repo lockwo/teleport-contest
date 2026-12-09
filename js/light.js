@@ -929,8 +929,10 @@ export function wiz_light_sources() {
                 : ls.type === LS_MONSTER
                     ? (mon_is_local(ls.id) ? 'mon' : (ls.id === HERO ? 'you' : '<m>'))
                     : '???';
+            // C: "...  %s  %s" ends with fmt_ptr(ls->id.a_void), which the
+            // recorder build prints as "<ptr>" (patches/010-fmt-ptr-placeholder)
             lines.push(`  ${pad2(ls.x)},${pad2(ls.y)}   ${pad2(ls.range)}   `
-                       + `0x${(ls.flags >>> 0).toString(16).padStart(4, '0')}  ${kind}`);
+                       + `0x${(ls.flags >>> 0).toString(16).padStart(4, '0')}  ${kind}  ${ls.id ? '<ptr>' : '<null>'}`);
         }
     } else {
         lines.push('<none>');

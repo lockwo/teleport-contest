@@ -394,7 +394,9 @@ async function extensionAPI(mod) {
         if (quantity !== undefined && (!Number.isSafeInteger(quantity) || quantity < 1)) invalid('object quantity');
         if (spe !== undefined && !Number.isInteger(spe)) invalid('enchantment');
         if (buc !== undefined && !['blessed', 'uncursed', 'cursed'].includes(buc)) invalid('curse status');
-        return sp.find_objtype(spec.id, -1);
+        const otyp = sp.find_objtype(spec.id, -1);
+        if (otyp <= 0) throw new TypeError(`Unknown object id ${spec.id}`);
+        return otyp;
     };
     const makeItem = spec => {
         const obj = mkobj.mksobj(itemType(spec), false, false);
@@ -483,6 +485,11 @@ async function extensionAPI(mod) {
             if (old?.text === value?.text && old?.color === value?.color && old?.glyph === value?.glyph) return false;
             if (value) descriptions[key] = value;
             else delete descriptions[key];
+            // newsym reuses the rendered memory outside sight. Restyle only
+            // remembered terrain, not an object, trap or unexplored square.
+            const loc = game.level.at(x, y);
+            if (loc.remembered_glyph && (loc.remembered_glyph.darkroom || loc.glyph === display.back_to_glyph(x, y)))
+                loc.remembered_glyph = display.remembered_cell(loc.glyph, x, y);
             display.newsym(x, y);
             return true;
         },
@@ -612,7 +619,9 @@ async function extensionAPI(mod) {
             take: async (mid,oid) => {
                 const mon=owned(mid), obj=accessibleObject(oid);
                 if(!mon||!obj||obj.owornmask) return false;
+                const onFloor = obj.where === C.OBJ_FLOOR, ox = obj.ox, oy = obj.oy;
                 if(obj.where===C.OBJ_INVENT) invent.freeinv(obj); else invent.obj_extract_self(obj);
+                if(onFloor) display.newsym(ox, oy);
                 makemon.mpickobj(mon,obj); return true;
             },
             stow: async (mid,oid,containerOid) => {
@@ -685,12 +694,14 @@ async function extensionAPI(mod) {
         hurtle: async (...args) => (await import('./dothrow.js')).hurtle(...args,false),
         createObject: async (spec,x,y) => {
             if(x!==undefined||y!==undefined) coordinate(x,y);
+            const otyp=itemType(spec);
             const artifact=spec.artifact && game.extensions.artifacts?.get(spec.artifact);
             if(spec.artifact && !artifact) throw new TypeError('Unknown module artifact');
+            const record=artifact ? artifactModule.artilist[artifact] : null;
+            if(record && record.otyp!==otyp) throw new TypeError('Artifact has a different object type');
             const obj=makeItem(spec);
             if(artifact) {
-                const record=artifactModule.artilist[artifact], info=game.artiinfo?.[artifact];
-                if(record.otyp!==obj.otyp) throw new TypeError('Artifact has a different object type');
+                const info=game.artiinfo?.[artifact];
                 const kept = info?.exists && !artifactOrigins.some(key => info[key]);
                 if(artifactModule.arti_exists(artifact)&&!kept) { invent.obfree(obj,null); return null; }
                 if(kept) game.artiexist.delete(artifact);
@@ -763,7 +774,7 @@ async function extensionAPI(mod) {
                 await place_lregion(region.lx || 0,region.ly || 0,region.hx || 0,region.hy || 0,
                     region.nlx ?? -1,region.nly ?? -1,region.nhx ?? -1,region.nhy ?? -1,
                     C.LR_UPTELE,null,(tx,ty) => { target=[tx,ty]; });
-                if (!target) return false;
+                if (!target) { await display.impossible("Couldn't place lregion type 4!"); return false; }
                 [x,y]=target;
             }
             coordinate(x,y);
@@ -792,9 +803,13 @@ async function extensionAPI(mod) {
             return hero;
         },
         monsters: () => monModule.fmonOrder().filter(m => m.mhp > 0 && canspotmon(m)).map(monsterView),
-        monsterAt: (x, y) => monsterView(display.m_at(x, y)),
+        monsterAt: (x, y) => {
+            if (!coordinateValid(x, y)) return null;
+            const m = display.m_at(x, y);
+            return m && m.mhp > 0 ? monsterView(m) : null;
+        },
         objects_at: (x, y) => coordinateValid(x, y)
-            ? mkobj.fobj().filter(o => o.where === C.OBJ_FLOOR && o.ox === x && o.oy === y).reverse().map(objectView) : [],
+            ? mkobj.fobj(game.level, x, y).reverse().map(objectView) : [],
         state: {
             get: key => {
                 const state = game.moduleState[mod.id];

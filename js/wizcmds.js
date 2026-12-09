@@ -736,7 +736,7 @@ export async function wiz_map_levltyp() {
         if (lflags.is_maze_lev) dsc += ' maze';
         if (lflags.is_cavernous_lev) dsc += ' cave';
         if (lflags.arboreal) dsc += ' tree';
-        if (In_sokoban(u.uz)) dsc += ' sokoban-rules';
+        if (lflags.sokoban_rules) dsc += ' sokoban-rules';
         /* non-flag info; probably should include dungeon branching checks
            (extra stairs and magic portals) here */
         if (Invocation_lev(u.uz)) dsc += ' invoke';

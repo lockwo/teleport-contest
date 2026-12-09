@@ -883,9 +883,9 @@ async function tty_get_ext_cmd() {
         return -1;
     }
     // UNDO.md "#undo and #redo": a count is recognized only while undo is on.
-    const counted = /^(undo|redo) (\d+)$/.exec(buf);
+    const counted = /^(undo|redo) (\d+)$/i.exec(buf);
     if (counted && +counted[2] > 0 && undo_enabled()) {
-        request_history(counted[1], +counted[2]);
+        request_history(counted[1].toLowerCase(), +counted[2]);
         return -1;
     }
     const matches = extcmds_match(buf, ECM_IGNOREAC | ECM_EXACTMATCH);

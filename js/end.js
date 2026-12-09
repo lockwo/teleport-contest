@@ -8,7 +8,7 @@ import { NetHackGameOver } from './panic.js';
 import { nh_terminate } from './panic.js';
 import { the } from './objnam.js';
 import { rawPrintBias, setFinalCursor, raw_putstr } from './rawprint.js';
-import { MGIVENNAME, OBJ_FREE } from './const.js';
+import { MGIVENNAME, OBJ_FREE, PARANOID_BONES } from './const.js';
 import { A_ORIGINAL, A_CURRENT } from './const.js';
 import { setONAME } from './const.js';
 import { game } from './gstate.js';
@@ -892,12 +892,16 @@ async function done(how) {
                 }
             }
             if (bones_ok) {
-                // C ref: end.c:1366 — `if (!wizard || paranoid_query(
-                // ParanoidBones, "Save bones?")) savebones(...)`.  ParanoidBones
-                // is off by default, so this is a plain yn() defaulting to 'n';
+                // C ref: end.c:1367 — `if (!wizard || paranoid_query(
+                // ParanoidBones, "Save bones?")) savebones(...)`.  Without
+                // paranoid_confirmation:bones this is a plain yn() defaulting
+                // to 'n'; with it, cmd.c:5643-5684 asks for a typed "yes".
                 // 'n' skips the bones file but the game still ends.
                 let save_bones = true;
-                if (wizard) save_bones = (await d.y_n('Save bones?', 'yn', 'n', false)) === 'y'; /* paranoid_ynq(): FALSE */
+                if (wizard && (((game.flags?.paranoia_bits) | 0) & PARANOID_BONES)) {
+                    const { paranoid_query } = await import('./eat.js');
+                    save_bones = await paranoid_query(true, 'Save bones?');
+                } else if (wizard) save_bones = (await d.y_n('Save bones?', 'yn', 'n', false)) === 'y'; /* paranoid_ynq(): FALSE */
                 if (save_bones) {
                     const { savebones } = await import('./bones.js');
                     await savebones(how, corpse || game._death_corpse || null);

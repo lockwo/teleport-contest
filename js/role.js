@@ -1075,14 +1075,17 @@ export function build_plselection_prompt(rolenum, racenum, gendnum, alignnum) {
     let num_post_attribs = gr.role_post_attribs;
     if (!num_post_attribs) {
         // Mutually exclusive constraints can leave nothing to list; then C asks
-        // about every facet the config did not pin.
-        if (game.initrole === ROLE_NONE && !gr.role_pa[BP_ROLE])
+        // about every facet still unpicked.  C tests flags.initrole &c, which
+        // genl_player_setup() passed in as ROLE/RACE/GEND/ALGN after
+        // rigid_role_checks() filled in the forced facets (role.c:1270-1279),
+        // so a facet the rigid checks settled is not listed.
+        if (rolenum === ROLE_NONE && !gr.role_pa[BP_ROLE])
             gr.role_pa[BP_ROLE] = ++gr.role_post_attribs;
-        if (game.initrace === ROLE_NONE && !gr.role_pa[BP_RACE])
+        if (racenum === ROLE_NONE && !gr.role_pa[BP_RACE])
             gr.role_pa[BP_RACE] = ++gr.role_post_attribs;
-        if (game.initalign === ROLE_NONE && !gr.role_pa[BP_ALIGN])
+        if (alignnum === ROLE_NONE && !gr.role_pa[BP_ALIGN])
             gr.role_pa[BP_ALIGN] = ++gr.role_post_attribs;
-        if (game.initgend === ROLE_NONE && !gr.role_pa[BP_GEND])
+        if (gendnum === ROLE_NONE && !gr.role_pa[BP_GEND])
             gr.role_pa[BP_GEND] = ++gr.role_post_attribs;
         num_post_attribs = gr.role_post_attribs;
     }

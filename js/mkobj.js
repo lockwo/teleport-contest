@@ -2087,9 +2087,13 @@ export function continue_fobj_stamps(objs) {
 // stamped one.  Callers: dog_goal (the traversal order decides which object's
 // APPORT rn2(8) fires first), see_objects (which hallucinated cell draws its
 // display-rng pick first), the Wizard's item hunt, etc.
-export function fobj(lev = game.level) {
-    const arr = lev?.objects;
+export function fobj(lev = game.level, x, y) {
+    let arr = lev?.objects;
     if (!arr) return [];
+    if (x !== undefined) {
+        arr = arr.filter(o => o.where === OBJ_FLOOR && o.ox === x && o.oy === y);
+        if (arr.length < 2) return arr;
+    }
     const n = arr.length;
     return arr.map((o, i) => [o.fobj_seq != null ? o.fobj_seq : i - n, o])
         .sort((a, b) => b[0] - a[0]).map((e) => e[1]);

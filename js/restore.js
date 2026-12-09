@@ -313,7 +313,7 @@ const UNSAVED_GLOBALS = [
     'msgtypes', 'msgtype_type', 'menucolors', 'status_hilites', 'cond_hilites',
     'conds', 'rfilter',
     '_winStop', '_winNoStop', '_yn_need_more', '_startup_selected_character',
-    '_nomux_raw', 'early_raw_messages',
+    '_nomux_raw', '_nomux_raw_last', 'early_raw_messages',
     /* gc./gd./ge./gf. */
     'cmd_bind', '_cmdq_repeat', '_cmdq_canned', 'last_command_count', 'domove_attempting',
     'did_dig_msg', 'current_wand', 'clicklook_cc', 'item_action_in_progress',

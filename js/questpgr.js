@@ -8,6 +8,7 @@
 import { makeplural } from './plural.js';
 import { game, hooks } from './gstate.js';
 import { register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
 import { s_suffix, just_an } from './hacklib.js';
 import { nhgetch, xwaitforspace_quit } from './input.js';
 import { NO_COLOR } from './terminal.js';
@@ -2840,6 +2841,7 @@ function qt_convert_line(line) {
 // nhlib.lua shuffles align only on the first pager call, including legacy.
 let questlua_loaded = false;
 register_process_static(() => { questlua_loaded = false; });
+undo_vars(() => [questlua_loaded], (v) => [questlua_loaded] = v);
 function quest_lua_init() {
     if (!questlua_loaded) {
         rn2(3);
@@ -2847,6 +2849,9 @@ function quest_lua_init() {
         questlua_loaded = true;
     }
 }
+// FIELDS.md 11.3 ScriptState questTextLoaded: whether that first call has run.
+export const quest_text_loaded = () => questlua_loaded;
+export function set_quest_text_loaded(loaded) { questlua_loaded = loaded; }
 
 // C ref: questpgr.c deliver_by_pline() — one pline() per line of the raw text,
 // each converted separately.  update_topl(), not pline(): C's pline routes

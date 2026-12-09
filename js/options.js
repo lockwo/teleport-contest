@@ -8,7 +8,7 @@ import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, 
 import { nhgetch } from './input.js';
 import { NO_COLOR } from './terminal.js';
 import { raw_print as capture_raw_print } from './rawprint.js';
-import { ere_compile } from './pickup.js';
+import { ere_compile } from './posixregex.js';
 import { EXTCMD_TABLE } from './cmd_data.js';
 // role.c str2role()/str2race()/str2gend()/str2align() and the races/genders/
 // aligns tables: optfn_role() &c validate their value with these, and
@@ -804,26 +804,14 @@ function add_autopickup_exception(mapping, result, report_error = config_error_a
         grab = false;
     }
 
-    /* C ref: options.c add_autopickup_exception() — regex_compile() failing
-       reports regerror()'s text, not V8's.  ere_compile() classifies the
-       pattern the way Darwin's regcomp(REG_EXTENDED) does and hands back a
-       JS-safe source for the ones it accepts (ERE-literal ')' and '{', POSIX
-       character classes). */
     const ere = ere_compile(r.text);
     if (ere.error) {
         report_error(`${APE_regex_error}: ${ere.error}`);
         return 0;
     }
-    let re;
-    try {
-        re = new RegExp(ere.jsSource);
-    } catch (e) {
-        report_error(`${APE_regex_error}: ${e.message}`);
-        return 0;
-    }
     /* ape->next = ga.apelist: newest first, which is the order
        check_autopickup_exceptions() walks */
-    result.apelist.unshift({ pattern: r.text, grab, regex: re });
+    result.apelist.unshift({ pattern: r.text, grab, regex: ere.regex });
     return 1;
 }
 
@@ -3143,12 +3131,9 @@ function add_menu_coloring_parsed(str, c, a, result) {
         config_error_add(`Menucolor regex error: ${ere.error}`);
         return false;
     }
-    let re;
-    try { re = new RegExp(ere.jsSource); }
-    catch (e) { config_error_add(`Menucolor regex error: ${e.message}`); return false; }
     /* tmp->next = gm.menu_colorings: newest first, which is the order
        get_menu_coloring() walks */
-    result.menucolors.unshift({ origstr: str, regex: re, color: c, attr: a });
+    result.menucolors.unshift({ origstr: str, regex: ere.regex, color: c, attr: a });
     result.flags.menucolors = true;
     return true;
 }
@@ -3201,11 +3186,8 @@ function msgtype_add(typ, pattern, result) {
         config_error_add(`MSGTYPE regex error: ${ere.error}`);
         return false;
     }
-    let re;
-    try { re = new RegExp(ere.jsSource); }
-    catch (e) { config_error_add(`MSGTYPE regex error: ${e.message}`); return false; }
     /* tmp->next = gp.plinemsg_types: newest first */
-    result.msgtypes.unshift({ msgtype: typ, pattern, regex: re });
+    result.msgtypes.unshift({ msgtype: typ, pattern, regex: ere.regex });
     return true;
 }
 
@@ -3973,10 +3955,6 @@ function test_regex_pattern(str, errmsg) {
     const ere = ere_compile(str);
     if (ere.error) {
         config_error_add(`${errmsg || 'NHregex error'}: ${ere.error}`);
-        return false;
-    }
-    try { new RegExp(ere.jsSource); } catch (e) {
-        config_error_add(`${errmsg || 'NHregex error'}: ${e.message}`);
         return false;
     }
     return true;

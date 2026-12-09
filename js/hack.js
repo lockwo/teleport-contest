@@ -62,7 +62,7 @@ import { COLNO, ROWNO, STONE, ROOM, CORR, DOOR, ICE, STAIRS, LADDER, FOUNTAIN,
          DRAWBRIDGE_UP, DRAWBRIDGE_DOWN, DBWALL, DB_UNDER, DB_MOAT, DB_LAVA, DB_ICE,
          AM_MASK, AM_SANCTUM, Amask2align, A_LAWFUL, A_NEUTRAL, A_CHAOTIC, A_NONE,
          IS_WALL, IS_DOOR, IS_STWALL, IS_OBSTRUCTED, IS_FURNITURE, IS_AIR, IS_POOL, IS_LAVA,
-         IS_WATERWALL, In_sokoban, Is_rogue_level, CLOUD, AIR, Is_airlevel, Is_astralevel,
+         IS_WATERWALL, Sokoban, Is_rogue_level, CLOUD, AIR, Is_airlevel, Is_astralevel,
          Is_waterlevel, isok, VIBRATING_SQUARE, I_SPECIAL,
          TELEDS_NO_FLAGS, def_warnsyms } from './const.js';
 
@@ -776,6 +776,7 @@ export function could_move_onto_boulder(sx, sy) {
 //   * `if (mode == TEST_TRAP) return FALSE` sits BEFORE the boulder block, so
 //     TEST_TRAP never reaches it.
 function test_move_trav(ux, uy, dx, dy, mode) {
+    game.context.door_opened = false; // C ref: hack.c:1001
     const x = ux + dx, y = uy + dy;
     if (!isok(x, y)) return false;
     const lev = game.level;
@@ -859,10 +860,10 @@ function test_move_trav(ux, uy, dx, dy, mode) {
         && !doorless_door(ux, uy))
         return false;
 
-    if (boulder_at(x, y) && (In_sokoban(game.u?.uz) || !Passes_walls())) {
+    if (boulder_at(x, y) && (Sokoban() || !Passes_walls())) {
         // (the `mode != TEST_TRAV && run >= 2` arm above this one in C is
         // unreachable from here: TEST_TRAP already returned.)
-        if (In_sokoban(game.u?.uz))
+        if (Sokoban())
             return false; /* never travel through boulders in Sokoban */
         // don't pick two boulders in a row, unless there's a way thru
         if (boulder_at(ux, uy)) {
@@ -1230,10 +1231,13 @@ async function travel_walk(fastPathFailed = false) {
     game._travel_leftover = false;
     // C does not end the run here: findtravelpath() left run == 8 behind.
     if (leftoverRun) c.run = 0; // (not end_running()'s time_botl write)
-    // An adjacent fast-path refusal runs end_running(FALSE): multi is zero
-    // but mv survives. The next rhack clears travel/travel1, not mv (cmd.c).
+    // C ends a travel with nomul()/end_running(TRUE), which already cleared
+    // travel and mv above.  Paths that stop without it (an adjacent fast-path
+    // refusal's end_running(FALSE), a declined death zeroing multi) leave
+    // travel and mv set to the next command boundary; rhack() clears
+    // travel/travel1 only after reading that command's key (cmd.c:3690).
     end_running(false);
-    c.travel = c.travel1 = 0;
+    c.travel1 = 0;
     if (leftoverRun) c.run_leftover8 = 2; // 2 = set by the command now finishing
     // C: nopick survives until rhack() runs again, which a helpless hero (multi < 0, e.g. a
     // life-saved one regurgitated onto an object pile) does not do for several turns.
@@ -1809,7 +1813,7 @@ function terrain_description(x, y, full = false) {
         /* the remembered glyph is S_darkroom (explanation "dark part of a
            room"), merely drawn blank when !dark_room */
         if (loc.typ === ROOM && loc.remembered_glyph?.darkroom)
-            return 'dark part of a room';
+            return game.level?.mapDescriptions?.[`${x},${y}`]?.text ?? 'dark part of a room';
         return loc.seenv ? 'stone' : 'unexplored';
     }
     // C ref: display.c _map_location() tail / newsym() show_region(): a visible
@@ -1833,7 +1837,8 @@ function terrain_description(x, y, full = false) {
     // REMEMBERED wall cmap glyph, not on levl[x][y].typ: a wall the hero dug
     // through while out of sight (typ now CORR/DOOR) still reads "wall".
     if (loc.remembered_glyph?.wall && loc.remembered_glyph.ch === loc.disp_ch
-        && !is_cmap_engraving_at(x, y)) return 'wall';
+        && !is_cmap_engraving_at(x, y))
+        return game.level?.mapDescriptions?.[`${x},${y}`]?.text ?? 'wall';
     // C ref: display.c back_to_glyph() DRAWBRIDGE_UP — the span of a raised
     // drawbridge is DISPLAYED as the S_pool/S_lava/S_ice/S_room beneath it, so
     // lookat() describes that terrain, not "raised drawbridge".
@@ -2874,7 +2879,7 @@ function getpos_describe(x, y, menuForm, validfn, detectMode, terrainMode) {
         // where the hero square is drawn as terrain; after a getpos_menu()
         // docrt() the live '@' is back while terrainmode is still set.
         return null;
-    } else if (terrainMode && tm0 && terrain_browse_redrawn(x, y, tm0)) {
+    } else if (game.level?.at(x, y)?.disp_reflection != null || (terrainMode && tm0 && terrain_browse_redrawn(x, y, tm0))) {
         // C ref: pager.c do_screen_description() reads glyph_at(), the DISPLAYED
         // glyph.  A docrt() during the browse (dismissing a first-use tip with
         // menu_overlay off) puts the remembered map, objects and monsters back
@@ -4011,7 +4016,8 @@ function look_pick_description_raw(x, y) {
     // included), so glyph_at() is S_poisoncloud/S_cloud and do_screen_description()
     // lists every cmap sharing its '#'; lookat() then names the cloud, or self_lookat()
     // ("..., in a cloud of poison gas") on the hero's own square.
-    if (game.level?.at(x, y)?.disp_region) {
+    const shown = game.level?.at(x, y);
+    if (shown?.disp_region || shown?.disp_reflection != null) {
         const text = { s: '' }, firstmatch = { s: '' };
         const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
         return { text: text.s, firstmatch: firstmatch.s, found };

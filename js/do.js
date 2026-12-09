@@ -31,7 +31,7 @@ import { clear_flags } from './const.js';
 import { rn2, rn1, rnd, rnl, d, rnz } from './rng.js';
 import { print_dungeon, builds_up, In_hell, Is_valley, surface,
          find_hell, dunlevs_in_dungeon, single_level_branch, level_difficulty,
-         at_dgn_entrance, Is_bigroom, lev_by_name, earth_sense, u_on_newpos, ledger_no, is_exclusion_zone } from './dungeon.js';
+         at_dgn_entrance, Is_bigroom, lev_by_name, earth_sense, u_on_newpos, ledger_no, mark_level_saved, is_exclusion_zone } from './dungeon.js';
 import { find_level_substr } from './dungeon.js';
 import { extensionEvent, extensionLevel, extensionTransferLanding, restoreExtensionReflections } from './extensions.js';
 import { retainStashes } from './extension-branch.js';
@@ -785,6 +785,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // || leaving_tutorial`; do.c:1663 then discard_migrations() drops every
     // monster/object still scheduled to migrate to a discarded level.
     const cant_go_back = (newdungeon && In_endgame(newlevel)) || leaving_tutorial;
+    if (!cant_go_back) mark_level_saved();
     // C ref: do.c goto_level():1661-1664 — "mark #overview data for all dungeon
     // branches as uninteresting" when the levels are discarded.
     if (cant_go_back) {
@@ -793,9 +794,9 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
             if (!leaving_tutorial || l_idx === g.tutorial_dnum)
                 remdun_mapseen(l_idx);
     }
-    if (cant_go_back) await (await import('./dog.js')).discard_migrations();
     if (cant_go_back && !leaving_tutorial && g.extensions?.branch)
         await retainStashes();
+    if (cant_go_back) await (await import('./dog.js')).discard_migrations();
     // C ref: do.c:1659-1662 — the level left is freed, not saved, and every
     // level file is deleted (only the tutorial's when leaving the tutorial).
     const left = g._level_store[oldLedger];
@@ -1132,6 +1133,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         g._goto_post_msg = null;
         await update_topl(pmsg);
     }
+    if (game.dfr_post_msg) await maybe_lvltport_feedback();
 
     // C ref: do.c:1858 deliver_splev_message() — "special levels can have a
     // custom arrival message", i.e. every des.message() the .lua script ran,
@@ -1287,6 +1289,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // C ref: do.c:1969 `#ifdef INSURANCE save_currentstate();` (config.h defines
     // INSURANCE). savelev(WRITING) purges detached monsters and resets each
     // engraving's text pointer to its buffer start.
+    mark_level_saved(true);
     if (g.iflags?.purge_monsters) await (await import('./mon.js')).dmonsfree();
     await (await import('./engrave.js')).save_engravings(WRITING);
     notice_mon_on();

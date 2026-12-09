@@ -20,7 +20,7 @@ import { disp_cell_color } from './display.js';
 import { vision_recalc, vision_reset, init_vision_globals, Blind } from './vision.js';
 import { phase_of_the_moon, friday_13th, NEW_MOON, FULL_MOON, night } from './calendar.js';
 import { init_objects } from './o_init.js';
-import { init_dungeons } from './dungeon.js';
+import { init_dungeons, mark_level_saved } from './dungeon.js';
 import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import { movemon, mcalcdistress, mcalcmove, base_mmove, fmonOrder } from './mon.js';
 import { terrain_effects } from './mon.js';
@@ -383,6 +383,7 @@ async function newgame_real(rc) {
     // C ref: allmain.c newgame():837-838 save_currentstate() under INSURANCE.
     // savelev(WRITING) purges detached monsters before writing the chain and
     // resets each engraving's text pointer to its buffer start.
+    mark_level_saved(true);
     if (game.iflags?.purge_monsters) await (await import('./mon.js')).dmonsfree();
     await (await import('./engrave.js')).save_engravings(WRITING);
 
@@ -577,6 +578,7 @@ async function enter_tutorial_level() {
     vision_recalc(2);
     await update_mlstmv();
     g.lastseentyp = tutorialSeen;
+    mark_level_saved();
     (g._level_store ||= {})[`${g.u.uz.dnum}:${g.u.uz.dlevel}`] = {
         level: g.level, stairs: g.stairs, omoves: g.moves ?? 0,
         billobjs: g.billobjs,
@@ -623,6 +625,7 @@ async function enter_tutorial_level() {
     // domagicportal()'s `!on_level(&u.uz, &u.uz0)` guard made the tutorial's
     // exit portal inert (uz0 still named the starting level).
     g.u.uz0 = { dnum: g.u.uz.dnum, dlevel: g.u.uz.dlevel };
+    mark_level_saved(true);
 
     // Hero placement: teleport_region {9,3} (Lua) -> abs cell {12,6}.
     g.u.ux = g.u.ux0 = 12; g.u.uy = g.u.uy0 = 6; // dungeon.c:1624 u_on_newpos() on a new level
@@ -827,6 +830,9 @@ async function ask_do_tutorial() {
         // PICK_ANY-only bulk selections: no-ops here.
     }
     game._pending_message = '';
+    // options.c returns the answer in a local and leaves flags.tutorial set;
+    // FIELDS.md 4.6 still exports a declined tutorial as tutorialEnabled false
+    game._tutorial_declined = !game._tutorial_yes;
 }
 
 // C ref: allmain.c maybe_do_tutorial() tutorial-yes branch:
@@ -1986,6 +1992,16 @@ export async function end_turn_callbacks() {
            monsters of the following turn have moved. */
         if (g._noticeQueue?.length) await hooks.flushNotices();
     }
+    // C ref: allmain.c:549-557 — "when running in non-tport mode, this gets
+    // done through domove()": otherwise every 7th step of a multi-turn action
+    // (gm.multi % 7, or svm.moves % 7 while traveling) flushes the map, and a
+    // running hero with the 'time' option gets the whole status line marked
+    // dirty, so the next bot() publishes T: mid-run (a teleport-mode travel's
+    // --More-- shows it).  flags.runmode is stored by name here (hack.js).
+    if ((!svc_context_run() || g.flags?.runmode === 'teleport') && g.multi
+        && (!g.context.travel ? !(g.multi % 7) : !((g.moves | 0) % 7))) {
+        if (g.flags?.time && svc_context_run()) g.botl = true;
+    }
     if (g._tutorial_active) await (await import('./nhlua.js')).tutorial_turn();
     if (!g.program_state?.gameover && g.extensions?.listeners.has('end_turn')) {
         await (await import('./extensions.js')).extensionEvent('end_turn', { timeSpent: !!g.context.move });
@@ -2473,7 +2489,12 @@ async function moveloop_core_body() {
     // dolook's "You see no objects here." survives onto the captured screen.
     g._end_turn_cb_ran = false;
     if (countedWalk) await domove(g.u.dx, g.u.dy, false);
-    else await rhack(cmd_key);
+    else {
+        await rhack(cmd_key);
+        // cmd.c:3762-3773: an accepted menu prefix reads the next key in
+        // this pass, before deferred travel, redraws or end_turn callbacks.
+        while (g.context._m_seen) await rhack(0);
+    }
 
     if (!g.extensions?.modules.length) await post_command_goto();
 
