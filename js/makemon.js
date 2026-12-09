@@ -1513,7 +1513,7 @@ function count_unpaid_mm(list) {
 // gets several mongets() calls (weapon, armor, misc); push() here left our
 // minvent OLDEST-first while muse.js/monmove.js's "first minvent match"
 // helpers assume newest-first, and object_detect's pile pick reads array
-// order directly — both picked the wrong item (seed0030 mirror44: wrong
+// order directly — both picked the wrong item (a recorded game: wrong
 // glyph on object-detection, wrong item on top of the death-drop pile).
 export function mpickobj(mtmp, otmp) {
     if (!mtmp || !otmp) return 0;
@@ -3204,7 +3204,7 @@ export function newcham(mtmp, mdat) {
         // armor exists yet).  Runtime callers go through the async newcham()
         // below, which runs mon.js mon_break_armor() and mselftouch().
         mhim(mtmp); mhis(mtmp);
-        hooks.maybe_set_terrain_effects?.(mtmp);
+        hooks.maybe_set_terrain_effects?.(mtmp, olddata);
         // C ref: mon.c:5489 newcham() -> check_gear_next_turn(mtmp): the new
         // form re-assesses its gear (m_dowear) on its next move.
         mtmp.misc_worn_check = (mtmp.misc_worn_check | 0) | I_SPECIAL;
@@ -3369,7 +3369,7 @@ export async function newcham_wizard_aware(mtmp, mdat, ncflags = NO_NC_FLAGS) {
             await (await import('./trap.js')).mselftouch(
                 mtmp, 'No longer petrify-resistant, ', !game.context?.mon_moving);
         if (mtmp.mhp <= 0) return 1;
-        maybe_set_terrain_effects(mtmp);
+        maybe_set_terrain_effects(mtmp, olddata);
         check_gear_next_turn(mtmp);
         // C ref: mon.c:5495-5517 — former giants can't keep carrying boulders.
         if ((mtmp.minvent || []).length && !throws_rocks_flag(mdat)) {

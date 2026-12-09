@@ -2263,7 +2263,7 @@ export async function rhack(key) {
             game.iflags && (game.iflags.menu_requested = false);
             // C ref: cmd.c rhack():3729-3735 — the movement command is recorded as
             // #repeat's target BEFORE the DOMOVE_RUSH arm runs it, so this early
-            // return must record too (heldout-blind3 bl008: `g <space> u ^A`).
+            // return must record too (for example `g <space> u ^A`).
             if (!game.in_doagain) {
                 if (!game.context._prefix_seen && !mPrefixSeen) cmdq_of(CQ_REPEAT).length = 0;
                 cmdq_add_key(CQ_REPEAT, origKey);
@@ -2386,7 +2386,7 @@ export async function rhack(key) {
         // "Unknown command" dispatch `multi` more times, each one eating a
         // real keystroke meant for the actually-typed following command as
         // a --More-- dismissal instead, permanently desyncing the rest of
-        // the session's input stream (heldout-mirrorx/m1700000/seed0361:
+        // the session's input stream (in one recording,
         // "5 " before a real `s` search ate 's','i','l','v' as dismissals,
         // so the search itself, and every command after it, never ran).
         game.multi = 0;
@@ -2434,7 +2434,7 @@ export async function rhack(key) {
     // pending g/G rush prefix survives it (context.move is our ECMD_TIME
     // analogue). A prior version of this comment wrongly claimed every other
     // path ends in reset_cmd_vars(), killing the residue at `w`; found via
-    // NHOBJDUMP on lp-valk-human step 273 (`g <space> w b <ESC>
+    // NHOBJDUMP on a recorded game (`g <space> w b <ESC>
     // <space><space><space> h`): C rushes 3 squares (56,4)->(53,4), we
     // stepped 1.
     if (!badCommand && !cmdVarsReset && game.context.move && staleRun && game.context.cmd_stale_run)
@@ -2463,7 +2463,12 @@ export async function rhack(key) {
     // That reset_cmd_vars() also frees gt.travelmap, which a cancelled `_`
     // (ECMD_CANCEL after getpos' TRAVP_VALID probes) would otherwise leave
     // marking squares as already "visited" for the next travel.
-    if (!badCommand && !npBad && repeatName && !game.context.move) {
+    // A run cut short by savelife() is not this command's result: in C the
+    // run went on in moveloop_core() long after rhack() returned, and
+    // savelife()'s context.move = 0 must not look like ECMD_OK here.
+    const savelifeRun = !!game.context._savelife_run;
+    delete game.context._savelife_run;
+    if (!badCommand && !npBad && repeatName && !game.context.move && !savelifeRun) {
         game.travelmap = null;
         if (!travelTimed && !isMovementKey(ch) && !isRunKey(ch) && !(repeatBind?.flags & PREFIXCMD))
             game.context.mv = false, game.context.run = 0; // reset_cmd_vars()
@@ -2823,7 +2828,7 @@ export async function getdir(s) {
         const canned = cmdq_pop(CQ_CANNED);
         if (canned) {
             if (canned.typ === CMDQ_DIR)
-                return getdir_confdir({ dx: canned.dirx, dy: canned.diry,
+                return getdir_confdir({ dx: Math.sign(canned.dirx), dy: Math.sign(canned.diry),
                                         dz: canned.dirz });
             if (canned.typ === CMDQ_KEY)
                 return getdir_answer(canned.key, s);
@@ -2841,7 +2846,7 @@ export async function getdir(s) {
         const rep = cmdq_pop(CQ_REPEAT);
         if (rep) {
             if (rep.typ === CMDQ_DIR)
-                return getdir_confdir({ dx: rep.dirx, dy: rep.diry, dz: rep.dirz });
+                return getdir_confdir({ dx: Math.sign(rep.dirx), dy: Math.sign(rep.diry), dz: rep.dirz });
             if (rep.typ === CMDQ_KEY)
                 return getdir_answer(rep.key, s);
         }
@@ -4171,7 +4176,7 @@ async function domove_core(dx, dy, attemptTracked) {
         // here made blocksDiagonalDoor() below UNREACHABLE whenever a monster
         // stood on the target square: a diagonal step out of an intact
         // doorway swapped with the pet instead of being refused. Found via
-        // NHOBJDUMP+NHMAPDUMP on heldout-wave9/lp-rogue-orc step 328: hero on
+        // NHOBJDUMP+NHMAPDUMP on a recorded game: hero on
         // a DOOR at (43,7), key `u` (diagonal) — C doesn't move, no turn; ours
         // swapped to (44,6) (the dump also disproved a guess that C's kitten
         // was asleep: msleep=0, mcanmove=1, mfrozen=0).
@@ -4908,7 +4913,7 @@ async function domove_core(dx, dy, attemptTracked) {
     // restores svc.context.move after domove(), so a lifesaved death during
     // spoteffects() (end.c savelife() sets context.move = 0) leaves the hero's
     // turn spent-free: the next monster phase is skipped and find_ac() runs
-    // before any monster attacks (heldout-fuzza-b1 fz24 step 1141).
+    // before any monster attacks (seen in a recorded game).
 
     // C ref: hack.c domove_core():2984 — "delay next move because of ball
     // dragging; must come after we finished picking up, in spoteffects()".
@@ -4940,7 +4945,7 @@ async function domove_core(dx, dy, attemptTracked) {
     // moveloop_core() (allmain.c:526) without setting domove_attempting — so
     // it reads 0 and this block never runs on later steps, whatever
     // spoteffects() just did. Found via seed0009-swimmer-mforce
-    // (heldout-mirror44): a 3-step 'H' run whose 2nd/3rd steps landed on an
+    // (a recording): a 3-step 'H' run whose 2nd/3rd steps landed on an
     // already-engraved tile — C's oracle RNG trace has NO rnd(5) there, only
     // on an earlier single-step 'y' move that engraved a DIFFERENT tile.
     if (attemptTracked && movedBeforeSpot) {   // gd.domove_succeeded needs u.ux0 != u.ux (hack.c:2964)
@@ -9179,8 +9184,6 @@ export async function dotherecmdmenu() {
     const cc = game.clicklook_cc || (game.clicklook_cc = { x: -1, y: -1 });
     const x = cc.x, y = cc.y;
 
-    iflags.getdir_click = CLICK_1 | CLICK_2;   /* allow a 'far' click */
-
     if (isok(x, y)) {
         if (x === u.ux && y === u.uy)
             ch = await here_cmd_menu();
@@ -9191,6 +9194,7 @@ export async function dotherecmdmenu() {
         return (ch && ch !== '\0' && ch !== '\x1b') ? ECMD_TIME : ECMD_OK;
     }
 
+    iflags.getdir_click = CLICK_1 | CLICK_2;   /* allow a 'far' click in getdir */
     dir = await getdir(null);
     click = iflags.getdir_click;
     iflags.getdir_click = 0;
@@ -9696,8 +9700,10 @@ export function click_to_cmd(x, y, mod) {
     cmd_binds_init_once();
     game.clicklook_cc = { x, y };
 
-    if (gc_Cmd.mousebtn[mod - 1])
+    if (gc_Cmd.mousebtn[mod - 1]) {
         cmdq_add_ec(CQ_CANNED, gc_Cmd.mousebtn[mod - 1].ef_funct);
+        (game.iflags ??= {}).getdir_click = mod;
+    }
 }
 
 // C ref: cmd.c:4916 domouseaction().

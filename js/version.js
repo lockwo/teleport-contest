@@ -12,6 +12,7 @@ export const TELEPORT_BUILD_DATE = '2026-04-18';
 // text from do_runtime_info() with blank lines and the indented prolog
 // skipped and a separator before each outdented header.  The text window's
 // putstr() breaks lines wider than the screen (pager.js tty_putstr_text).
+const extensionsVersionLine = (modules) => 'Extensions: ' + modules.map(m => `${m.name} ${m.version}`).join(', ');
 export async function doextversion() {
     const lines = [];
     let buf = getversionstring();
@@ -24,7 +25,7 @@ export async function doextversion() {
         lines.push(buf);
     }
     const modules = game.extensions?.modules;
-    if (modules?.length) lines.push('Extensions: ' + modules.map(m => `${m.name} ${m.version}`).join(', '));
+    if (modules?.length) lines.push(extensionsVersionLine(modules));
     const rtcontext = { value: 0 };
     let prolog = true; /* to skip indented program name */
     for (let rtbuf; (rtbuf = do_runtime_info(rtcontext)) != null; ) {

@@ -2116,7 +2116,10 @@ function obj_no_longer_held_floor(obj) {
 }
 export function place_object(otmp, x, y) {
     if (!otmp) return otmp;
-    obj_no_longer_held_floor(otmp);
+    /* objects being read back in from a level file were already on the
+       floor, so don't give a fixed crysknife another chance to revert */
+    if (!game.program_state?.in_getlev)
+        obj_no_longer_held_floor(otmp);
     if (game.level) {
         if (!Array.isArray(game.level.objects)) game.level.objects = [];
         const objs = game.level.objects;

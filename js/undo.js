@@ -13,24 +13,24 @@
 //   the live game plus copies of what it changed; a stored level is walked
 //   again only when something in it changed.
 //
-// Capture and restore: captureState() walks breadth-first from game and the
+// Capture and restore: captureSnapshot() walks breadth-first from game and the
 //   registered roots, then reuses or rewalks each stored level's segment;
-//   restoreState() writes back the objects that differ, then runs the
+//   restoreSnapshot() writes back the objects that differ, then runs the
 //   undo_rebuild() callbacks for derived module state.  Code that changes a
 //   stored level without going there calls undo_levels_changed().
 //
 // History and the redo tail: class History keeps points oldest first, `at`
-//   the current one, at most `limit` moves behind it (UNDO.md "Retention").
+//   the current one, at most `historyLimit` moves behind it (UNDO.md "Retention").
 //   Points after `at` are undone moves; push() at a new boundary discards
 //   them, go(n) moves `at` back (undo) or forward (redo, n < 0).
 //
 // How the commands reach it
-//   ^Z (with a count, UNDO.md "^Z"): phase2.js Phase2Session._undoCount()
+//   ^Z (with a count, UNDO.md "^Z"): phase2.js Phase2Session._countedUndoMoves()
 //     reads the key before the engine sees it and calls History.go().
 //   #undo / #redo: extcmd-handlers.js calls history_command() (or
 //     request_history() with a typed count); a cancelled extended command
-//     leaves request_history('cancel').  phase2.js _atBoundary() takes the
-//     request with take_history_request() at the next command boundary.
+//     leaves request_history('cancel').  phase2.js _onCommandBoundary() takes the
+//     request with take_pending_history_request() at the next command boundary.
 //   Undo conduct (UNDO.md "Undo conduct"): phase2.js step() counts a use in
 //     u.uconduct.reserved1 when a move is played over undone moves.
 
@@ -62,7 +62,7 @@ export function undo_enabled() { return game.iflags?.undo !== false; }
 // the session carries out at the next command boundary.
 let request = null;
 export function request_history(kind, count) { request = { kind, count }; }
-export function take_history_request() {
+export function take_pending_history_request() {
     const r = request;
     request = null;
     return r;
@@ -147,7 +147,7 @@ function unchanged(o, { keys, vals }) {
 // same part, whose contents then need no lookup; contents the walk numbered
 // `seen` reached are known to be current.  The refs of `stop` are not
 // walked but returned.
-function walkReachable(todo, mark, hint, seen, stop) {
+function snapshotReachableObjects(todo, mark, hint, seen, stop) {
     const part = [];
     let stopped = NONE;
     for (let t = 0; t < todo.length; t++) {
@@ -180,13 +180,13 @@ function segmentIsCurrent(seg) {
     for (let i = 1; i < seg.length; i += 2) if (!seg[i].cur) return false;
     return true;
 }
-function captureState() {
+function captureSnapshot() {
     const mark = ++captures;
-    const { part, stopped } = walkReachable([game, ...roots], mark, lastSnapshot[0], mark, game._level_store);
+    const { part, stopped } = snapshotReachableObjects([game, ...roots], mark, lastSnapshot[0], mark, game._level_store);
     const snap = [part], segs = new Map();
     for (const entry of stopped) {
         let seg = segments.get(entry);
-        if (!seg || !segmentIsCurrent(seg)) seg = walkReachable([entry], ++captures, seg ?? NONE, mark, null).part;
+        if (!seg || !segmentIsCurrent(seg)) seg = snapshotReachableObjects([entry], ++captures, seg ?? NONE, mark, null).part;
         segs.set(entry, seg);
         snap.push(seg);
     }
@@ -227,7 +227,7 @@ function restoreContents(o, { keys, vals }) {
 
 // Write back only the objects that differ from the snapshot; a stored
 // level's segment whose contents are all current is already in place.
-function restoreState(snap) {
+function restoreSnapshot(snap) {
     snap.forEach((part, p) => {
         if (p && segmentIsCurrent(part)) return;
         for (let i = 0; i < part.length; i += 2) {
@@ -241,16 +241,16 @@ function restoreState(snap) {
     lastSnapshot = snap;
 }
 
-const historyPoint = (obs) => ({ turn: obs.turn, screen: obs.screen, snap: captureState() });
+const historyPoint = (obs) => ({ turn: obs.turn, screen: obs.screen, snap: captureSnapshot() });
 
 // ---------------------------------------------------------------- history (UNDO.md "Moves", "Retention", "Redo and branching")
 // History points from the oldest kept boundary to the newest; `at` is the
-// current one.  At most `limit` moves are kept behind it (UNDO.md
+// current one.  At most `historyLimit` moves are kept behind it (UNDO.md
 // "Retention"), and the points ahead of it are undone moves waiting to be
 // redone.
 export class History {
-    constructor(limit) {
-        this.limit = limit;
+    constructor(historyLimit) {
+        this.historyLimit = historyLimit;
         this.points = [];
         this.at = -1;
         // a new game shares nothing with the last one
@@ -259,13 +259,13 @@ export class History {
         segments = new Map();
     }
 
-    get redoable() { return this.points.length - 1 - this.at; }
+    get waitingMoves() { return this.points.length - 1 - this.at; }
 
     // A move ended at this boundary: it discards the moves waiting to be redone.
     push(obs) {
         this.points.length = this.at + 1;
         this.points.push(historyPoint(obs));
-        if (this.points.length > this.limit + 1) this.points.shift();
+        if (this.points.length > this.historyLimit + 1) this.points.shift();
         this.at = this.points.length - 1;
     }
 
@@ -277,7 +277,7 @@ export class History {
     go(n) {
         this.at = Math.max(0, Math.min(this.points.length - 1, this.at - n));
         const { turn, screen, snap } = this.points[this.at];
-        restoreState(snap);
+        restoreSnapshot(snap);
         return { phase: 'command', turn, screen, rng: [], animationFrames: [] };
     }
 }

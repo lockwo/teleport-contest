@@ -1,3 +1,4 @@
+import { mon_offmap } from './const.js';
 // dokick.js — C ref: dokick.c (the ^D kick command).
 //
 // The kick command used to live inline in cmd.js and covered three of the five
@@ -222,14 +223,14 @@ function unmap_invisible(x, y) {
 // applying the predicate; both dokick.c call sites ignore the result.
 async function get_iter_mons(fn) {
     for (const mtmp of fmonOrder()) {
-        if ((mtmp.mhp != null && mtmp.mhp <= 0) || (mtmp.mstate | 0) !== 0) continue; /* DEADMONSTER || mon_offmap */
+        if ((mtmp.mhp != null && mtmp.mhp <= 0) || mon_offmap(mtmp)) continue; /* DEADMONSTER || mon_offmap */
         if (await fn(mtmp)) return mtmp;
     }
     return null;
 }
 async function get_iter_mons_xy(fn, x, y) {
     for (const mtmp of fmonOrder()) {
-        if ((mtmp.mhp != null && mtmp.mhp <= 0) || (mtmp.mstate | 0) !== 0) continue; /* DEADMONSTER || mon_offmap */
+        if ((mtmp.mhp != null && mtmp.mhp <= 0) || mon_offmap(mtmp)) continue; /* DEADMONSTER || mon_offmap */
         if (await fn(mtmp, x, y)) return mtmp;
     }
     return null;

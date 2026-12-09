@@ -19,7 +19,7 @@
 // per-monster rolls around it — distfleeck's rn2(5) and mcalcmove's
 // rn2(NORMAL_SPEED) — do not mention the monster, so a different SET of
 // monsters acting produces a byte-identical call sequence.  Only the C
-// recorder's monster dump (swarm/bin/mondiff.mjs / movepair.mjs) showed it.
+// recorder's monster dump showed it.
 //
 
 import { Half_spell_damage_hero, Antimagic_hero, See_invisible_hero } from './youprop.js';
@@ -1902,7 +1902,7 @@ export async function use_offensive(mtmp, throw_potion) {
            was a documented GAP ("this port does not have dobuzz"), but zap.js
            has had dobuzz with the type<0 monster arm since breath attacks
            landed — leaving the arm empty simply dropped the whole ray
-           (w3-human-knight-debug step 162: the robbed shopkeeper's wand). */
+           (the robbed shopkeeper's wand). */
         await mzapwand(mtmp, otmp, false);
         if (oseen) makeknown(otmp.otyp);
         m_using = true;

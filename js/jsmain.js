@@ -144,8 +144,8 @@ export class NethackGame {
             // STRAT_APPEARMSG/STRAT_WAITFORU = 0xA0000000). Forcing `v | 0`
             // reads them as signed, which flips the sign and produces a false
             // divergence against C's unsigned value for any state-diff
-            // consumer (found live by swarm/bin/statefirst.mjs, wave-3
-            // 2026-09-22 W3Distfleeck ticket).
+            // consumer (found live by a state-diff tool
+            // during play).
             const u = (v) => (v == null ? 0 : (v >>> 0));
             out.push({
                 i,
@@ -1764,7 +1764,7 @@ export class NethackGame {
             nhGame._screens.push(term ? serializeGrid(term) : '');
             nhGame._rngSlices.push(slice);
             // Step boundary for the display-prng trace (js/disprng.js); inert
-            // unless swarm/bin/dispdiff.mjs armed it.
+            // unless a display-RNG diff armed it.
             if (globalThis.__DISPLOG) globalThis.__DISPLOG.push('---STEP---');
             if (globalThis.__MOVEMENT_ORACLE)
                 globalThis.__MOVEMENT_ORACLE({ ev: 'boundary', step: keyIdx + 1 });

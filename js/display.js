@@ -1856,7 +1856,7 @@ export function trap_glyph(trap) {
 // (IBMGRAPHICS_CHARS above holds wintty's high-bit-stripped 'D' for S_hwall's
 // \xc4), whereas C's showsyms holds the raw \xc4 that no keystroke can equal.
 // Matching our transformed values instead made 'w'/'t'/'p'/'q' feature keys on
-// every IBMgraphics session and cost 20 screens across heldout-blind.
+// every IBMgraphics session and cost 20 screens across our recordings.
 //
 // This is the COMPLETE non-skipped range of drawing.c defsyms[] (defsym.h PCHAR
 // rows 17..104), deliberately: the previous version listed 18 chars by hand and

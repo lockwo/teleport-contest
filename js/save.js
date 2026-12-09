@@ -926,7 +926,33 @@ export async function savegamestate(mode) {
        urealtime is not modelled by this port. */
     out.wreserve = game.wreserve ?? 0;
     out.wtreserved = game.wtreserved ?? 0;
-    out.you = u;
+    /*
+     * In a normal save operation initiated by the player,
+     * the u.ustuck_mid and u.usteed_mid were already set
+     * by savemonchn() called from savelev_core(). Under
+     * that operation, u.ustuck and u.usteed pointers no longer
+     * point to valid locations here. Their non-zero values serve
+     * only to flag that they are were set, but the pointers
+     * must not be dereferenced.
+     */
+    if (game.program_state?.in_checkpoint) {
+        /*
+         * It is critical to ensure that u.ustuck_mid and u.usteed_mid
+         * hold current and correct data, in case this is needed by
+         * recover. The pointers, if set, are still pointing at
+         * valid data during a checkpoint operation, unlike during
+         * a synchronized save operation.
+         */
+        u.ustuck_mid = (u.ustuck) ? u.ustuck.m_id : 0;
+        u.usteed_mid = (u.usteed) ? u.usteed.m_id : 0;
+    }
+    out.you = { ...u };                 /* Sfo_you() writes a copy */
+
+    /* clear the in-memory value of these, now that they have been
+     * successfully written out.
+     */
+    u.ustuck_mid = 0;
+    u.usteed_mid = 0;
     out.ubirthday = game.ubirthday ?? null;
     out.realtime = game.urealtime?.realtime ?? 0;
     out.start_timing = game.urealtime?.start_timing ?? null;
@@ -1006,6 +1032,10 @@ export async function tricked_fileremoved(nhfp, whynot) {
 // create both land on done(TRICKED) via the shared `giveup` path.
 export async function savestateinlock() {
     let whynot;
+
+    if (!game.program_state?.something_worth_saving || game.program_state?.in_self_recover)
+        return;
+
     /* C: program_state.saving++ */
     if (game.flags?.ins_chkpt || game.havestate) {
         /* save the rest of the current game state in the lock file, following
@@ -1106,11 +1136,11 @@ export async function savelev(lev, mode) {
 //
 // The FREEING-only path is the interesting control flow.  Tearing the current
 // level down without saving anything happens at end of game, on entry to the
-// endgame, and after an aborted restore; there is no I/O to do then, so C skips
-// from the bones info (which has freeing of its own) straight into the middle
-// of the level data via `goto skip_lots`.  Everything between is pure output.
-// Reproduced here with the same boundary, because which structures DO get freed
-// on that path is exactly what a caller needs to know.
+// endgame, and after an aborted restore; there is no I/O to do then, so only
+// the dead-monster purge, the bones info (which has freeing of its own) and
+// the freeing half of the level data run.  Reproduced here with the same
+// boundary, because which structures DO get freed on that path is exactly
+// what a caller needs to know.
 //
 // Note also that timers and lights are written before monsters and objects (C
 // says so explicitly): both hold pointers into those chains, so they have to be
@@ -1119,21 +1149,33 @@ export async function savelev_core(lev, mode) {
     const out = {};
     /* C: program_state.saving++ (even if current mode is FREEING) */
 
+    if (!game.program_state?.in_idlecheckpoint) {
+        /* purge any dead monsters (necessary if we're starting
+           a panic save rather than a normal one, or sometimes
+           when changing levels without taking time -- e.g.
+           create statue trap then immediately level teleport);
+           do this when only freeing too: entering the endgame or
+           leaving the tutorial discards the level without writing
+           it, and savemonchn() below would otherwise free a still
+           pending detached monster without crediting the purge
+           count, which the next dmonsfree() then reports as a
+           count mismatch */
+        if (game.iflags?.purge_monsters)
+            await (await import('./mon.js')).dmonsfree();
+        /* clear objs_deleted list too */
+        if (game.objs_deleted?.length)
+            (await import('./mkobj.js')).dobjsfree(); /* really free deleted objects */
+    }
+
+    /* If we're tearing down the current level without saving anything
+     * (which happens at end of game or upon entrance to endgame or
+     * after an aborted restore attempt) then we don't want to do any
+     * actual IO.
+     * So when only freeing, we skip to the bones info
+     * portion (which has some freeing to do).
+     */
     if (mode !== FREEING) {
         /* WRITING (probably ORed with FREEING), or COUNTING */
-
-        /* purge any dead monsters (necessary if we're starting a panic save
-           rather than a normal one, or sometimes when changing levels without
-           taking time -- e.g. create statue trap then immediately level tp) */
-        if (game.iflags?.purge_monsters) {
-            /* UNPORTED: dmonsfree() (mon.c) — dead monsters stay in
-               game.level.monsters and are skipped by DEADMONSTER() (mon.js:150) */
-        }
-        /* clear objs_deleted list too */
-        if (game.objs_deleted?.length) {
-            /* WIRE-UP NOTE: mkobj.js dobjsfree() is ported and exported. */
-        }
-
         const maxl = maxledgerno_sv();
         if (lev >= 0 && maxl !== null && lev <= maxl) {
             const li = game.level_info?.[lev];
@@ -1147,7 +1189,7 @@ export async function savelev_core(lev, mode) {
        a bones file with its log file entry without interpreting level data */
     out.bonesinfo = savecemetery(game.level || {}, 'bonesinfo', mode);
 
-    if (mode !== FREEING) {          /* C: if (mode == FREEING) goto skip_lots */
+    if (mode !== FREEING) {
         out.levl = savelevl(mode);
         const lastseentyp = [];
         for (let c = 0; c < COLNO; ++c) {
@@ -1186,7 +1228,6 @@ export async function savelev_core(lev, mode) {
     }
 
     /* from here on out, saving also involves allocated memory cleanup */
-    /* skip_lots: */
     /* timers and lights must be saved before monsters and objects */
     out.timers_level = { unported: 'save_timers' };          /* timeout.c */
     {

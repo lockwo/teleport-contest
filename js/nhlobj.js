@@ -44,7 +44,7 @@
 //
 // NAMING.  nhlobj.c's own names are kept verbatim and exported.  Helpers that
 // stand in for functions or macros belonging to OTHER C files are `_`-prefixed,
-// so swarm/bin/coverage.mjs cannot read them as ports of those files.
+// so a C-name coverage count cannot read them as ports of those files.
 
 import { game } from './gstate.js';
 import {

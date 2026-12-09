@@ -2168,8 +2168,10 @@ export function renderMenuLines(flat, cursor = [36, 8], maxcolPad = 2) {
     // plus the "(end)" line) reaches the screen height; a menu that tall can't
     // float as a partial overlay, so it takes over the whole screen (offx=0,
     // text at offx+1 == col 1) instead of the computed floating position.
+    // A putstr text window (maxcolPad 1, process_text_window) has no "(end)"
+    // entry: its maxrow is just the line count.
     const nitems = flat.length;
-    const maxrow = nitems + 1;
+    const maxrow = nitems + (maxcolPad === 1 ? 0 : 1);
     // C ref: wintty.c tty_display_nhwindow(): `|| !iflags.menu_overlay` also
     // forces offx = 0 (full-screen).
     const overlay = game.flags?.menu_overlay ?? game.iflags?.menu_overlay;
@@ -4191,7 +4193,10 @@ async function getobj_menu_inner(lets, altlets, bufFirst, allowed, allowxtra = f
                 if (cursor) game.nhDisplay.setCursor(cursor[0], cursor[1]);
                 continue;
             }
-            if (special && ch === special.ch) { delete game._modal_screen; allowed = !allowed; break; }
+            // C ref: invent.c getobj():1963-1994 re-issues the menu after the
+            // '*'/'?' pick; tty_select_menu() has already erased this one
+            // (docorner), so a narrower menu leaves none of it behind.
+            if (special && ch === special.ch) { await dismiss_invent_screen(); allowed = !allowed; break; }
             // C ref: tty_select_menu() -> destroy_nhwindow() erases the menu
             // (docorner over the map) before getobj() returns the pick, so a
             // following getlin()/prompt frame already shows the restored map.
@@ -9788,6 +9793,7 @@ async function menu_pick_pay_items(ibill) {
         // selector letters are assigned by tty_end_menu().
         const it = { selector: '', gselector: '', skipinvert: false, selected: false,
                      count: -1, attr: 0, idx: i,
+                     sym: menu_glyph_sym(flash_obj_glyph(otmp)),
                      desc: `${String(ibill[i].cost).padStart(amt_width, ' ')} Zm, ${p}` };
         items.push(it);
         plan.push({ item: it });
@@ -10917,8 +10923,6 @@ export async function reroll_menu() {
         : await y_n('Reroll this character?');
 
     if (option === 'y') {
-        u.uroleplay = u.uroleplay || {};
-        u.uroleplay.numrerolls = (u.uroleplay.numrerolls | 0) + 1;
         return true;
     }
     return false;

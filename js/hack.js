@@ -639,7 +639,11 @@ async function run_movement(run) {
     // paralysis turn and returned to the prompt a monster-turn early.
     // travel_walk() (js/hack.js:983) already had this guard.
     const helpless = (game.multi ?? 0) < 0;
-    end_running(true);
+    // C ref: end.c:733 savelife() sets `gm.multi = -1` directly, with no
+    // nomul() and so no end_running(): svc.context.run outlives the averted
+    // death and keeps suppressing time_botl (allmain.c:262) until a movement
+    // or zero-time command resets it (cmd.c:3826-3832).
+    if (!c._savelife_run) end_running(true);
     // Every elapsed turn was processed inline above; tell the moveloop no
     // further per-turn work is owed for this command.
     // C ref: end.c savelife() leaves svc.context.move = 0 when a step's own

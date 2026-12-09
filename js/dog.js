@@ -1,3 +1,4 @@
+import { MON_OFF_MAP_BITS } from './const.js';
 // dog.js - Pet creation.
 // C ref: dog.c - pet_type, makedog.
 
@@ -427,7 +428,7 @@ export async function m_into_limbo(mtmp) {
 function place_monster(mon, x, y) {
     mon.mx = x;
     mon.my = y;
-    mon.mstate = 0; /* C: mon->mstate = MON_FLOOR */
+    mon.mstate &= ~MON_OFF_MAP_BITS;
     const fm = fmon_list();
     if (!fm.includes(mon)) fm.push(mon);
 }

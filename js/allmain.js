@@ -31,7 +31,8 @@ import { mflags1_of, M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE }
     from './monflags_data.js';
 import { dosounds } from './sounds.js';
 import { age_spells } from './spell.js';
-import { newuhs } from './eat.js';
+import { newuhs, paranoid_query } from './eat.js';
+import { sysopt } from './cfgfiles.js';
 import { reset_eat } from './eat.js';
 import { adj_erinys } from './makemon.js';
 import { find_ac, u_init_skills_discoveries, moveloop_preamble_startup,
@@ -361,7 +362,26 @@ async function newgame_real(rc) {
     // vary_init_attr() re-rolls St/Dx/Co/In/Wi/Ch, u_init_role()/u_init_race()
     // clears and regenerates starting inventory), so re-running it here is
     // the whole reroll, matching C exactly.
-    while (g.u.uroleplay?.reroll && await reroll_menu()) {
+    let last_reroll_time = Math.floor(Date.now() / 1000), cur_reroll_time;
+    let rerolls_this_second = 0;
+    reroll: while (g.u.uroleplay?.reroll && await reroll_menu()) {
+        if (sysopt.maxrerollrate > 0) {
+            for (;;) {
+                cur_reroll_time = Math.floor(Date.now() / 1000);
+                if (last_reroll_time !== cur_reroll_time) {
+                    last_reroll_time = cur_reroll_time;
+                    rerolls_this_second = 1;
+                    break;
+                }
+                if (rerolls_this_second < sysopt.maxrerollrate) {
+                    ++rerolls_this_second;
+                    break;
+                }
+                if (!await paranoid_query(true, 'Continue rerolling?'))
+                    break reroll;
+            }
+        }
+        g.u.uroleplay.numrerolls = (g.u.uroleplay.numrerolls | 0) + 1;
         u_init_inventory_attrs();
         await bot();
     }
@@ -1919,7 +1939,7 @@ export async function moveloop_input_redraw() {
     // so no moveloop_core() iteration runs between its keys.  This port reads
     // those keys one per runSegment step, and the redraw below made a
     // hallucinating hero pay see_monsters()/see_objects() display-rng draws on
-    // every page key (heldout-fuzza-long8053 nz17 step 1178: 6 draws C never
+    // every page key (in one recorded game, 6 draws C never
     // makes), desynchronising every later random glyph.
     if (g._modal_screen) return;
     const dsp = await import('./display.js');

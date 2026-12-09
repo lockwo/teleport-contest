@@ -2000,7 +2000,8 @@ export function draw_corner_window(lines, maxcol, morestr, curPad) {
     for (let r = 0; r < lines.length; r++) {
         const ln = lines[r];
         if (!ln || !ln.text) continue;
-        disp.putstr(textCol, r, isMenu ? ln.text : textwin_line(ln.text), ln.color ?? NO_COLOR, ln.attr || 0);
+        if (ln.symColor !== undefined) paintMenuLine(disp, textCol, r, ln, true);
+        else disp.putstr(textCol, r, isMenu ? ln.text : textwin_line(ln.text), ln.color ?? NO_COLOR, ln.attr || 0);
         if (!isMenu && utf8_symhandling()) disp.setCell(textCol, r, ' ', NO_COLOR, 0);
     }
     disp.putstr(textCol, moreRow, morestr, NO_COLOR, 0);
@@ -2432,9 +2433,6 @@ function nextMenuCh(ch) {
 // A PICK_ANY menu item line: "<accel> <sel> <text>", where the selection
 // indicator is '-' (off), '+' (on), or '#' (counted).
 // C ref: wintty.c tty_add_menu "%c - " + set_item_state.
-function menuItemLine(it) {
-    return `${it.letter} ${it.selected ? (it.count > 0 ? '#' : '+') : '-'} ${it.desc}`;
-}
 
 
 // Shared PICK_ANY selection loop for the loot menus: render selection state,
@@ -2945,12 +2943,18 @@ async function loot_containers_menu(boxes) {
     let menu_ch = 'a';
     for (const box of boxes) {
         items.push({ letter: menu_ch, obj: box, selected: false, skipinvert: false,
+                     sym: menu_glyph_sym(flash_obj_glyph(box)),
                      desc: obj_doname(box) });
         menu_ch = nextMenuCh(menu_ch);
     }
     const buildLines = () => {
         const lines = [{ text: 'Loot which containers?', ...menuHeadStyle() }, { text: '' }];
-        for (const it of items) lines.push({ text: menuItemLine(it) });
+        const showSyms = (game.iflags?.use_menu_glyphs ?? true) && !((game.iflags?.menuobjsyms ?? 4) & 4);
+        for (const it of items) {
+            const sym = showSyms && !it.selected ? it.sym : null;
+            const mark = it.selected ? (it.count > 0 ? '#' : '+') : sym?.ch ?? '-';
+            lines.push({ text: `${it.letter} ${mark} ${it.desc}`, symColor: sym?.color });
+        }
         return lines;
     };
     return await run_pickany_menu(items, buildLines);
@@ -2982,11 +2986,11 @@ async function doloot_core() {
         const { check_capacity } = await import('./invent.js');
         if (await check_capacity()) return 0; // ECMD_OK
     }
-    // C ref: pickup.c doloot():2198 — a handless polyform can't loot at all;
-    // skipping this opened the container menu and ate keystrokes C hands to
-    // the command parser.  Only consult the form while polymorphed (every
-    // player monster has hands, so C's answer is FALSE either way).
-    const ydata = game.u?.Upolyd ? (game.u?.data || null) : null;
+    // C ref: pickup.c doloot_core():2198 — `if (nohands(gy.youmonst.data))`:
+    // a handless form can't loot at all.  Every player monster has hands, so
+    // the current form decides.
+    const { youmonst_data } = await import('./invent.js');
+    const ydata = youmonst_data();
     if (ydata && nohands(ydata)) {
         await pline('You have no hands!');
         return 0; // ECMD_OK
@@ -4765,7 +4769,7 @@ async function wiz_intrinsic_docrt() {
         // flush_screen(1) ran after), so a hallucinating hero's map kept
         // showing make_hallucinated()'s own see_monsters()/see_objects() draw
         // instead of docrt()'s full second pass — every later screen one whole
-        // redraw's worth of display-rng picks behind (heldout-mirror44
+        // redraw's worth of display-rng picks behind (a recording,
         // seed0383-wizard-hallucinate, step 165: C 40 more draws here, ours 0).
         // js/display.js's docrt() already ports this sequence faithfully
         // (message flush included); call it directly rather than also
@@ -5136,8 +5140,7 @@ async function run_pickone_corner_menu(title, entries) {
     for (;;) {
         const lines = [{ text: blankTop ? '' : title, ...menuHeadStyle() }, { text: '' }];
         const showSyms = (game.iflags?.use_menu_glyphs ?? true)
-            && (!((game.iflags?.menuobjsyms ?? 4) & 4)
-                || entries.every(e => e.sel));
+            && !((game.iflags?.menuobjsyms ?? 4) & 4);
         for (const e of entries) {
             const sym = showSyms && e.sel && !e.selected ? e.sym : null;
             lines.push({ text: e.sel ? `${e.sel} ${e.selected ? '*' : sym?.ch ?? '-'} ${e.text}` : e.text,

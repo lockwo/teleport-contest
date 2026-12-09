@@ -2626,8 +2626,8 @@ export function save_exclusions(nhfp) {
     return dg_update_file(nhfp) ? out : null;
 }
 
-// C ref: dungeon.c:2617 load_exclusions(nhfp).  Each entry is PREPENDED, so the
-// restored chain is the reverse of the saved one — exactly as in C.
+// C ref: dungeon.c:2617 load_exclusions(nhfp).  Each entry is PREPENDED, then
+// the chain is reversed once so it keeps the order it was saved in.
 export function load_exclusions(nhfp) {
     let ez;
     let nez = nhfp?.exclusion_count | 0;
@@ -2643,6 +2643,17 @@ export function load_exclusions(nhfp) {
         };
         ez.next = game.exclusion_zones ?? null;
         game.exclusion_zones = ez;
+    }
+    /* the loop above prepends, reversing saved order; reverse once so
+       the restored chain matches the order that was written */
+    {
+        let zprev = null, zcur = game.exclusion_zones ?? null, znxt;
+
+        while (zcur) {
+            znxt = zcur.next, zcur.next = zprev;
+            zprev = zcur, zcur = znxt;
+        }
+        game.exclusion_zones = zprev;
     }
 }
 

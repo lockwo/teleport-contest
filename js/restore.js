@@ -44,6 +44,7 @@ import { check_special_room } from './shkroom.js';
 import { restore_doorindex, restore_level_chains } from './mkroom.js';
 import { encumber_msg, xname, useup, uwep_unweapon } from './invent.js';
 import { change_luck } from './attrib.js';
+import { panic } from './panic.js';
 import { read_engr_at } from './engrave.js';
 import { save_engravings } from './engrave.js';
 import { run_object_timers, requeue_level_timers, requeue_global_timers, place_object, next_ident, newoextra, newomonst,
@@ -1693,13 +1694,15 @@ export async function restlevelfile(ltmp) {
  */
 export async function dorecover(nhfp) {
     let ltmp = 0;
-    let rtmp;
+    let rtmp, plnres = 0;
     const plname = { s: '' };                       /* svp.plname */
 
     /* suppress map display if some part of the code tries to update that */
     if (game.program_state) game.program_state.restoring = REST_GSTATE;
 
-    get_plname_from_file(nhfp, plname, true);
+    plnres = get_plname_from_file(nhfp, plname, PL_NSIZ_PLUS, true);
+    if (plnres < 0)
+        plnabort(plnres);
 
     await getlev(nhfp_sub(nhfp, 'currentlevel'), 0, 0);
     if (!(await restgamestate(nhfp_sub(nhfp, 'gamestate')))) {
@@ -1755,7 +1758,9 @@ export async function dorecover(nhfp) {
     /* rewind_nhfile(nhfp) + validate(nhfp, 0, FALSE) (files.c) — one flat
        record set here, so there is nothing to rewind. */
     nhfp.eof = false;
-    get_plname_from_file(nhfp, plname, true);
+    plnres = get_plname_from_file(nhfp, plname, PL_NSIZ_PLUS, true);
+    if (plnres < 0)
+        plnabort(plnres);
 
     /* not 0 nor REST_GSTATE nor REST_LEVELS */
     if (game.program_state) game.program_state.restoring = REST_CURRENT_LEVEL;
@@ -1860,6 +1865,17 @@ export function rest_stairs(nhfp) {
         newst = stairway_at(stway.sx, stway.sy);
         if (newst)
             newst.u_traversed = stway.u_traversed;
+    }
+    /* stairway_add() prepends; reverse once so the rebuilt chain
+       keeps the order that was saved */
+    {
+        let sprev = null, scur = game.stairs, snxt;
+
+        while (scur) {
+            snxt = scur.next, scur.next = sprev;
+            sprev = scur, scur = snxt;
+        }
+        game.stairs = sprev;
     }
 }
 
@@ -1977,7 +1993,7 @@ export async function getlev(nhfp, pid, lev) {
     game.updest = Sfi(nhfp, 'lev-updest', game.updest ?? null);
     game.dndest = Sfi(nhfp, 'lev-dndest', game.dndest ?? null);
     Sfi_into(level.flags, Sfi(nhfp, 'lev-level_flags', null));
-    rest_adjust_levelflags();
+    rest_adjust_levelflags(elapsed);
     if (level.doors) {
         level.doors = null;                         /* free(svd.doors) */
     }
@@ -2036,6 +2052,10 @@ export async function getlev(nhfp, pid, lev) {
         }
         /* dealloc_trap(trap) */
     }
+    /* the loop above prepends, reversing saved order; reverse once so
+       the restored chain matches the order that was written */
+    level.traps.reverse();
+    level.traps.forEach((t, k) => { t.ntrap = level.traps[k + 1] ?? null; });
 
     level.objects = await restobjchn(nhfp_sub(nhfp, 'fobj'), false);  /* fobj */
     find_lev_obj();
@@ -2068,8 +2088,7 @@ export async function getlev(nhfp, pid, lev) {
                 game.u.usteed_mid = 0;
             } else {
                 if (mtmp.m_id === game.u?.ustuck_mid) {
-                    set_ustuck(mtmp);
-                    game.u.ustuck_mid = 0;
+                    set_ustuck(mtmp); /* set_ustuck clears u.ustuck_mid */
                 }
                 /* place_monster(mtmp, mtmp.mx, mtmp.my) */
                 if (!level.monsters.includes(mtmp)) level.monsters.push(mtmp);
@@ -2201,9 +2220,11 @@ export async function getlev(nhfp, pid, lev) {
 
 /* =================== restore.c:1314 rest_adjust_levelflags =============== */
 
-export function rest_adjust_levelflags() {
+export function rest_adjust_levelflags(elapsed) {
     /* adjust timestamps */
     relative_time_to_moves(game.level?.flags, 'stasis_until');
+    if (typeof game.level?.flags?.stasis_until === 'number')
+        game.level.flags.stasis_until -= elapsed;
 }
 
 /* =================== restore.c:1320 moves_to_relative_time =============== */
@@ -2232,29 +2253,60 @@ export function relative_time_to_moves(holder, key) {
 /* "name-role-race-gend-algn" occurs very early in a save file; sometimes we
    want the whole thing, other times just "name" (for svp.plname[]).
    `outbuf` is a { s } box standing in for C's char buffer. */
-export function get_plname_from_file(nhfp, outbuf, name_only) {
+export function get_plname_from_file(nhfp, outbuf, bufsz, name_only) {
     let plbuf;                                      /* char[PL_NSIZ_PLUS] */
     let pltmpsiz = 0;
 
     plbuf = '';
 
+    if (bufsz !== PL_NSIZ_PLUS)
+        return -1;
     pltmpsiz = Sfi(nhfp, 'plname-size', 0) | 0;
-    /* pltmpsiz should now be PL_NSIZ_PLUS */
-    plbuf = String(Sfi(nhfp, 'plname', '') ?? '').slice(0, pltmpsiz);
+    /* pltmpsiz should now be PL_NSIZ_PLUS; verify */
+    if (pltmpsiz > PL_NSIZ_PLUS || pltmpsiz <= 0)
+        return -2;
+    plbuf = String(Sfi(nhfp, 'plname', '') ?? '').slice(0, pltmpsiz).padEnd(PL_NSIZ_PLUS, '\0');
     /* plbuf[PL_NSIZ_PLUS-2] should be '\0';
        plbuf[PL_NSIZ_PLUS-1] should be '-' or 'X' or 'D' */
+    plbuf = plbuf.slice(0, PL_NSIZ_PLUS - 2) + '\0' + plbuf.slice(PL_NSIZ_PLUS - 1);
+    const cp = plbuf[PL_NSIZ_PLUS - 1];
+    if (!(cp === '-' || cp === 'X' || cp === 'D'))
+        return -3;
     /* "-race-role-gend-algn" is already present except that it has been
        hidden by replacing the initial dash with NUL; if we want that
        information, replace the NUL with a dash */
     if (!name_only) {
-        const eos = plbuf.indexOf('\0');            /* *eos(plbuf) = '-' */
-        if (eos >= 0)
-            plbuf = plbuf.slice(0, eos) + '-' + plbuf.slice(eos + 1);
+        const cp = plbuf.indexOf('\0');             /* cp = eos(plbuf) */
+        if (cp === PL_NSIZ_PLUS - 2)
+            return -4;
+        plbuf = plbuf.slice(0, cp) + '-' + plbuf.slice(cp + 1);
     }
     /* not simple strcpy(); playmode is in the last slot and could (probably
        will) be preceded by NULs */
-    if (outbuf) outbuf.s = plbuf.slice(0, PL_NSIZ_PLUS);
-    return;
+    if (outbuf) outbuf.s = plbuf.slice(0, pltmpsiz);
+    return 0;
+}
+
+/* restore.c plnabort(errcode) -- ATTRNORETURN */
+export function plnabort(errcode) {
+    const plfunc = "get_plname_from_file()";
+
+    switch (errcode) {
+    case -1:
+        panic(`${plfunc} caller failed to provide PL_NSIZ_PLUS buffer`);
+        break;
+    case -2:
+        panic(`${plfunc} invalid plname size read`);
+        break;
+    case -3:
+        panic(`${plfunc} unexpected trailing plname indicator read`);
+        break;
+    case -4:
+        panic(`${plfunc} badly-formed plname read`);
+        break;
+    }
+    /* this should never happen */
+    panic("unspecified error to plnabort");
 }
 
 /* ======================= restore.c:1369 rest_bubbles ===================== */

@@ -289,6 +289,7 @@ async function savelife(_how) {
     game.multi = -1;
     // No nomul(), so no end_running(): a travel's run == 8 outlives it.
     if (game.context.run === 8) game._travel_leftover = true;
+    else if (game.context.run) game.context._savelife_run = true; /* hack.js run_movement() keeps it */
     // C ref: end.c:736 multi_reason for a death that follows immediately.
     game.multi_reason = game.urole?.mnum === 10 /* PM_TOURIST role index */
         ? 'being toyed with by Fate' : 'attempting to cheat Death';
@@ -359,7 +360,7 @@ async function savelife(_how) {
 // a wraith/mummy/zombie-maker/human-killing-vampire/ghoul is the killer —
 // that arise-as-undead case must ALSO skip this block, or mksobj(CORPSE)'s
 // wasted rndmonnum() draws run when C's real corpse+grave creation never
-// happens at all (heldout-blind bl044 step 546 boundary: the human-zombie
+// happens at all (in one recording: the human-zombie
 // kill of an orc hero rolls no further RNG in the recording once
 // can_make_bones() returns).
 // C: `int mnum = !Upolyd ? gu.urace.mnum : u.umonnum;` reduced to the RACE
@@ -838,7 +839,7 @@ async function done(how) {
             // an extra exercise(A_WIS) rn2(19) that C never draws — the
             // whole post-death stream (savebones' mksobj(CORPSE) ->
             // next_ident/rndmonnum/start_corpse_timeout) then read one draw
-            // late (mirror44 seed0108 idx 2465).
+            // late (seen in a recorded game).
             if (how !== PANICKED) {
                 const invmod = await import('./invent.js');
                 const { discover_object } = await import('./o_init.js');
@@ -1028,73 +1029,16 @@ function should_query_disclose_option(end_disclose, category) {
     }
 }
 
-// C ref: options.c:1442 optfn_disclose() req == do_set — parse the `disclose:`
-// rc value into flags.end_disclose[].  Ported as the real character walk rather
-// than a lookup of the two spellings the public corpus happens to use
-// (`-i -a -v -g -c -o` and `yi ya yv yg yc yo`), because every other
-// combination — `+i`, `#v`, `?g`, `disclose:all`, `!disclose`, `ki` (killed ->
-// vanquished), `di` (dungeon -> overview) — is equally legal in an rc file.
+// C ref: flag.h flags.end_disclose[], as options.c optfn_disclose() left it.
+// Every `disclose:` value (each rc line, or the O menu) updates only the
+// categories it names, starting from initoptions_init()'s
+// DISCLOSE_PROMPT_DEFAULT_NO; options.js keeps that array, so read it rather
+// than re-parsing the last value alone.
 function parse_end_disclose() {
-    // C ref: options.c:7211 initoptions_init() — every category starts at
-    // DISCLOSE_PROMPT_DEFAULT_NO.
     const end_disclose = {};
-    for (const c of disclosure_options) end_disclose[c] = DISCLOSE_PROMPT_DEFAULT_NO;
-    const raw = game.flags?.disclose;
-    if (raw === undefined || raw === null) return end_disclose; // option absent
-    // C: `op = string_for_opt(opts, TRUE)` yields empty_optstr for a bare
-    // `disclose` with no ':value'; `!disclose` arrives with negated set.  Our
-    // rc parser turns both of those into a boolean, so recover them here —
-    // String(false) would otherwise be scanned as the letters f/a/l/s/e and set
-    // the 'a' category.
-    let negated = false, op;
-    if (raw === true) op = '';
-    else if (raw === false) { op = ''; negated = true; }
-    else op = String(raw);
-    // C: "disclose" without a value means "all with prompting" and negated
-    // means "none without prompting".
-    if (op === '' || op.toLowerCase() === 'all' || op.toLowerCase() === 'none') {
-        if (op !== '' && op.toLowerCase() === 'none') negated = true;
-        for (const c of disclosure_options)
-            end_disclose[c] = negated ? DISCLOSE_NO_WITHOUT_PROMPT
-                                      : DISCLOSE_PROMPT_DEFAULT_YES;
-        return end_disclose;
-    }
-    const valid_settings = DISCLOSE_PROMPT_DEFAULT_YES + DISCLOSE_PROMPT_DEFAULT_NO
-        + DISCLOSE_PROMPT_DEFAULT_SPECIAL + DISCLOSE_YES_WITHOUT_PROMPT
-        + DISCLOSE_NO_WITHOUT_PROMPT + DISCLOSE_SPECIAL_WITHOUT_PROMPT;
-    let prefix_val = null;
-    for (const ch of op) {
-        let c = ch.toLowerCase(); // C: lowc(*op) — a prefix may be capitalised
-        if (c === 'k') c = 'v'; // killed -> vanquished
-        if (c === 'd') c = 'o'; // dungeon -> overview
-        if (disclosure_options.includes(c)) {
-            if (prefix_val !== null) {
-                let pv = prefix_val;
-                // The two 'a' (sort-order) settings only mean anything for the
-                // vanquished/genocided lists; elsewhere they degrade to yes.
-                if (c !== 'v' && c !== 'g') {
-                    if (pv === DISCLOSE_PROMPT_DEFAULT_SPECIAL) pv = DISCLOSE_PROMPT_DEFAULT_YES;
-                    if (pv === DISCLOSE_SPECIAL_WITHOUT_PROMPT) pv = DISCLOSE_YES_WITHOUT_PROMPT;
-                }
-                end_disclose[c] = pv;
-                prefix_val = null;
-            } else {
-                // "For backward compatibility, no prefix is required, and the
-                // presence of a i,a,g,v, or c without a prefix sets the
-                // corresponding value to DISCLOSE_YES_WITHOUT_PROMPT."
-                end_disclose[c] = DISCLOSE_YES_WITHOUT_PROMPT;
-            }
-        } else if (valid_settings.includes(c)) {
-            prefix_val = c;
-        } else if (c === ' ') {
-            /* do nothing */
-        } else {
-            // C: config_error_add("Unknown disclose parameter '%c'") then
-            // `return optn_err` — the rest of the value is never scanned, but
-            // the settings applied so far stand.
-            break;
-        }
-    }
+    const cur = game.flags?.end_disclose;
+    for (let i = 0; i < disclosure_options.length; i++)
+        end_disclose[disclosure_options[i]] = cur?.[i] ?? DISCLOSE_PROMPT_DEFAULT_NO;
     return end_disclose;
 }
 

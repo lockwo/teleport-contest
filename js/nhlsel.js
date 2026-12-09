@@ -74,7 +74,7 @@
 //
 // NAMING.  nhlsel.c's own names are kept verbatim and exported.  Helpers that
 // stand in for functions belonging to OTHER C files are `_`-prefixed, so
-// swarm/bin/coverage.mjs cannot read them as ports of those files.
+// a C-name coverage count cannot read them as ports of those files.
 
 import { game } from './gstate.js';
 import {

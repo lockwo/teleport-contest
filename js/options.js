@@ -2,7 +2,7 @@
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
 
 import { game, register_process_static } from './gstate.js';
-import { selectExtensions } from './extensions.js';
+import { applyModsOption } from './extensions.js';
 import { panic } from './panic.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, putstr } from './windows.js';
 import { nhgetch } from './input.js';
@@ -84,7 +84,7 @@ const OPT_BOOL = [
 // OPT_BOOL above is the "already ... non-wizard" survivor list this port
 // used to treat as the whole boolean set, which is wrong for a session that
 // actually reaches '?g' while in wizard mode: a real captured C screen
-// (heldout-wave4/6's hs-wizard-debug.session.json, playmode:debug then '?g')
+// (a wizard-mode session, playmode:debug then '?g')
 // shows every one of these ten woven into the alphabetical list right
 // alongside the ordinary ones, e.g. "...menu_overlay, menu_tab_sep,
 // menucolors, mon_movement, monpolycontrol, montelecontrol, news...". Missing
@@ -4026,7 +4026,7 @@ function parseoptions(optstr, tinitial, result) {
 
     if (tinitial && /^mods(?:\s*[:=]|$)/i.test(opts)) {
         const value = negated ? '' : opts.replace(/^mods\s*[:=]?/i, '').trim();
-        selectExtensions(value, msg => {
+        applyModsOption(value, msg => {
             config_error_add(msg);
             retval = false; // keep applying valid ids, as for a partially valid list option
         });

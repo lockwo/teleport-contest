@@ -14,7 +14,7 @@ import { roomAt } from './roomat.js';
 import { rn2 } from './rng.js';
 import { phase_of_the_moon, night, FULL_MOON } from './calendar.js';
 import { VAULT, ROOMOFFSET, SHOPBASE, MAXNROFROOMS,
-         TEMPLE as TEMPLE_SND, Is_astralevel, MON_FLOOR } from './const.js';
+         TEMPLE as TEMPLE_SND, Is_astralevel, mon_offmap } from './const.js';
 import { GOLD_PIECE, objects, WEAPON_CLASS } from './mkobj.js';
 import { DEADMONSTER, fmonOrder, wake_nearto_core, genus, is_vampshifter } from './mon.js';
 import { inhishop } from './shk.js';
@@ -108,7 +108,7 @@ export async function dosounds() {
     // the probe only returns early when a qualifying monster spoke up.
     if (lf.has_court && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || (mon.mstate | 0) !== MON_FLOOR) continue;
+            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
             if (await throne_mon_sound(mon)) return;
         }
     }
@@ -151,13 +151,13 @@ export async function dosounds() {
     // C ref: sounds.c:278 `if (get_iter_mons(beehive_mon_sound)) return;`
     if (lf.has_beehive && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || (mon.mstate | 0) !== MON_FLOOR) continue;
+            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
             if (await beehive_mon_sound(mon)) return;
         }
     }
     if (lf.has_morgue && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || (mon.mstate | 0) !== MON_FLOOR) continue;
+            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
             if (await morgue_mon_sound(mon)) return;
         }
     }
@@ -180,7 +180,7 @@ export async function dosounds() {
     // rn2(2) message roll happen on this level.
     if (lf.has_zoo && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || (mon.mstate | 0) !== MON_FLOOR) continue;
+            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
             if (await zoo_mon_sound(mon)) return;
         }
     }
@@ -211,13 +211,13 @@ export async function dosounds() {
         && !(g.sanctum_level?.dnum === g.u?.uz?.dnum
              && g.sanctum_level?.dlevel === g.u?.uz?.dlevel)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || (mon.mstate | 0) !== MON_FLOOR) continue;
+            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
             if (await temple_priest_sound(mon)) return;
         }
     }
     if (Is_oracle_level(g.u?.uz) && !rn2(400)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || (mon.mstate | 0) !== MON_FLOOR) continue;
+            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
             if (await oracle_sound(mon)) return;
         }
     }

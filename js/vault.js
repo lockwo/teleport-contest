@@ -1,3 +1,4 @@
+import { MON_OFF_MAP_BITS } from './const.js';
 // vault.js — the vault guard subsystem.
 // C ref: src/vault.c (all 25 functions).  Guard creation (invault), the
 // "Please follow me" escort (gd_move), the temporary corridor the guard digs
@@ -147,7 +148,7 @@ function sobj_at(otyp, x, y) {
 // coordinate write plus list membership.
 function place_monster(mon, x, y) {
     mon.mx = x; mon.my = y;
-    mon.mstate = 0; /* C: mon->mstate = MON_FLOOR */
+    mon.mstate &= ~MON_OFF_MAP_BITS;
     const list = game.level?.monsters;
     if (list && !list.includes(mon)) list.push(mon);
 }

@@ -1,3 +1,4 @@
+import { mon_offmap, MON_OFF_MAP_BITS } from './const.js';
 // teleport.js — C ref: src/teleport.c.
 //
 // The monster-relocation half of teleport.c: goodpos(), rloc_pos_ok(),
@@ -239,7 +240,7 @@ export async function rloc_to_core(mtmp, x, y, rlocflags) {
     }
 
     mtmp.mtrack = [];                       // mon_track_clear(mtmp)
-    mtmp.mx = x; mtmp.my = y; mtmp.mstate = 0; // place_monster(mtmp, x, y): mstate = MON_FLOOR (steed.c:931)
+    mtmp.mx = x; mtmp.my = y; mtmp.mstate &= ~MON_OFF_MAP_BITS;
     // This port's level.monsters array doubles as the map: a monster taken off
     // it by mon_leaving_level() (mnearto's displaced occupant) must be back on
     // it before newsym() so the square shows it.
@@ -946,7 +947,7 @@ export async function tele_to_rnd_pet() {
     /* C walks fmon newest-first; rn2(cnt) reservoir pick is order-dependent */
     for (const mtmp of [...(game.level?.monsters || [])].reverse()) {
         if (!mtmp) continue;
-        if ((mtmp.mhp | 0) >= 1 && mtmp.mtame && !mon_offmap_(mtmp)) {
+        if ((mtmp.mhp | 0) >= 1 && mtmp.mtame && !mon_offmap(mtmp)) {
             cnt++;
             if (!rn2(cnt)) pet = mtmp;
         }
@@ -1540,9 +1541,6 @@ function notice_mon_on_() {
 async function switch_terrain_() {
     await (await import('./trap.js')).switch_terrain();
 }
-// C ref: mon.c mon_offmap(mon) / m_next2u(mtmp) — js/mon.js:1721 (private) and
-// js/monmove.js:4303 (exported).
-function mon_offmap_(mon) { return (mon?.mstate | 0) !== 0; }
 async function m_next2u_(mtmp) { return distmin_(mtmp.mx, mtmp.my, game.u.ux, game.u.uy) <= 1; }
 // C ref: teleport.c tele(void) { scrolltele((struct obj *) 0); } — js/read.js
 // exports the faithful port of scrolltele(); dotele() calls this with no

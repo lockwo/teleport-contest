@@ -2175,7 +2175,9 @@ async function _display_nhwindow(win, _blocking) {
     let col = Math.max(0, Math.min(Math.min(82, Math.floor(cols / 2)),
                                    cols - maxcol - 1)) + 1;
     const footerRow = lines.length;
-    if (footerRow + 1 >= rows) col = 1;
+    // C ref: wintty.c:1927-1934 (H2344_BROKEN): only a window whose maxrow
+    // (its line count) reaches the screen height goes full width.
+    if (lines.length >= rows) col = 1;
     display.putstr(col, footerRow, '--More--', NO_COLOR, 0);
     display.setCursor(col + '--More--'.length, footerRow);
     return true;

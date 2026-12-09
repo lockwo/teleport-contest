@@ -27,8 +27,6 @@ import { mindless as mindless_flag, mflags1_of as _mf1_web, mflags2_of as _mf2_w
 const TEMPLE_RT = 10, SHOPBASE_RT = 14;   // mkroom.h TEMPLE / SHOPBASE
 import { name_to_pmidx as _name_to_pmidx_cf, monster_by_pmidx as _monster_by_pmidx_cf } from './makemon.js';
 const A_CHA_CF = 5, CONFLICT_PROP = 44;   // prop.h CONFLICT
-// C ref: monst.h:255 mon_offmap(mon) == (mon->mstate != MON_FLOOR).
-function mon_offmap(mon) { return (mon?.mstate | 0) !== MON_FLOOR; }
 export function Conflict() {
     const u = game.u, p = u?.uprops;
     // C ref: youprop.h Conflict == (HConflict || EConflict); the worn-ring
@@ -72,7 +70,7 @@ import {
     AM_MASK, AM_SHRINE, Amask2align, I_SPECIAL,
     M_SEEN_NOTHING, M_SEEN_MAGR, M_SEEN_FIRE, M_SEEN_COLD, M_SEEN_SLEEP,
     M_SEEN_DISINT, M_SEEN_ELEC, M_SEEN_POISON, M_SEEN_ACID, M_SEEN_REFL,
-    Is_botlevel, Is_stronghold, MIGR_RANDOM, MON_FLOOR, EMIN, A_LAWFUL, NC_SHOW_MSG, G_GENOD,
+    Is_botlevel, Is_stronghold, MIGR_RANDOM, mon_offmap, EMIN, A_LAWFUL, NC_SHOW_MSG, G_GENOD,
     is_ice
 } from './const.js';
 import { clear_flags, In_sokoban } from './const.js';
@@ -792,7 +790,7 @@ async function shk_move(shkp) {
     // peaceful/non-following shk sent it down generic m_move's path instead
     // (wrong squares AND wrong RNG: its peaceful rn2(10) getitems probe +
     // chcnt rolls, plus m_search_items rn2(25) and find_defensive/
-    // use_defensive — none of which C runs here; w3-human-knight-debug step 139).
+    // use_defensive — none of which C runs here).
     const udist = dist2(omx, omy, u.ux, u.uy);
     if (udist < 3 && (shkp.data?.pmidx !== PM_GRID_BUG
                       || omx === u.ux || omy === u.uy)) {
@@ -1821,7 +1819,7 @@ function count_traps_web() {
 
 // C ref: mondata.h webmaker(ptr) == (ptr == &mons[PM_CAVE_SPIDER]
 //                                    || ptr == &mons[PM_GIANT_SPIDER]).
-// pmidx IS the C monster index (verified by swarm/bin/gen-monflags.mjs), so these
+// pmidx IS the C monster index (verified against monsters.h), so these
 // are the real PM_ values: 94 cave spider, 96 giant spider (95 is centipede).
 const PM_CAVE_SPIDER = 94;
 const PM_GIANT_SPIDER = 96;
@@ -2683,7 +2681,7 @@ async function mon_trapeffect(mtmp, trap, trflags = 0) {
         // rnd(16) damage roll happens BEFORE the hero/monster split and BEFORE
         // the trigger-weight test, so a mine a light monster walks over still
         // burns two draws (rnd(16) + rn2(cwt+1)).  Dropping them made every
-        // monster step onto a mine silently (w3-human-wiz-debug step 494).
+        // monster step onto a mine silently.
         let damage = rnd(16);                                  // trap.c:2533
         if (mon_wearing_iron_shoes(mtmp)) damage = Math.trunc((damage + 3) / 4);
         // weight.h WT_ELF 800; MINE_TRIGGER_WT = WT_ELF / 2.  data.cwt is the
@@ -7038,7 +7036,7 @@ function mshot_basename(otmp) {
     // cxname_singular() IS xname_flags(obj, CXN_SINGULAR), so defer to the real
     // name function instead of a hand-rolled table.  The table dropped every
     // prefix xname() adds: a POISONED dart announced as a bare "dart"
-    // (heldout-wave7/dp-long-plain-rogue step 1119, "The kobold throws a
+    // ("The kobold throws a
     // poisoned dart!"), and likewise erosion/enchantment wording.
     if (!otmp) return 'missile';
     return mv_xname(otmp) || OBJECTS[otmp.otyp]?.name || 'missile';
@@ -7816,7 +7814,7 @@ async function drop_thrown_missile(mon, otmp, x, y, ohit) {
     // C ref: mthrowu.c:170-175 — a cream pie / venom / (hit) egg ALWAYS breaks,
     // and skips should_mulch_missile() entirely.  Omitting this arm left the pie
     // lying on the floor and, worse, skipped delobj_core()'s obj_resists()
-    // rn2(100) (w3-human-knight-debug step 147: a Kop pie-blinding another Kop).
+    // rn2(100) (a Kop pie-blinding another Kop).
     if (otmp?.otyp === CREAM_PIE_OTYP || otmp?.oclass === VENOM_CLASS
         || (ohit && otmp?.otyp === EGG_OTYP)) {
         broken = true;

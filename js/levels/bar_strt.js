@@ -153,7 +153,7 @@ export async function makemaz_bar_strt() {
         // (arc/cav/hea/kni/mon/pri/ran/rog/sam/tou/val/wiz _strt.js) — Pelias was
         // the one leader missing it, so his default item stayed (phantom extra
         // inventory) and the level's RNG stream ran one rn2(100) short forever
-        // after (heldout-mirror44 seed0373).
+        // after (seen in a recorded game).
         const pelias = quest_create_monster('Pelias', 10, 7, null);
         quest_drop_default_invent(pelias);
         quest_create_object(58 /*RUNESWORD*/, null, null, 5, pelias);

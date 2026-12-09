@@ -18,7 +18,7 @@
 // has no consumer yet; fixing const.js belongs to that file's owner.
 //
 // light.c contains NO RNG call of any kind (verified against the annotated C
-// streams in sessions/, heldout-wave3/ and heldout-proxy/: zero draws are
+// streams in the recorded sessions: zero draws are
 // attributed to light.c).  Every routine here must stay RNG-free.
 
 import { game, hooks } from './gstate.js';

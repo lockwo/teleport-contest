@@ -223,7 +223,7 @@ import { christen_monst, lookup_novel } from './do_name.js';
 import { in_rooms } from './shkroom.js';
 import { roomAt } from './roomat.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
-import { newsym } from './display.js';
+import { newsym, map_background } from './display.js';
 
 export const gx = { xstart: 1, xsize: COLNO - 1, x_maze_max: (COLNO - 1) & ~1 };
 export const gy = { ystart: 0, ysize: ROWNO, y_maze_max: ROWNO - 1 };
@@ -2490,7 +2490,7 @@ export function quest_create_monster_at(name, x, y, peaceful) {
 // stairway_find_dir() found no up stair on arrival and stairway_find_special_
 // dir() then dereferenced the bare array's absent `.tolev`, throwing
 // "Cannot read properties of undefined (reading 'dnum')" and losing the whole
-// session (heldout-mirrorx/m1100000 seed4500-knight, Minetown variant 5).
+// session (a knight game, Minetown variant 5).
 //
 // mkstairs() lives in mklev.js, which imports this file, so it arrives through
 // the EXT bridge rather than a direct import (see the EXT header below).
@@ -3445,6 +3445,12 @@ export function flip_level(flp, extras = false) {
     // pointing the pre-flip way (seed0360 step 211: 43 differing cells, all of
     // them wall corners).  RNG-free.
     fix_wall_spines(1, 0, COLNO - 1, ROWNO - 1);
+    // C ref: sp_lev.c:933-937 — #wizfliplevel (extras) then resets the wall
+    // modes and flips seen vectors and remembered wall glyphs.
+    if (extras && flp) {
+        EXT.set_wall_state();
+        flip_visuals(flp, minx, miny, maxx, maxy);
+    }
     vision_reset();
 }
 
@@ -4300,7 +4306,7 @@ const EXT_NAMES = [
     'selection_floodfill', 'set_selection_floodfillchk',
     'back_to_glyph', 'glyph_is_cmap', 'count_level_features', 'fixup_special',
     'makemap_prepost', 'oinit', 'clear_level_structures', 'load_lua',
-    'In_W_tower',
+    'In_W_tower', 'set_wall_state',
     'defsyms_explanation',
 ];
 const EXT = {};
@@ -4634,9 +4640,12 @@ export function flip_visuals(flp, minx, miny, maxx, maxy) {
                 }
                 lev.seenv = seenv & 0xff;
             }
+            // C: a wall shown by a cmap glyph is re-remembered from
+            // back_to_glyph() so out-of-view corners and T's flip too.
+            const rg = lev.remembered_glyph;
             if ((IS_WALL(lev.typ) || lev.typ === SDOOR)
-                && EXT.glyph_is_cmap(lev.glyph))
-                lev.glyph = EXT.back_to_glyph(x, y);
+                && rg && !rg.objotyp && !rg.hallucotyp && !lev.invisMon && !lev.mapped_trap_ttyp)
+                map_background(x, y, 0);
         }
     }
 }
@@ -7954,6 +7963,14 @@ export function create_des_coder() {
     if (!spl.coder) spl.coder = sp_level_coder_init();
 }
 
+// A module's level builder runs with game.extensions.building set (API.md §4).
+async function runExtensionLevelBuilder(extension) {
+    shuffle(['law', 'neutral', 'chaos']);
+    game.extensions.building = true;
+    try { await extension.build(extension.module.api); }
+    finally { game.extensions.building = false; }
+}
+
 // C ref: sp_lev.c:6453 load_special(name) -- the general special-level loader.
 // The tail (link_doors_rooms .. premap_detect) is the same sequence
 // lspo_finalize_level() runs, minus level_finalize_topology/fill_special_room.
@@ -7962,12 +7979,7 @@ export async function load_special(name) {
 
     sp_level_coder_init();
     const extension = game.extensions?.builders.get(name.replace(/\.lua$/, ''));
-    if (extension) {
-        shuffle(['law', 'neutral', 'chaos']);
-        game.extensions.building = true;
-        try { await extension.build(extension.module.api); }
-        finally { game.extensions.building = false; }
-    }
+    if (extension) await runExtensionLevelBuilder(extension);
 
     if (extension || EXT.load_lua(name, { mode: 0, memlimit: 1024 * 1024, steps: 0,
                              stackdepth: 1024 * 1024 })) {

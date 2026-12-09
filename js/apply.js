@@ -1934,7 +1934,7 @@ async function pole_cmap_name(x, y) {
 // at all, the call site is kept IN POSITION behind an `ap_`-prefixed shim that
 // draws nothing — so landing the real callee later restores the draw without
 // moving anything else.  A shim never takes a C name, so it cannot claim
-// another C file's coverage in swarm/bin/coverage.mjs.
+// another C file's coverage in a C-name coverage count.
 //
 // The ap_ shims below now delegate to the real ports (mintrap, make_familiar,
 // hurtle, boulder_hits_pool, revive_corpse, tele_to_rnd_pet, enexto, timers).

@@ -1123,7 +1123,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // arrival lines, the shop greeting, and pickup(1)).  The caller stashes
     // the text (no gd.dfr_post_msg field here); delivering it from the caller
     // instead put it AFTER pickup(1)'s "You see here..." line
-    // (w3-human-knight-debug step 131 shows the reversed order).
+    // (a recorded knight game shows the reversed order).
     // C ref: do.c:2032 maybe_lvltport_feedback() only consumes a message that
     // STARTS with "You materialize"; any other dfr_post_msg (fall_through()'s
     // "The hole in the ceiling above you closes up.") stays pending for
@@ -3271,6 +3271,11 @@ export async function save_currentstate() {
     const S = await import('./save.js');
 
     game.program_state = game.program_state || {};
+    if (!game.program_state.something_worth_saving
+        || game.program_state.in_self_recover
+        || game.program_state.in_checkpoint)
+        return;
+
     game.program_state.in_checkpoint = (game.program_state.in_checkpoint | 0) + 1;
     if (game.flags?.ins_chkpt) {
         /* write out just-attained level, with pets and everything */

@@ -109,7 +109,7 @@ const Is_candle = (o) => o.otyp === TALLOW_CANDLE || o.otyp === WAX_CANDLE;
 // delicatessen prices as 0 -> get_cost()'s `if (!tmp) tmp = 5` floor.
 //
 // Extracted from nethack-c/recorder/include/monsters.h with the same
-// preprocessor-guard handling swarm/bin/gen-monflags.mjs uses (MAIL_STRUCTURES
+// preprocessor-guard handling the monster-flag generator uses (MAIL_STRUCTURES
 // defined, CHARON not, `#if 0` beholder excluded) and verified index-aligned
 // BY NAME against js/makemon.js for all 383 entries.
 // monflag.h: MR_FIRE 0x01 MR_COLD 0x02 MR_SLEEP 0x04 MR_DISINT 0x08

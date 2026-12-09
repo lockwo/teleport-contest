@@ -2222,7 +2222,9 @@ async function trapeffect_magic_trap(trap, _trflags) {
         }
         return;
     }
+    const { tx, ty } = trap;
     await domagictrap();
+    trap = u.ux === tx && u.uy === ty ? t_at(tx, ty) : null;
     await steedintrap(trap, null);
 }
 
@@ -5142,15 +5144,22 @@ function lava_burnable(obj) {
         || obj?.oclass === POTION_CLASS;
 }
 
-function mark_lava_inventory() {
-    let protectedObj = null;
-    for (const obj of [...inventoryArray()]) {
+function lava_protected(oid, protect_oid) {
+    return protect_oid?.includes(oid);
+}
+
+async function mark_lava_inventory() {
+    const protect_oid = [];
+    for (const obj of inventoryArray()) {
         // C reserves an item already being removed (for example, a stolen
         // amulet) and leaves it available to the caller.
         if (obj.in_use) {
-            if (!protectedObj) {
-                protectedObj = obj;
+            if (protect_oid.length < 4) {
+                protect_oid.push(obj.o_id);
                 obj.in_use = 0;
+            } else {
+                const { impossible } = await import('./display.js');
+                await impossible(`lava_effects: '${simpleonames(obj)}' (#${obj.o_id}) is in use; so are ${protect_oid.length} others.`);
             }
             continue;
         }
@@ -5163,7 +5172,7 @@ function mark_lava_inventory() {
             obj.in_use = 1;
         }
     }
-    return protectedObj;
+    return protect_oid;
 }
 
 // C ref: trap.c lava_effects() `burn_stuff:` label — destroy_items() then
@@ -5197,7 +5206,7 @@ export async function lava_effects() {
     const water_walking = Wwalking_fu();
     // C compares against u.uhp even when polymorphed.
     const usurvive_initial = fire_resistance || (water_walking && dmg < (u.uhp || 0));
-    const protectedObj = !usurvive_initial ? mark_lava_inventory() : null;
+    const protect_oid = !usurvive_initial ? await mark_lava_inventory() : null;
 
     let burncount = 0, burnmesgcount = 0;
 
@@ -5211,7 +5220,7 @@ export async function lava_effects() {
         game._in_lava_effects = true; // (see below)
         try {
             await Boots_off();
-            if (armf !== protectedObj) useup(armf);
+            if (!lava_protected(armf.o_id, protect_oid)) useup(armf);
         } finally {
             if (oldInLava === undefined) delete game._in_lava_effects;
             else game._in_lava_effects = oldInLava;
@@ -5250,7 +5259,7 @@ export async function lava_effects() {
             let list = [...inventoryArray()];
             for (let i = 0; i < list.length; i++) {
                 const obj = list[i];
-                if (obj === protectedObj) {
+                if (lava_protected(obj.o_id, protect_oid)) {
                     obj.in_use = 1;
                     continue;
                 }

@@ -4,7 +4,7 @@
 // The JS object table (OBJECT_DATA) omits the cost column entirely, so every
 // shop price string was impossible: shk.c's "(for sale, N zorkmids)",
 // "(unpaid, N zorkmids)", the #pay bill and pay_for_damage all read it.
-// A wave-3 session (w3-human-knight-debug) matched 95% of C's RNG stream but
+// A recorded knight session matched 95% of C's RNG stream but
 // only 30% of its screens, stalled from step 85 on exactly this.
 //
 // HOW THIS WAS GENERATED (safe to regenerate — no hand edits):
