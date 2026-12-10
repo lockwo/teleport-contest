@@ -1,4 +1,4 @@
-import { MON_OFF_MAP_BITS } from './const.js';
+import { MON_OFF_MAP_BITS, MON_PARKED } from './const.js';
 // vault.js — the vault guard subsystem.
 // C ref: src/vault.c (all 25 functions).  Guard creation (invault), the
 // "Please follow me" escort (gd_move), the temporary corridor the guard digs
@@ -18,9 +18,6 @@ import { MON_OFF_MAP_BITS } from './const.js';
 //   clear_fcorr()/gd_move()/wallify_vault()/gd_mv_monaway()  rloc()'s
 //                           rnd(COLNO-1)+rn2(ROWNO) placement loop
 //   paygd()/invault()       currency()'s rn2 while hallucinating
-//
-// INTEGRATION: nothing imports this module yet; the call sites C has (and the
-// file that owns each) are listed at the bottom.
 
 import { Deaf_hero, See_invisible_hero } from './youprop.js';
 import { game } from './gstate.js';
@@ -35,15 +32,16 @@ import {
     EGD, u_at, Upolyd, OBJ_FLOOR, OBJ_INVENT, MELT_ICE_AWAY } from './const.js';
 import { clear_flags } from './const.js';
 import {
-    newsym, update_topl, pline, m_at, map_location, map_invisible, You_hear, verbalize } from './display.js';
+    newsym, update_topl, pline, m_at, map_location, map_invisible, You_hear, verbalize, impossible } from './display.js';
 import { cansee, couldsee, block_point, unblock_point, recalc_block_point, Blind } from './vision.js';
 import { Monnam, mon_nam, canspotmon, setmangry } from './uhitm.js';
 import { noit_Monnam, noit_mon_nam, Some_Monnam } from './do_name.js';
 import { m_carrying, m_canseeu, mon_wield_item } from './monmove.js';
 import { rloc, rloc_to, RLOC_MSG, RLOC_ERR, RLOC_NOMSG, enexto_gpflags } from './teleport.js';
-import { makemon, set_malign, monster_by_pmidx, pmname_of_pmidx, add_to_minv  } from './makemon.js';
+import { makemon, makemon_appears_msg, set_malign, monster_by_pmidx, pmname_of_pmidx, add_to_minv  } from './makemon.js';
 import { place_object, remove_object, objects, weight, COIN_CLASS, GEM_CLASS, BOULDER, ROCK } from './mkobj.js';
-import { stackobj, xname, currency, freeinv, youmonst_data, obj_extract_self, obfree } from './invent.js';
+import { stackobj, currency, freeinv, youmonst_data, obj_extract_self, obfree } from './invent.js';
+import { simpleonames } from './objnam.js';
 import { makeplural } from './plural.js';
 import { money_cnt_invent, hidden_gold as shk_hidden_gold } from './shk.js';
 import { in_rooms } from './shkroom.js';
@@ -90,7 +88,7 @@ import { an } from './hacklib.js';
 // C ref: do_name.c noit_Monnam / noit_mon_nam — SUPPRESS_IT, i.e. a guard is
 // named even when the hero cannot spot it.  The shim used to be mon_nam(),
 // which was indistinguishable only while x_monnam() ignored canspotmon().
-import { noit_mhis, mhe } from './do_name.js';
+import { noit_mhis, mhe, x_monnam, ARTICLE_A } from './do_name.js';
 import { mungspaces } from './hacklib.js';
 // C ref: hack.h um_dist(x,y,n) — further than n from the hero on EITHER axis.
 const um_dist = (x, y, n) => Math.abs(x - (game.u?.ux ?? 0)) > n
@@ -449,6 +447,7 @@ export function blackout(x, y) {
 export async function restfakecorr(grd) {
     if (await clear_fcorr(grd, false)) {
         grd.isgd = 0;               /* dmonsfree() should delete this mon */
+        grd.mstate &= ~MON_PARKED;
         await mongone(grd);
     }
 }
@@ -457,15 +456,21 @@ export async function restfakecorr(grd) {
 // until the temporary corridor is gone.  No RNG.
 export function parkguard(grd) {
     if (grd === game.context?.polearm?.hitmon) game.context.polearm.hitmon = 0;
+    // C's remove_monster() leaves grd->mx,my and the <0,0> grid slot alone, so
+    // its m_at(0,0) still tells whether grd was parked before this call; this
+    // port's remove_monster() zeroes mx,my, so ask before removing.
+    const unparked = m_at(0, 0) !== grd;
     if (grd.mx) {
-        // C's remove_monster() only clears level.monsters[x][y]; grd->mx,my
-        // still name the old square for the newsym() below.  This port's
-        // remove_monster() zeroes mx,my, so keep the square.
+        // grd->mx,my still name the old square for C's newsym() below.
         const ox = grd.mx, oy = grd.my;
         remove_monster(ox, oy);
         newsym(ox, oy);
     }
-    if (m_at(0, 0) !== grd) place_monster(grd, 0, 0);
+    if (unparked) {
+        grd.terrain_fallout = false;    /* C: mstate &= ~TERRAIN_FALLOUT_MASK */
+        grd.mstate |= MON_PARKED;
+        place_monster(grd, 0, 0);
+    }
     // place_monster() just set grd->mx,my to 0,0, so this sets ogx,ogy to 0,0
     // too — C flags the oddity in a comment and keeps the behaviour.
     EGD(grd).ogx = grd.mx;
@@ -576,7 +581,7 @@ export async function uleftvault(grd) {
 // C ref: vault.c find_guard_dest(guard, rx, ry) — the nearest corridor square
 // (expanding square rings around the hero) the guard can escort to.  `out` is
 // C's <*rx,*ry> pair.  No RNG on the success path.
-export function find_guard_dest(guard, out) {
+export async function find_guard_dest(guard, out) {
     const u = game.u;
     for (let dd = 2; (dd < ROWNO || dd < COLNO); dd++) {
         let incr_radius = false;
@@ -601,10 +606,8 @@ export function find_guard_dest(guard, out) {
             }
         }
     }
-    // C ref: vault.c:313 — impossible("Not a single corridor on this level?")
-    // then tele().  The hero-teleport half is teleport.c's tele()/safe_teleds()
-    // and js/teleport.js carries only the monster rloc half, so the relocation
-    // is not performed here; see this port's deferred list.
+    await impossible('Not a single corridor on this level?');
+    await (await import('./zap.js')).tele();
     return false;
 }
 
@@ -634,7 +637,7 @@ export async function invault() {
     const rc = { x: 0, y: 0 };
 
     /* first find the goal for the guard */
-    if (!find_guard_dest(null, rc)) return;
+    if (!await find_guard_dest(null, rc)) return;
     gdx = rc.x; gdy = rc.y;
     vaultroom -= ROOMOFFSET;
 
@@ -674,6 +677,9 @@ export async function invault() {
     guard = makemon(monster_by_pmidx(PM_GUARD), x, y, MM_EGD | MM_NOMSG);
     if (!guard) return;
     newegd(guard);
+    // makemon()'s tail (makemon.c:1503): with the hero occupied, dochugw()
+    // stops a hallucinating hero before the guard is announced.
+    await makemon_appears_msg(guard, x, y, MM_EGD | MM_NOMSG);
     guard.isgd = 1;
     guard.mpeaceful = 1;
     set_malign(guard);
@@ -693,7 +699,7 @@ export async function invault() {
     // push one to follow him out of the vault.
     let otmp = sobj_at(BOULDER, guard.mx, guard.my);
     if (otmp) {
-        const bname = xname(otmp);
+        const bname = simpleonames(otmp);
         let bcnt = 0;
         do {
             ++bcnt;
@@ -1064,8 +1070,7 @@ export async function gd_letknow(grd) {
         await You_hear(`${m_carrying(grd, TIN_WHISTLE)
             ? "the shrill sound of a guard's whistle" : 'angry shouting'}.`);
     } else {
-        // x_monnam(grd, ARTICLE_A, "angry", 0, FALSE) == "an angry guard"
-        const nm = an(`angry ${grd.data?.name || 'guard'}`);
+        const nm = x_monnam(grd, ARTICLE_A, 'angry', 0, false);  /* "an angry guard" */
         await You(um_dist(grd.mx, grd.my, 2)
             ? `see ${nm} approaching.`
             : `are confronted by ${nm}.`);
@@ -1331,7 +1336,7 @@ export async function gd_move(grd) {
         } else if (!egrd.gddone) {
             /* We're stuck, so try to find a new destination. */
             const rc = { x: egrd.gdx, y: egrd.gdy };
-            const found = find_guard_dest(grd, rc);
+            const found = await find_guard_dest(grd, rc);
             egrd.gdx = rc.x;
             egrd.gdy = rc.y;
             if (!found || (egrd.gdx === ggx && egrd.gdy === ggy)) {
@@ -1438,31 +1443,3 @@ export function vault_gd_watching(activity) {
 function hero_pmname() {
     return pmname_of_pmidx(game.u?.umonster, !!game.flags?.female);
 }
-
-/*
- * ---------------------------------------------------------------------------
- * CALL SITES C HAS THAT OTHER FILES MUST STILL WIRE UP.  Each is a one-line
- * hook in a file outside this module's write lease:
- *
- *   allmain.c moveloop_core   -> invault()          [js/allmain.js, after
- *                                                    exerchk(), before the
- *                                                    u_wipe_engr roll]
- *   monmove.c:1808            -> gd_move()          [js/monmove.js, in the
- *                                                    isshk/isgd/ispriest arm]
- *   mon.c:1236                -> gd_move()          [js/mon.js movemon, for a
- *                                                    guard parked at <0,0>]
- *   mon.c:3109 / :3273        -> grddead()          [mondead() / mongone()]
- *   end.c done()              -> paygd()            [js/end.js]
- *   sounds.c dosounds()       -> gd_sound()         [js/sounds.js has local
- *                                                    stubs that always answer
- *                                                    "no guard"]
- *   read.c scare-monster      -> vault_summon_gd()  [js/read.js:1001]
- *   teleport.c teleds()       -> uleftvault()       [js/teleport.js]
- *   trap.c tele_trap()        -> vault_tele()       [teleport.c's; it needs
- *                                                    search_special(VAULT) +
- *                                                    somexy(), which is the
- *                                                    rn2(2)/rn2(2) at
- *                                                    seed0012 step 237]
- *   eat.c / zap.c gold gone   -> vault_gd_watching(GD_EATGOLD/GD_DESTROYGOLD)
- * ---------------------------------------------------------------------------
- */

@@ -1119,7 +1119,7 @@ export async function moveloop_turn() {
         // C ref: allmain.c:208 — check before each monster movement round.
         await encumber_msg();
         g.context.mon_moving = true;
-        if (g.level.terrain_fallout) await terrain_effects();
+        if (g.level.pending_terrain_effects) await terrain_effects();
         let monscanmove;
         do {
             monscanmove = await movemon();

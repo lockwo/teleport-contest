@@ -14,19 +14,20 @@ export const extensionError = id => rule => { throw new TypeError(`Extension ${i
 
 // Hook result policies (API.md §3). A matching result short-circuits dispatch.
 // A null policy is notification-only, so every listener runs.
-const veto = result => result === false;
-const handled = result => result === true;
+const firstFalseStops = result => result === false;
+const firstTrueStops = result => result === true;
+const firstNonEmptyStringStops = result => typeof result === 'string' && !!result;
 // object_used: a loot or broken use never stops the dispatch.
 const objectUsedStops = (result, { how }) =>
-    !['loot', 'broken'].includes(how) && (handled(result) || result === 'used_up');
+    !['loot', 'broken'].includes(how) && (firstTrueStops(result) || result === 'used_up');
 export const extensionEvents = {
-    cmd_before: result => veto(result) || result === 'handled',
-    hero_step: veto, hero_bump: null, hero_kick: veto, hero_climb: veto,
-    door_message: result => typeof result === 'string' && !!result,
-    attack_monster: veto, hero_attack_monster: veto, pick_lock: veto, pickup: null,
+    cmd_before: result => firstFalseStops(result) || result === 'handled',
+    hero_step: firstFalseStops, hero_bump: null, hero_kick: firstFalseStops, hero_climb: firstFalseStops,
+    door_message: firstNonEmptyStringStops,
+    attack_monster: firstFalseStops, hero_attack_monster: firstFalseStops, pick_lock: firstFalseStops, pickup: null,
     object_used: objectUsedStops,
-    monster_lifesave: handled, monster_action: veto, monster_attack_hero: veto,
-    monster_killed: null, chat: handled, level_leave: null, level_travel: null, end_turn: null,
+    monster_lifesave: firstTrueStops, monster_action: firstFalseStops, monster_attack_hero: firstFalseStops,
+    monster_killed: null, chat: firstTrueStops, level_leave: null, level_travel: null, end_turn: null,
 };
 
 // Content vocabulary (API.md §2 "content"): map spec names to engine constants.

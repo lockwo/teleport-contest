@@ -1866,7 +1866,7 @@ function reassign_if_nofixinv() {
 }
 
 // invent.c:2706: name the sex of otherwise ambiguous non-merging corpses.
-function menu_object_namer(list) {
+function check_for_puzzling_nonmerge(list) {
     let species, sex;
     for (const o of list) {
         if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm)) continue;
@@ -1899,7 +1899,7 @@ function inventoryRows(lets = null, ofilter = null, wantReply = false) {
     const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
         | (flags().sortpack !== false ? SORTLOOT_PACK : 0);
     // C sorts the whole pack before filtering displayed inventory letters.
-    const pack = inventoryArray(), menuName = menu_object_namer(pack);
+    const pack = inventoryArray(), menuName = check_for_puzzling_nonmerge(pack);
     const inv = sortloot(pack, sortflags).map((entry) => entry.obj)
         .filter((obj) => obj && (!lets || String(lets).includes(obj.invlet))
             && (!ofilter || ofilter(obj)));
@@ -1977,7 +1977,7 @@ function inuseRows(lets = null, altLabel = null) {
     }
     const sorted = sortloot(list, SORTLOOT_INUSE, false, is_inuse);
     if (fake && sorted[0]?.obj === fake && !sorted[1]?.obj) return [];
-    const menuName = menu_object_namer(list);
+    const menuName = check_for_puzzling_nonmerge(list);
     const rows = [];
     let cur = null, prevorderclass = 0, inusecount = 0;
     for (const sli of sorted) {
@@ -3847,7 +3847,7 @@ export function carrying_stoning_corpse() {
 
 const currencies = [
     'Altarian Dollar', 'Ankh-Morpork Dollar', 'auric', 'buckazoid',
-    'cirbozoid', 'credit chit', 'cubit', 'Flanian Pobble Bead',
+    'cirbozoid', 'credit chit', 'cubit', 'Flainian Pobble Bead',
     'fretzer', 'imperial credit', 'Hong Kong Luna Dollar', 'kongbuck',
     'nanite', 'quatloo', 'simoleon', 'solari', 'spacebuck', 'sporebuck',
     'Triganic Pu', 'woolong', 'zorkmid',
@@ -6545,7 +6545,7 @@ async function ready_weapon(wep) {
         if (wep.unpaid) {
             const this_shkp = shop_keeper(shk_inside_shop(game.u.ux, game.u.uy));
             if (this_shkp)
-                await update_topl(!Deaf_hero() && msound_of(this_shkp.data) > 17 /* MS_ANIMAL */
+                await update_topl(!Deaf_hero() && msound_of(this_shkp.data) > MS_ANIMAL
                     ? `${shkname(this_shkp)} says "You be careful with my ${on_xname(wep)}!"`
                     : `${shkname(this_shkp)} looks apprehensive about your wielding ${mhis(this_shkp)} ${on_xname(wep)}.`);
         }
@@ -9564,7 +9564,7 @@ export async function query_objlist_menu(qstr, olist, qflags, how, allow) {
          | (flags().sortpack !== false ? SORTLOOT_PACK : 0));
     const sortedolist = sortloot(chain, sortflags, by_nexthere, allow)
         .map((sli) => sli.obj).filter(Boolean);
-    const menuName = menu_object_namer(chain);
+    const menuName = check_for_puzzling_nonmerge(chain);
 
     const pack = classOrder().slice();
     if (qflags & INCLUDE_VENOM) pack.push(VENOM_CLASS);
@@ -10356,7 +10356,7 @@ export async function pick_one_obj(obj, count = 0) {
 // C ref: hack.c pickup_checks():3788 — the ',' command's preconditions.
 // Returns 1/0 (done, time / no time), -1 do a normal pickup, -2 loot the
 // engulfer's inventory.
-import { M1_CLING as M1_CLING_INV } from './monflags_data.js';
+import { M1_CLING as M1_CLING_INV, MS_ANIMAL } from './monflags_data.js';
 async function pickup_checks() {
     const u = ustate();
     const x = u.ux, y = u.uy;
@@ -13198,7 +13198,7 @@ export async function look_here(obj_cnt = 0, lookhere_flags = 0) {
     // hero would touch ("<corpse>..."), and feel_cockatrice() follows the window.
     const itemLines = [];
     let felt_cockatrice = null;
-    const menuName = menu_object_namer(here);
+    const menuName = check_for_puzzling_nonmerge(here);
     for (const o of here) {
         if (o.otyp === CORPSE && will_feel_cockatrice(o, false)) {
             felt_cockatrice = o;

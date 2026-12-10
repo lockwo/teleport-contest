@@ -3721,37 +3721,16 @@ export async function m_move(mtmp) {
         // MMOVE_NOTHING/MMOVE_MOVED respectively; case -1: `break` out to the
         // generic path below (mirrored by simply not returning here).
         if (xm === -2) return MMOVE_DIED;
-        // C ref: monmove.c:1819-1823 — case 0/1 hand the shopkeeper to postmov(),
-        // whose MMOVE_MOVED tail (mpickstuff of what lies on the new square,
-        // maybe_spin_web, after_shk_move) a shk chasing the hero outside his
-        // shop needs: Culdaff stepping onto a dead Kop's square picks up its
-        // loot with "Culdaff picks up a food ration."  Guards and priests keep
-        // the inline arm below (a vault guard parked at <0,0> must not reach
-        // postmov's offmap test).
-        if ((mtmp.isshk || mtmp.ispriest) && (xm === 0 || xm === 1))
+        // C ref: monmove.c:1823-1827 — case 0/1 hand the monster to postmov()
+        // as MMOVE_NOTHING/MMOVE_MOVED: its newsym of the vacated square, its
+        // mintrap(), and its MMOVE_MOVED tail (mpickstuff of what lies on the
+        // new square, maybe_spin_web, after_shk_move).  Culdaff stepping onto
+        // a dead Kop's square picks up its loot with "Culdaff picks up a food
+        // ration."
+        if (xm === 0 || xm === 1)
             return await postmov(mtmp, ptr, omx, omy,
                                  xm === 1 ? MMOVE_MOVED : MMOVE_NOTHING,
                                  seenflgs0, can_tunnel, can_unlock, can_open);
-        if (xm === 0) return MMOVE_NOTHING;
-        if (xm === 1) {
-            // C ref: monmove.c postmov():1508 — `newsym(omx, omy)` redraws the
-            // VACATED square.  gd_move() has no newsym of its own for the spot
-            // it leaves, so without this the guard's old glyph stayed painted
-            // (seed0012 steps 284+ showed two '@'s).
-            newsym(omx, omy);
-            // C ref: monmove.c postmov() — mintrap() fires on the shk's new
-            // square once move_special has actually moved it.
-            const trapret = await mon_mintrap(mtmp);
-            if (trapret === Trap_Killed_Mon) {
-                if (mtmp.mx) newsym(mtmp.mx, mtmp.my);
-                return MMOVE_DIED;
-            }
-            // C ref: monmove.c postmov() (c42d35eac) — the tail of the
-            // mmoved==MMOVE_MOVED block redraws the monster's NEW square,
-            // except for a vault guard gd_move_cleanup() parked at <0,0>.
-            if (mtmp.mx) newsym(mtmp.mx, mtmp.my);
-            return MMOVE_MOVED;
-        }
     }
 
     // C ref: monmove.c:1829-1837 (MAIL_STRUCTURES) — a mail daemon that gets
@@ -9192,7 +9171,8 @@ export async function postmov(mtmp, ptr, omx, omy, mmoved, seenflgs,
             game.u.uy0 = game.u.uy;
             await u_on_newpos(mtmp.mx, mtmp.my);
             await swallowed(0);
-        } else {
+        } else if (mtmp.mx) {
+            /* only call newsym() when not a vault guard moving to <0,0> */
             newsym(mtmp.mx, mtmp.my);
         }
     } /* mmoved==MMOVE_MOVED */

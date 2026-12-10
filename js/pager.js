@@ -941,7 +941,7 @@ export async function whatis_menu_pick(render) {
 // site to be wired one at a time.  js/hack.js already carries call-site
 // specialised derivatives of several of these under different names
 // (self_lookat, terrain_description, look_at_object_here,
-// do_look_all, do_look_engrs,
+// do_look_all, look_engrs,
 // count_seen_traps, do_look_full, do_farlook, checkfile); those remain the
 // live code.  The versions here are the general C shape.
 //

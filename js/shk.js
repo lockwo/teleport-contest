@@ -33,7 +33,7 @@ import { enexto_gpflags } from './teleport.js';
 import { rn2, rnd } from './rng.js';
 import { update_topl, Norep, newsym, m_at, map_invisible, You_hear, You_feel, verbalize, Hallucination_u, queue_impossible, nh_delay_output } from './display.js';
 import { MFLAGS1, MFLAGS2, M1_TPORT, M1_TPORT_CNTRL, M1_HUMANOID, M2_DEMON,
-         M2_NEUTER, msound_of, passes_walls_flag, is_vampire, is_elf_flag, is_human_flag } from './monflags_data.js';
+         M2_NEUTER, msound_of, MS_ANIMAL, passes_walls_flag, is_vampire, is_elf_flag, is_human_flag } from './monflags_data.js';
 import { in_rooms, shop_keeper, shkname } from './shkroom.js';
 import { cansee, Blind } from './vision.js';
 import { shtypes, VEGETARIAN_CLASS } from './shtypes.js';
@@ -822,8 +822,7 @@ export const NOTANGRY = (mon) => !!mon.mpeaceful;
 export const ANGRY = (mon) => !mon.mpeaceful;
 // C ref: monst.h helpless(mon).
 const helpless = (mon) => !!(mon.msleeping || !mon.mcanmove);
-// C ref: shk.c:60 muteshk(shkp).  sounds.h MS_ANIMAL == 17.
-const MS_ANIMAL = 17;
+// C ref: shk.c:60 muteshk(shkp).
 const muteshk = (shkp) => helpless(shkp) || (msound_of(shkp.data) ?? 99) <= MS_ANIMAL;
 // C ref: youprop.h Deaf (HDeaf || EDeaf): display.js's Deaf_hero() is the canonical reading.
 import { Deaf_hero as Deaf } from './display.js';

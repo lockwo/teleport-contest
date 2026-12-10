@@ -26,7 +26,7 @@ import { ddoinv, dismiss_invent_screen, dolook,
          renderWindowScreen, renderMenuLines, ECMD_NOTHANDLED, describe_decor,
          dotypeinv, doprtool, nohands_youmonst, notake_youmonst, wiz_identify,
          xname, otense, inv_cnt, invlet_basic, splitobj, freeinv, obj_doname, ansimpleoname,
-         obj_extract_self, youmonst_data_pub, carried_weight } from './invent.js';
+         obj_extract_self, youmonst_data_pub, carried_weight, worn_extrinsic } from './invent.js';
 import { makeplural } from './plural.js';
 import { the, The } from './objnam.js';
 import { WEAPON_CLASS, SCROLL_CLASS, objects as OBJECTS, KICKING_BOOTS, BOULDER, place_object, STATUE,
@@ -88,6 +88,7 @@ import { engr_at, wipe_engr_at, doengrave, can_reach_floor,
 import { depth as depth_of_level } from './hacklib.js';
 import { builds_up, level_difficulty, surface, earth_sense, has_ceiling } from './dungeon.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
+import { JUMPING } from './const.js';
 import { LEG, VIBRATING_SQUARE, HEADSTONE, WT_ELF, PARANOID_TRAP, MIGR_RANDOM, ROLL, LAUNCH_KNOWN } from './const.js';
 // C ref: dokick.c — the whole ^D command (kick_dumb/kick_ouch/kick_door/
 // kick_nondoor/dokick).  cmd.js <-> dokick.js is a cycle, but every name
@@ -6153,16 +6154,6 @@ async function look_here_after_move(x, y, _pickedSome = false, skipDfeature = fa
     await inv.look_here(objCount, (_pickedSome ? 1 : 0) | (skipDfeature ? 2 : 0));
 }
 
-// Object name with article for the "You see here" line (C: doname()).  The
-// shared floor namer includes corpse species and "partly eaten" status.
-async function objDoname(obj) {
-    // C doname() gives "N <plural>" for a stack, "a <name>" for a single item.
-    try {
-        if (floor_object_name) return floor_object_name(obj);
-    } catch (_e) { /* fall through */ }
-    return 'an object';
-}
-
 // C ref: hack.c:2945 — "your tread on the ground may disturb the slumber of
 // nearby zombies" (domove_core's common tail).
 function hero_tread_disturbs_zombies() {
@@ -9210,6 +9201,13 @@ export async function dotherecmdmenu() {
     return (ch && ch !== '\0' && ch !== '\x1b') ? ECMD_TIME : ECMD_OK;
 }
 
+// C ref: cmd.c:4332 doherecmdmenu() — the #herecmdmenu command.
+export async function doherecmdmenu() {
+    const ch = await here_cmd_menu();
+
+    return (ch && ch !== '\0' && ch !== '\x1b') ? ECMD_TIME : ECMD_OK;
+}
+
 // C ref: cmd.c:4378 enum menucmd — the [t]herecmdmenu actions.
 const MCMD_NOTHING = 0, MCMD_OPEN_DOOR = 1, MCMD_LOCK_DOOR = 2,
       MCMD_UNTRAP_DOOR = 3, MCMD_KICK_DOOR = 4, MCMD_CLOSE_DOOR = 5,
@@ -9220,9 +9218,11 @@ const MCMD_NOTHING = 0, MCMD_OPEN_DOOR = 1, MCMD_LOCK_DOOR = 2,
       MCMD_DOWN = 19, MCMD_DISMOUNT = 20, MCMD_MONABILITY = 21,
       MCMD_PICKUP = 22, MCMD_LOOT = 23, MCMD_TIP = 24, MCMD_EAT = 25,
       MCMD_DROP = 26, MCMD_REST = 27, MCMD_LOOK_HERE = 28, MCMD_LOOK_AT = 29,
-      MCMD_ATTACK_NEXT2U = 30, MCMD_UNTRAP_HERE = 31, MCMD_OFFER = 32,
-      MCMD_INVENTORY = 33, MCMD_CAST_SPELL = 34, MCMD_THROW_OBJ = 35,
-      MCMD_TRAVEL = 36;
+      MCMD_PRAY = 30, MCMD_ENGRAVE = 31, MCMD_ATTRIBUTES = 32,
+      MCMD_PREVIOUS_MESSAGES = 33, MCMD_ATTACK_NEXT2U = 34,
+      MCMD_UNTRAP_HERE = 35, MCMD_OFFER = 36, MCMD_INVENTORY = 37,
+      MCMD_CAST_SPELL = 38, MCMD_JUMP = 39, MCMD_THROW_OBJ = 40,
+      MCMD_TRAVEL = 41;
 
 // C ref: cmd.c:4421 mcmd_addmenu(win, act, txt).
 export function mcmd_addmenu(win, act, txt) {
@@ -9274,18 +9274,18 @@ export async function there_cmd_menu_self(win, x, y, act) {
     const pile = objects_at(x, y) || [];
     const otmp = pile[0];
     if (otmp) {
-        buf = `Pick up ${pile.length > 1 ? 'items' : await objDoname(otmp)}`;
+        buf = `Pick up ${pile.length > 1 ? 'items' : obj_doname(otmp)}`;
         mcmd_addmenu(win, MCMD_PICKUP, buf), ++K;
 
         if (cmd_Is_container(otmp)) {
-            buf = `Loot ${await objDoname(otmp)}`;
+            buf = `Loot ${obj_doname(otmp)}`;
             mcmd_addmenu(win, MCMD_LOOT, buf), ++K;
 
-            buf = `Tip ${await objDoname(otmp)}`;
+            buf = `Tip ${obj_doname(otmp)}`;
             mcmd_addmenu(win, MCMD_TIP, buf), ++K;
         }
         if (otmp.oclass === FOOD_CLASS_CMD) {
-            buf = `Eat ${await objDoname(otmp)}`;
+            buf = `Eat ${obj_doname(otmp)}`;
             mcmd_addmenu(win, MCMD_EAT, buf), ++K;
         }
     }
@@ -9297,6 +9297,10 @@ export async function there_cmd_menu_self(win, x, y, act) {
     mcmd_addmenu(win, MCMD_REST, 'Rest one turn'), ++K;
     mcmd_addmenu(win, MCMD_SEARCH, 'Search around you'), ++K;
     mcmd_addmenu(win, MCMD_LOOK_HERE, 'Look at what is here'), ++K;
+    mcmd_addmenu(win, MCMD_PRAY, 'Pray here'), ++K;
+    mcmd_addmenu(win, MCMD_ENGRAVE, 'Engrave here'), ++K;
+    mcmd_addmenu(win, MCMD_ATTRIBUTES, 'View attributes'), ++K;
+    mcmd_addmenu(win, MCMD_PREVIOUS_MESSAGES, 'Access memories'), ++K;
 
     if (num_spells() > 0)
         mcmd_addmenu(win, MCMD_CAST_SPELL, 'Cast a spell'), ++K;
@@ -9306,6 +9310,8 @@ export async function there_cmd_menu_self(win, x, y, act) {
             mcmd_addmenu(win, MCMD_UNTRAP_HERE,
                          'Attempt to disarm trap'), ++K;
     }
+    if (u.uprops?.HJumping || worn_extrinsic(JUMPING))   /* C: Jumping */
+        mcmd_addmenu(win, MCMD_JUMP, 'Jump'), ++K;
     return K;
 }
 
@@ -9591,7 +9597,7 @@ export function act_on_act(act, dx, dy) {
         cmdq_add_key(CQ_CANNED, 'y'); /* "There is foo here; eat it?" */
         break;
     case MCMD_DROP:
-        cmdq_add_ec(CQ_CANNED, 'dodrop');
+        cmdq_add_ec(CQ_CANNED, 'doddrop');
         break;
     case MCMD_INVENTORY:
         cmdq_add_ec(CQ_CANNED, 'ddoinv');
@@ -9606,6 +9612,18 @@ export function act_on_act(act, dx, dy) {
         game.clicklook_cc = { x: u.ux + dx, y: u.uy + dy };
         cmdq_add_ec(CQ_CANNED, 'doclicklook');
         break;
+    case MCMD_PRAY:
+        cmdq_add_ec(CQ_CANNED, 'dopray');
+        break;
+    case MCMD_ENGRAVE:
+        cmdq_add_ec(CQ_CANNED, 'doengrave');
+        break;
+    case MCMD_ATTRIBUTES:
+        cmdq_add_ec(CQ_CANNED, 'doattributes');
+        break;
+    case MCMD_PREVIOUS_MESSAGES:
+        cmdq_add_key(CQ_CANNED, 0x10); /* C('p') */
+        break;
     case MCMD_UNTRAP_HERE:
         cmdq_add_ec(CQ_CANNED, 'dountrap');
         cmdq_add_dir(CQ_CANNED, 0, 0, 1);
@@ -9616,6 +9634,9 @@ export function act_on_act(act, dx, dy) {
         break;
     case MCMD_CAST_SPELL:
         cmdq_add_ec(CQ_CANNED, 'docast');
+        break;
+    case MCMD_JUMP:
+        cmdq_add_ec(CQ_CANNED, 'dojump');
         break;
     default:
         break;

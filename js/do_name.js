@@ -17,7 +17,7 @@ import { get_rnd_text, decode_dlb, MD_PAD_BOGONS } from './engrave.js';
 import { BOGUSMON_B64 } from './bogusmon_data.js';
 import { monster_by_pmidx, name_to_pmidx, pmname_of_pmidx,
          MGEND_MALE, MGEND_FEMALE, MGEND_NEUTRAL } from './makemon.js';
-import { mflags2_of, M2_PNAME, msound_of } from './monflags_data.js';
+import { mflags2_of, M2_PNAME, msound_of, MS_ANIMAL } from './monflags_data.js';
 import { objects, SIR_TERRY_NOVELS } from './mkobj.js';
 import { m_at } from './display.js';
 import { Hallucination_u } from './display.js';
@@ -433,7 +433,6 @@ export function christen_monst(mtmp, name) {
 
 // C ref: monst.h / youprop.h readers used by do_mgivenname().
 const G_UNIQ = 0x1000;          // mkobj.h / monflag.h G_UNIQ
-const MS_ANIMAL = 17;           // sounds.h MS_ANIMAL
 function Deaf_dn() { return Deaf_hero(); }
 // C ref: monst.h helpless(mon) — asleep, paralyzed/frozen or not yet arrived.
 function helpless_dn(mon) {

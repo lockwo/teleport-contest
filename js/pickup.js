@@ -32,7 +32,7 @@ import {
     stop_object_timer, has_omonst, get_mtraits, start_glob_timeout, age_is_relative,
 } from './mkobj.js';
 import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
-import { extensionEvent, extensionObjectEvent, objectView } from './extensions.js';
+import { extensionEvent, extensionObjectEvent, toObjectView } from './extensions.js';
 import {
     invlet_basic, inventoryArray, near_capacity, inv_weight, xname, corpse_xname, killer_xname,
     obj_doname as doname, otense, currency, merge_choice, addinv, freeinv, flush_artitouch,
@@ -1308,7 +1308,7 @@ export async function pickup_object(obj, count, telekinesis) {
     const inv = await import('./invent.js');
     const held = await inv.pick_one_obj(obj, count);
     if (held && game.extensions?.listeners.has('pickup')) {
-        await extensionEvent('pickup', { ...objectView(held), quantity: count });
+        await extensionEvent('pickup', { ...toObjectView(held), quantity: count });
     }
     /* C ref: pickup.c pickup_object() `if (obj->ghostly) fix_ghostly_obj(obj)` */
     if (held?.ghostly) await (await import('./bones.js')).fix_ghostly_obj(held);

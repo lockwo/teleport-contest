@@ -4808,7 +4808,7 @@ async function do_look_traps(nearby) {
 // glyph ('`') and <text> comes from add_quoted_engraving() + the strsubst
 // cleanup.  When the engraving cell is covered (hero/monster/object on top) the
 // engraving isn't "shown", so ", obscured by <coverglyph>" is appended.
-async function do_look_engrs(nearby) {
+async function look_engrs(nearby) {
     const { engr_at } = await import('./engrave.js');
     const u = game.u;
     const BOLT_LIM = 8;
@@ -5137,7 +5137,7 @@ export async function do_look_full() {
 
     if (i === 'e' || i === 'E') {
         // C do_look case 'e'/'E' -> look_engrs(nearby).
-        await do_look_engrs(i === 'e');
+        await look_engrs(i === 'e');
         game.context.move = 0;
         return;
     }

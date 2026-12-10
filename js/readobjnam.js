@@ -65,7 +65,7 @@ import { P_BOOMERANG, P_DART, P_BOW, P_CROSSBOW, P_SHURIKEN,
 import {
     rnd_otyp_by_namedesc,
     o_ranges,
-    spellings,
+    alt_spellings,
     wishymatch,
     strstri,
     is_poisonable,
@@ -659,7 +659,7 @@ function postparse1b(d) {
         if (sng !== d.bp) { if (d.cnt === 1) d.cnt = 2; d.bp = sng; }
     }
     // alternate spellings
-    for (const [sp, ob] of spellings)
+    for (const [sp, ob] of alt_spellings)
         if (wishymatch(d.bp, sp, true)) { d.typ = ob; return 2; }
 
     // C ref: objnam.c:4469 — two fixups the shuffled spellings list can't do:
@@ -968,7 +968,7 @@ function postparse3(d) {
 
     // class but no type: alternate spellings within class
     if (d.oclass && !d.typ) {
-        for (const [sp, ob] of spellings)
+        for (const [sp, ob] of alt_spellings)
             if (objects[ob].oc_class === d.oclass && wishymatch(d.bp, sp, true)) {
                 d.typ = ob; return 2;
             }

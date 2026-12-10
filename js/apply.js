@@ -31,7 +31,7 @@ import { Hallucination_u } from './display.js';
 import { s_suffix, plur, an } from './hacklib.js';
 import { CQ_CANNED, CMDQ_KEY, CMDQ_EXTCMD, NO_KILLER_PREFIX, KILLED_BY, PARANOID_BREAKWAND, COST_SPLAT,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, Trap_Killed_Mon } from './const.js';
-import { clear_flags } from './const.js';
+import { clear_flags, SUPPRESS_IT, SUPPRESS_INVISIBLE, SUPPRESS_MAPPEARANCE } from './const.js';
 import { rn2, rnd, rn1, rnl, d } from './rng.js';
 import { shuffle_int_array } from './rnd.js';
 import { begin_burn, end_burn } from './timeout.js';
@@ -327,7 +327,7 @@ async function use_stethoscope(obj) {
     if (mtmp) {
         game.bhitpos = { x: rx, y: ry }; /* apply.c:399 */
         game.notonhead = (mtmp.mx !== rx || mtmp.my !== ry);
-        const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, 0x13 /* SUPPRESS_IT | SUPPRESS_INVISIBLE | SUPPRESS_MAPPEARANCE */, false);
+        const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, SUPPRESS_IT | SUPPRESS_INVISIBLE | SUPPRESS_MAPPEARANCE, false);
         const spotted = _uhitm.canspotmon(mtmp);
         if (mtmp.mundetected) {
             // C ref: apply.c:418 — the "hidden there" line is gated on

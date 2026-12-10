@@ -48,6 +48,7 @@ import { History, take_pending_history_request, undo_enabled } from './undo.js';
 import { applyLivesnap, exportLivesnap, bootOptions, loadRecordModules, withDefaults } from './livesnap.js';
 
 const ROWS = 24, COLS = 80;
+const DEFAULT_HISTORY_LIMIT = 100;
 // Engine reads end on this message (jsmain.js runSegment); close() reuses it.
 const CLOSED = 'Input queue empty - session closed';
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
@@ -160,7 +161,7 @@ class Phase2Session {
         this._terminal = null;    // final observation once the game has ended
         this._closed = false;
         this.error = null;        // an engine exception that ended the game
-        this._history = new History(config.historyLimit ?? 100);
+        this._history = new History(config.historyLimit ?? DEFAULT_HISTORY_LIMIT);
         this._phase = null;       // phase of the last observation delivered
         this._count = null;       // count keys typed at the boundary, while they still are one
         this._unwinding = false;  // returning the engine to its top-level read
@@ -294,7 +295,7 @@ class Phase2Session {
 
     // phase2/state/FIELDS.md section 0: the launch settings travel with the save.
     exportLivesnap() {
-        throw new Error('exportLivesnap: disabled in this measurement build');
+        if (this._phase !== 'command') throw new Error('exportLivesnap: not at a command boundary');
         return exportLivesnap(buildSessionConfig(this._config), { historyEnabled: game.iflags?.undo !== false });
     }
 
@@ -312,7 +313,7 @@ class Phase2Session {
         // restored boundary starts a fresh history.
         game.iflags.undo = record.settings.historyEnabled;
         obs = { ...this._observe('command', boundaryCursor()), rng: [], animationFrames: [] };
-        this._history = new History(this._config.historyLimit ?? 100);
+        this._history = new History(this._config.historyLimit ?? DEFAULT_HISTORY_LIMIT);
         this._history.push(obs);
         return obs;
     }
