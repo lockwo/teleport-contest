@@ -126,6 +126,7 @@ import { wish_history_list, set_wish_history } from './zap.js';
 import { statics } from './undo.js';
 import { MAXSPELL } from './spell.js';
 import { oracle_offsets } from './rumors.js';
+import { clr2colorname } from './coloratt.js';
 
 // ---------------------------------------------------------------- CODECS
 // (FIELDS.md 1 "Field descriptor conventions"; registry enums in
@@ -2918,9 +2919,13 @@ export function bootOptions(record) {
     return opts.length ? `\nOPTIONS=${opts.join(',')}\n` : '';
 }
 
+// coloratt.c clr2colorname(): a description's color is written by the C
+// name of the color it selects, so the alias "purple" is written "magenta".
+const canonicalColorName = (name) => clr2colorname(game.extensions.matchColor(name, true));
 function exportMapDescriptionsExtension(lev) {
     const descriptions = Object.entries(lev.mapDescriptions ?? {}).map(([at, d]) => ({ position: at.split(',').map(Number),
-        ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null)) }))
+        ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null)
+            .map(([k, v]) => [k, k === 'color' ? canonicalColorName(v) : v])) }))
         .sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
     return descriptions.length ? { [MAP_DESCRIPTIONS_EXTENSION]: { descriptions } } : {};
 }
