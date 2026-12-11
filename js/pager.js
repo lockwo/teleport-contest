@@ -23,7 +23,7 @@ import { on_qstart_level, ok_to_quest } from './questok.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { worm_known } from './worm.js';
 import { key2txt, displayed_corr_is_lit, mon_to_glyph_pub, render_map_to_grid, match_warn_of_mon, pline, topl_more, flush_screen, canspotself, useDECgraphics, obj_is_generic, remembered_glyph_otyp, remember_topl, yn_prompt_history, yn_cmdq_answer, yn_cmdq_save, displayed_doormask, symOverrideChar, symsetHighByte, wall_angle, page_topline_before_window, docrt, note_corner_window, apply_utf8_forget } from './display.js';
-import { decgfxMapChar } from './display.js';
+import { decgfxMapChar, is_utf8_marker } from './display.js';
 import { renderWindowScreen, dismiss_invent_screen, distant_name_pub, floor_object_name, doname_vague_quan, ice_descr, paintMenuLine } from './invent.js';
 import { observe_object } from './o_init.js';
 import { doextversion } from './version.js';
@@ -1105,7 +1105,7 @@ const DEC_BARE_CELLS = new Map([[S_pool, '`'], [S_water, '`'], [S_lava, '`'], [S
     [S_brupladder, 'y'], [S_brdnladder, 'z']]);
 
 // True when the active DECgraphics/curses symset remaps cmap `c` (showsym() then
-// returns a meta code or the \u0001 placeholder, never the plain default char).
+// returns its meta code, never the plain default char).
 function cmap_symset_remapped(c) {
     return (useDECgraphics('S_pool') && DEC_REMAPPED.has(c))
         || (useDECgraphics() && !useDECgraphics('S_pool') && CURSES_REMAPPED.has(c));
@@ -1114,6 +1114,11 @@ function cmap_symset_remapped(c) {
 // C ref: symbols.c gs.showsyms[] — falls back to the compiled-in default when
 // init_showsyms() has not run (no SYMBOLS= in the rc).
 function showsym(idx, fallback) {
+    // C ref: display.c:1891-1894 reset_glyphmap's caller: S_darkroom shows
+    // S_room's symbol only with dark_room and color, else SYM_NOTHING's blank.
+    if (idx === SYM_OFF_P + S_darkroom)
+        return (game.flags?.dark_room ?? true) && game.iflags?.use_color
+            ? showsym(SYM_OFF_P + S_room, defsyms[S_room].sym) : ' ';
     // dat/symbols DECgraphics remaps these cmap entries to VT100 line-drawing
     // codes; no plain map character can equal them.
     if (idx >= SYM_OFF_P && idx < SYM_OFF_P + MAXPCHARS) {
@@ -1123,8 +1128,9 @@ function showsym(idx, fallback) {
         if (useDECgraphics('S_pool') && DEC_REMAPPED.has(c))
             return DEC_META[LOADSYMS_PCHAR_NAMES[c]] != null
                 ? String.fromCharCode(DEC_META[LOADSYMS_PCHAR_NAMES[c]]) : '\u0001';
+        /* curses: DECgraphics' codes, except S_corr/S_litcorr/S_engrcorr \xe1 */
         if (useDECgraphics() && !useDECgraphics('S_pool') && CURSES_REMAPPED.has(c))
-            return '\u0001';
+            return String.fromCharCode(DEC_META[LOADSYMS_PCHAR_NAMES[c]] ?? 0xe1);
     }
     /* C ref: do.c goto_level() assign_graphics(ROGUESET): on the Rogue level
        gs.showsyms[] holds symbols.c init_rogue_symbols() -- doorways '+', stairs
@@ -1291,10 +1297,14 @@ export function pg_glyph_at(x, y) {
 // on macOS (the official recording platform), so the recalled prefix stays blank.
 // (An unsigned-char Linux/aarch64 build writes the raw byte instead, which the
 // session writer turns into U+FFFD: a platform artifact, not the official result.)
+// Returns that ttychar, which windows.c decode_mixed() `*put++ = gs.showsyms[so]`
+// leaves in gt.toplines and so in the ^P ring (a byte-valued code point), or null.
 export function glyph_prefix_is_symset_meta(x, y) {
     const g = pg_glyph_at(x, y);
-    return g.kind === 'cmap' && (!!g.dec || cmap_symset_remapped(g.cmap)
-        || symsetHighByte(LOADSYMS_PCHAR_NAMES[g.cmap]) != null);
+    if (!(g.kind === 'cmap' && (!!g.dec || cmap_symset_remapped(g.cmap)
+        || symsetHighByte(LOADSYMS_PCHAR_NAMES[g.cmap]) != null))) return null;
+    const s = showsym(SYM_OFF_P + g.cmap, '');
+    return s.charCodeAt(0) >= 0x80 ? s : null;
 }
 // C ref: display.c show_glyph() `a11y.glyph_updates` (mention_map) arm: a spot
 // that was GLYPH_NOTHING/UNEXPLORED (or whose new glyph is furniture), and is not
@@ -1369,7 +1379,9 @@ function cmap_index_for(loc, x, y) {
         return S_ndoor;
     }
     if (t === CORR) return displayed_corr_is_lit(loc) ? S_litcorr : S_corr;
-    if (t === ROOM) return cansee(x, y) ? S_room : S_darkroom;
+    // the DISPLAYED glyph: newsym() rewrites a remembered S_room to S_darkroom
+    // only out of sight (and only with dark_room+color for a lit square)
+    if (t === ROOM) return loc.remembered_glyph?.darkroom ? S_darkroom : S_room;
     // C ref: display.c back_to_glyph() STAIRS/LADDER cases — a *known branch*
     // staircase/ladder uses the S_br* pair; js/display.js's back_to_glyph()
     // (used for the rendered glyph) already computes this identically.
@@ -2117,6 +2129,10 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
     if (looked) {
         glyph = pg_glyph_at(cc.x, cc.y);
         sym = glyph.sym;
+        /* C ref: symbols.c:638 — a Handling UTF8 symset's U+ entries become
+           custom glyph representations only; gs.showsyms[] (the ttychar compared
+           below) keeps the default symbol. */
+        if (glyph.kind === 'cmap' && is_utf8_marker(sym)) sym = defsyms[glyph.cmap]?.sym ?? sym;
         /* C: ttychar is showsyms[cmap], i.e. the DEC meta code for a cmap the DECgraphics
            symset remaps.  This port draws water/lava, trees, bars and ladders as the
            bare letter (dec=false: the recorded decoder has no entry for them), so the
@@ -2124,11 +2140,14 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
         if (glyph.kind === 'cmap' && useDECgraphics('S_pool') && DEC_BARE_CELLS.get(glyph.cmap) === sym)
             sym = showsym(SYM_OFF_P + glyph.cmap, sym);
         /* C: ttychar is the symset's real byte; the screen char is that byte with
-           the meta bit stripped (IBMGraphics S_vodoor 0xFE is shown as '~'), which
-           would wrongly also match monster/object classes using that letter. */
+           the meta bit stripped (IBMGraphics S_vodoor 0xFE is shown as '~'; under
+           MACgraphics the terminal's DEC line drawing renders it: S_vcdoor 0xEF is
+           shown as '⎺'), which would wrongly also match monster/object classes
+           using that letter, or nothing at all. */
         if (glyph.kind === 'cmap') {
             const hb = symsetHighByte(LOADSYMS_PCHAR_NAMES[glyph.cmap]);
-            if (hb != null && sym === String.fromCharCode(hb & 0x7f)) sym = String.fromCharCode(hb);
+            if (hb != null && (sym === String.fromCharCode(hb & 0x7f)
+                || sym === symOverrideChar(LOADSYMS_PCHAR_NAMES[glyph.cmap], true))) sym = String.fromCharCode(hb);
         }
         prefix = `${encglyph(glyph)}        `;
     } else {

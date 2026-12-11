@@ -49,7 +49,7 @@ import { clear_regions, remove_region } from './region.js';
 import { atoi, depth as depth_of_level, s_suffix, upstart } from './hacklib.js';
 import { COLNO, ROWNO, ROOM, CORR, AIR, LR_DOWNTELE, LR_UPTELE, STRAT_WAITFORU,
          STRAT_WAITMASK, STRAT_ARRIVE, IS_STWALL, W_NONPASSWALL,
-         ACCESSIBLE, IS_DOOR, D_CLOSED, D_LOCKED, In_quest, In_mines, In_endgame,
+         ACCESSIBLE, IS_DOOR, D_CLOSED, D_LOCKED, In_quest, In_mines, In_endgame, Is_astralevel,
          MAGIC_PORTAL, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
          STAIRS, LADDER, VIBRATING_SQUARE, TT_PIT, TOOKPLUNGE, is_pit, is_hole,
          UNENCUMBERED, SLT_ENCUMBER, In_sokoban, Is_knox_level,
@@ -66,7 +66,7 @@ import { COLNO, ROWNO, ROOM, CORR, AIR, LR_DOWNTELE, LR_UPTELE, STRAT_WAITFORU,
          UTOTYPE_RMPORTAL, DIED, KILLED_BY_AN, KILLED_BY, NO_KILLER_PREFIX,
          MIGR_EXACT_XY, DISMOUNT_FELL, I_SPECIAL, TIMEOUT, INTRINSIC, W_ARTI, LEVITATION, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, TT_BURIEDBALL } from './const.js';
 import { docrt, flush_screen, pline, You_hear, update_topl, urgent_topl, topl_more, y_n, newsym,
-         display_nhwindow_message,
+         display_nhwindow_message, checkpoint_msghistory,
          see_nearby_objects, reglyph_remembered_darkroom, map_location, m_at,
          capture_screen_for_level_change, note_departing_glyph_writes, freeze_screen_for_level_change,
          thaw_screen_for_level_change, Deaf_hero, Hallucination_u, You_feel, You_see, stairway_at } from './display.js';
@@ -469,6 +469,17 @@ function on_qstart_level_do() {
 // wizard ^V command in the recorded sessions: makes the destination level if
 // it has not been visited, places the hero at a random spot, and brings the
 // adjacent pet along.
+// C ref: do.c:1376 save_currentstate() (INSURANCE), the parts that are game
+// state: savelev(WRITING) purges detached monsters and resets each engraving's
+// text pointer to its buffer start; savestateinlock() copies the top line into
+// the ^P ring.
+export async function insurance_checkpoint() {
+    mark_level_saved(true);
+    if (game.iflags?.purge_monsters) await (await import('./mon.js')).dmonsfree();
+    await (await import('./engrave.js')).save_engravings(WRITING);
+    checkpoint_msghistory();
+}
+
 export async function goto_level(newlevel, at_stairs, falling, portal) {
     const g = game;
     const u = g.u;
@@ -1269,11 +1280,12 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // shallow covered levels); feeds u.urexp for the end-of-game score.
     // C ref: do.c:1958 — the same block also logs to the #chronicle:
     // describe_level(dloc, 2) -> "level <depth>, <dungeon name>" (leading
-    // "The" lowercased), LL_ACHIEVE for endgame/quest else LL_DEBUG (still
+    // "The" lowercased), LL_ACHIEVE for quest and endgame levels other than
+    // Astral (its entry is already an achievement) else LL_DEBUG (still
     // listed by show_gamelog(), which filters LL_SPOILER not LL_DEBUG).
     // Without this the chronicle window showed only "entered the dungeon".
     if (firstVisit) {
-        const major = !!(In_endgame(u.uz) || In_quest(u.uz));
+        const major = !!((In_endgame(u.uz) && !Is_astralevel(u.uz)) || In_quest(u.uz));
         const { describe_level } = await import('./botl.js');
         const dloc = { buf: '' };
         describe_level(dloc, 2);
@@ -1286,12 +1298,8 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     }
     // C ref: do.c:1967 — the arrival-only portal guard ends here.
     u.uz0 = { dnum: u.uz.dnum, dlevel: u.uz.dlevel };
-    // C ref: do.c:1969 `#ifdef INSURANCE save_currentstate();` (config.h defines
-    // INSURANCE). savelev(WRITING) purges detached monsters and resets each
-    // engraving's text pointer to its buffer start.
-    mark_level_saved(true);
-    if (g.iflags?.purge_monsters) await (await import('./mon.js')).dmonsfree();
-    await (await import('./engrave.js')).save_engravings(WRITING);
+    // C ref: do.c:1969 `#ifdef INSURANCE save_currentstate();` (config.h defines INSURANCE).
+    await insurance_checkpoint();
     notice_mon_on();
     await notice_all_mons(true);
 

@@ -600,6 +600,8 @@ export async function hooked_tty_getlin(query, hook) {
             const old_bot_disabled = game.bot_disabled;
             if (!hook) game.bot_disabled = true;
             game._menuOffx = undefined;
+            // a menu search's prompt: the history window is drawn over that menu
+            game._prevmsgOverMenu = query === 'Search for:';
             try {
                 if (mode === 's' || (mode === 'c' && !doprev)) {
                     if (!doprev) await doprev_message(); /* need two initially */
@@ -612,6 +614,7 @@ export async function hooked_tty_getlin(query, hook) {
                 }
             } finally {
                 game._getlin_inread = false;
+                game._prevmsgOverMenu = false;
                 game.bot_disabled = old_bot_disabled;
             }
             if (!hook && !old_bot_disabled && game._menuOffx === 0 && game.nhDisplay?.setCell) {
@@ -3082,7 +3085,14 @@ async function doloot_core() {
         if (c !== 'y' && (mon_beside(u.ux, u.uy) || game.iflags?.menu_requested)) {
             const { getdir } = await import('./cmd.js');
             const dir = await getdir('Loot in what direction?');
-            if (!dir) { await pline('Never mind.'); return 0; }
+            if (!dir) {
+                // C ref: cmd.c:3954-3956 get_adjacent_loc() returns 0 after
+                // "Never mind." and doloot_core() returns ECMD_OK, so CQ_REPEAT
+                // keeps [loot, <key>]; getdir() flagged a cancel.
+                game.context._getobj_cancelled = false;
+                await pline('Never mind.');
+                return 0;
+            }
             cc.x = u.ux + dir.dx;
             cc.y = u.uy + dir.dy;
             if (!isok(cc.x, cc.y)) { await pline('Invalid loot location'); return 0; }
@@ -3860,7 +3870,7 @@ const HANDLERS = {
     // available to a bare zero-arg call.
     // C ref: eat.c:3123, cmd.c:3819. Wielding a tin opener costs time even
     // when the subsequent tin selection returns ECMD_TIME | ECMD_CANCEL.
-    apply: itemaction_time(doapply),
+    apply: async () => ecmd_time(await doapply()),
     close: doclose_extcmd,
     eat: doeat,
     exploremode: exploremode_extcmd,
@@ -3986,7 +3996,7 @@ async function fight_extcmd() {
 // exactly. getdir lives in cmd.js, reached via dynamic import.
 async function fire_extcmd() {
     const { getdir } = await import('./cmd.js');
-    return ((await dofire(getdir)) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dofire(getdir));
 }
 
 // C ref: invent.c ddoinv() — mirrors js/cmd.js's 'i' key translation exactly.
@@ -4013,9 +4023,7 @@ async function open_extcmd() {
 // C ref: shk.c dopay() — mirrors js/cmd.js's 'p' key translation exactly
 // (invent.js's own ECMD_TIME is 3, not 1).
 async function pay_extcmd() {
-    const res = await dopay();
-    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
-    return (res & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dopay());
 }
 
 // C ref: do_wear.c doputon() — mirrors js/cmd.js's 'P' key translation
@@ -4028,7 +4036,7 @@ async function puton_extcmd() {
 // C ref: wield.c doquiver_core('ready') via dowieldquiver() — mirrors
 // js/cmd.js's 'Q' key translation (invent.js's own ECMD_TIME is 3).
 async function quiver_extcmd() {
-    return ((await dowieldquiver()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dowieldquiver());
 }
 
 // C ref: do_wear.c doremring() — mirrors js/cmd.js's 'R' key translation
@@ -4091,6 +4099,12 @@ async function do_rush_extcmd() {
 // sets game.context.move itself (always to 0, since a successful save exits
 // the process) and never signals time via its return value.
 async function dosave_extcmd() {
+    // C ref: cmd.c:505-506 doextcmd() returns ECMD_OK when the tutorial's
+    // cmd_before callback vetoes "save": no prompt, and nothing is queued.
+    if (game.u?.uz?.dnum === game.tutorial_dnum) {
+        game.context._getobj_cancelled = true;
+        return 0;
+    }
     const { dosave } = await import('./save.js');
     await dosave();
     return 0;
@@ -4112,6 +4126,13 @@ async function doprinuse_extcmd() {
     const { getdir } = await import('./cmd.js');
     return ((await doprinuse(getdir)) & ECMD_TIME) ? 1 : 0;
 }
+// C ref: cmd.c:3810 rhack() runs reset_cmd_vars(TRUE) (clearing CQ_REPEAT) for
+// any ECMD_CANCEL/ECMD_FAIL result, as js/cmd.js's ecmd_note() does for the
+// command keys; doextcmd()'s convention is 1 for time used.
+function ecmd_time(res) {
+    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
+    return (res & ECMD_TIME) ? 1 : 0;
+}
 function itemaction_time(fn) { return async () => (((await fn()) & ECMD_TIME) ? 1 : 0); }
 
 // C ref: pager.c doidtrap().  pager.js has its own static import FROM cmd.js,
@@ -4125,13 +4146,13 @@ async function doidtrap_extcmd() {
 // C ref: wield.c doswapweapon() — mirrors js/cmd.js's 'x' key translation
 // (invent.js's own ECMD_TIME is 3).
 async function doswapweapon_extcmd() {
-    return ((await doswapweapon()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await doswapweapon());
 }
 
 // C ref: do_wear.c dotakeoff() — mirrors js/cmd.js's 'T' key translation
 // (invent.js's own ECMD_TIME is 3; its ECMD_CANCEL is literally 1).
 async function dotakeoff_extcmd() {
-    return ((await dotakeoff()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dotakeoff());
 }
 
 // C ref: cmd.c:4343 dotherecmdmenu() — lives in cmd.js; own ECMD_TIME(1)
@@ -4158,6 +4179,16 @@ async function run_canned_menu_choice(res) {
     const { moveloop_input_redraw } = await import('./allmain.js');
     await moveloop_input_redraw();
     game._ext_tlist = head.ec_entry.ef_txt;
+    // C ref: cmd.c:3731-3735. The queued command is its own rhack(), which
+    // clears CQ_REPEAT (dropping the menu's direction key) and records itself.
+    const { cmdq_clear } = await import('./invent.js');
+    const { cmdq_add_ec } = await import('./cmd.js');
+    const { CQ_REPEAT } = await import('./const.js');
+    if (!game.in_doagain) {
+        cmdq_clear(CQ_REPEAT);
+        cmdq_add_ec(CQ_REPEAT, head.ec_entry.ef_funct);
+        game._itemaction_repeat = true;
+    }
     return await fn();
 }
 
@@ -4165,7 +4196,7 @@ async function run_canned_menu_choice(res) {
 // exactly (invent.js's own ECMD_TIME is 3; its ECMD_CANCEL is literally 1).
 async function dothrow_extcmd() {
     const { getdir } = await import('./cmd.js');
-    return ((await dothrow(getdir)) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dothrow(getdir));
 }
 
 // C ref: cmd.c dotoggleoption() — lives in cmd.js; reachable via '#toggle'
@@ -4185,13 +4216,14 @@ async function dotoggleoption_extcmd() {
 // moveloop to continue, so honour that and nothing else.
 async function dotravel_extcmd() {
     const res = await dotravel();
+    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
     return ((res & ECMD_TIME) && game.context?.move) ? 1 : 0;
 }
 
 // C ref: do_wear.c dowear() — mirrors js/cmd.js's 'W' key translation
 // exactly (invent.js's own ECMD_TIME is 3).
 async function dowear_extcmd() {
-    return ((await dowear()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dowear());
 }
 
 // C ref: pager.c dowhatdoes() — always returns 0 (prompts for one key,
@@ -4205,7 +4237,7 @@ async function dowhatdoes_extcmd() {
 // C ref: wield.c dowield() — mirrors js/cmd.js's 'w' key translation exactly
 // (invent.js's own ECMD_TIME is 3).
 async function dowield_extcmd() {
-    return ((await dowield()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dowield());
 }
 
 // C ref: topl.c nh_doprev_message() (^P) — js/cmd.js doprev_message() ports
@@ -4373,7 +4405,8 @@ async function wmode_extcmd() {
 async function doddrop_extcmd() {
     const rD = await doddrop();
     // C ref: cmd.c rhack():3810-3813 reset_cmd_vars(TRUE) zeroes gm.multi.
-    if ((rD & 6) !== 0) game.multi = 0;
+    // It also clears CQ_REPEAT, even when the count's TIME bit is set.
+    if ((rD & 6) !== 0) { game.multi = 0; game.context._cmdq_reset = true; }
     return (rD & ECMD_TIME) !== 0 ? 1 : 0;
 }
 

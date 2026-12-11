@@ -1725,7 +1725,10 @@ async function reapply_after_wield(obj, command = doapply) {
         // The function wasn't called, so its invlet remains the next canned key.
         if (answer === 'handled') return ECMD_TIME;
     }
-    // getobj()'s cmdq fast path pops this invlet instead of drawing a prompt.
+    // C ref: cmd.c:3731-3735 rhack() records the queued command alone on
+    // CQ_REPEAT; getobj()'s cmdq fast path pops this invlet without recording
+    // it (invent.c:2050), so only its later prompts' keys follow.
+    await _invent.record_canned_repeat(command);
     return await command();
 }
 

@@ -134,7 +134,7 @@ import { trap_to_glyph } from './display.js';
 import { dist2 } from './hacklib.js';
 import { M1_HUMANOID, M1_AMORPHOUS, M1_UNSOLID } from './monflags_data.js';
 import { can_saddle } from './makemon.js';
-import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE } from './terminal.js';
+import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { create_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, menu_ctx } from './windows.js';
 
 // C ref: hack.c maybe_smudge_engr() — when the hero walks/rushes from (x1,y1)
@@ -1609,6 +1609,7 @@ export async function rhack(key) {
         // no time (reset_cmd_vars(TRUE); res = ECMD_OK).
         if (game.u?.uz?.dnum === game.tutorial_dnum) {
             game.context.move = 0;
+            game.context._getobj_cancelled = true; /* reset_cmd_vars(TRUE) clears CQ_REPEAT */
         } else {
             const { dosave } = await import('./save.js');
             await dosave();
@@ -1785,11 +1786,14 @@ export async function rhack(key) {
             const res = await wiz_level_tele((q) => hooked_tty_getlin(q, null));
             // C ref: cmd.c:3814 rhack() — an ECMD_OK result runs
             // reset_cmd_vars(gm.multi < 0), whose `gm.multi = 0` cancels the
-            // multi = -1 that savelife() sets when "Go to Nowhere" is survived.
+            // multi = -1 that savelife() sets when "Go to Nowhere" is survived,
+            // and whose cmdq_clear(CQ_REPEAT) leaves nothing for ^A.
             if (res === 1) game.context.move = 1;
             else {
-                const arrival_multi = game._wiz_goto_done ? (game._wiz_goto_multi | 0) : 0;
+                const arrived = game._wiz_goto_done;
+                const arrival_multi = arrived ? (game._wiz_goto_multi | 0) : 0;
                 game._wiz_goto_done = false;
+                if (!arrived && game.multi < 0) game.context._getobj_cancelled = true;
                 reset_cmd_vars(game.multi < 0);
                 if (arrival_multi < 0) game.multi = arrival_multi;
             }
@@ -1884,7 +1888,7 @@ export async function rhack(key) {
         // TIME|CANCEL (time passes, but the pending g/G prefix is wiped).
         const rD = await doddrop();
         game.context.move = 0;
-        if ((rD & 6) !== 0) { cmdVarsReset = true; game.multi = 0; }
+        if ((rD & 6) !== 0) { cmdVarsReset = game.context._cmdq_reset = true; game.multi = 0; }
         if ((rD & 1) !== 0) game.context.move = 1;
     } else if (ch === '!') {
         // C ref: cmd.c { '!', "shell", dosh_core, IFBURIED | GENERALCMD | NOFUZZERCMD }.
@@ -1973,7 +1977,8 @@ export async function rhack(key) {
         // make_engr_at) and runs it as a one-action occupation; we model the
         // single-action completion inline and pass a turn (ECMD_TIME) so
         // monsters move once.
-        game.context.move = (await doengrave()) === 1 ? 1 : 0;
+        // A cancelled or failed engrave clears CQ_REPEAT (cmd.c rhack():3810).
+        game.context.move = ecmd_note(await doengrave()) === 1 ? 1 : 0;
         // C ref: cmd.c rhack():3814-3816 — doengrave() returns ECMD_OK (the
         // engrave occupation is only set up), so reset_cmd_vars(gm.multi < 0)
         // runs and its `gm.multi = 0` cancels a multi = -1 left by savelife()
@@ -2368,7 +2373,9 @@ export async function rhack(key) {
     // Do not infer ECMD_OK from context.move here: deferred_goto arrival
     // effects and timed commands can clear it while leaving multi negative.
     // The no-time handler must capture its result before those effects.
-    const getobjCancelled = !!game.context._getobj_cancelled && !game.context.move;
+    // _cmdq_reset: a count result whose CANCEL/FAIL bits reset even with time spent.
+    const getobjCancelled = (!!game.context._getobj_cancelled && !game.context.move) || !!game.context._cmdq_reset;
+    game.context._cmdq_reset = false;
     const itemactionRepeat = game._itemaction_repeat;
     game._itemaction_repeat = false;
     game.context._getobj_cancelled = false;
@@ -2397,7 +2404,12 @@ export async function rhack(key) {
         // it; only the command it eventually prefixes gets recorded.
         const isPrefixCmd = !npExt && !bindExt && !!(repeatBind?.flags & PREFIXCMD);
         const midRepeat = cmdq_of(CQ_REPEAT).splice(repeatMark);
-        if (repeatName === 'doextcmd') {
+        if (itemactionRepeat) {
+            // C records a queued (CQ_CANNED) command in its own later rhack()
+            // call, after a #command's post-execution ext_tlist entry, so that
+            // recording is final. Consume it even when this command was canceled.
+            cmdq_of(CQ_REPEAT).push(...midRepeat);
+        } else if (repeatName === 'doextcmd') {
             // C ref: cmd.c rhack():3734-3760 -- doextcmd clears CQ_REPEAT, then
             // (ge.ext_tlist) the command it ran is added post-execution and
             // shifted to the front, behind which sit the keys its prompts queued.
@@ -2409,10 +2421,6 @@ export async function rhack(key) {
             // reset_cmd_vars(TRUE) AFTER the ext_tlist recording, so nothing stays queued.
             if (game._ext_tlist && !game.context._pfx_rejected)
                 cmdq_of(CQ_REPEAT).push({ typ: CMDQ_EXTCMD, ec_entry: { ef_txt: game._ext_tlist } }, ...mid);
-        } else if (itemactionRepeat) {
-            // C records the queued item action in its own rhack() call.
-            // Consume that ownership even when this command was canceled.
-            cmdq_of(CQ_REPEAT).push(...midRepeat);
         } else if (repeatName !== 'do_repeat' && !isPrefixCmd) {
             if (!game.context._prefix_seen && !mPrefixSeen) cmdq_of(CQ_REPEAT).length = 0;
             // C queues the function, not the bound parameter. Re-resolving a
@@ -2912,7 +2920,7 @@ export async function getdir(s) {
     // C ref: cmd.c getdir() `if (!gi.in_doagain) cmdq_add_key(CQ_REPEAT,
     // dirsym);` — queue this answer (valid or not) behind the command key so
     // a LATER #repeat replays it instead of re-prompting.
-    if (!game.in_doagain) cmdq_add_key(CQ_REPEAT, key);
+    if (!game.in_doagain) cmdq_add_key(CQ_REPEAT, key, true);
     return getdir_answer(key, s);
 }
 
@@ -3554,7 +3562,14 @@ export async function pick_lock(pick) {
 
     // get_adjacent_loc(NULL, "Invalid location!", u.ux, u.uy, &cc):
     const dir = await getdir();
-    if (!dir) { await pline('Never mind.'); return PICKLOCK_DID_NOTHING; }
+    if (!dir) {
+        // C ref: cmd.c:3954-3956 get_adjacent_loc() returns 0 after "Never
+        // mind."; pick_lock() then returns PICKLOCK_DID_NOTHING (ECMD_OK), so
+        // CQ_REPEAT keeps [apply, <item>, <key>]; getdir() flagged a cancel.
+        game.context._getobj_cancelled = false;
+        await pline('Never mind.');
+        return PICKLOCK_DID_NOTHING;
+    }
     const cx = u.ux + dir.dx, cy = u.uy + dir.dy;
     if (!isok(cx, cy)) { await pline('Invalid location!'); return PICKLOCK_DID_NOTHING; }
 
@@ -7109,7 +7124,7 @@ const spkeys_binds = [
 // (msghist(): cw->data[]/maxrow/maxcol, filled by remember_topl()).  The
 // Single and combination modes allow ^P to advance history at a wrapped More.
 export async function doprev_message() {
-    const { msghist, is_dec_prefix_msg, put_topl_line, expand_utf8_markers } = await import('./display.js');
+    const { msghist, put_topl_line, expand_utf8_markers, utf8_symhandling } = await import('./display.js');
     const { tty_text_window } = await import('./invent.js');
     const h = msghist();
     const mode = String(game.iflags?.prevmsg_window ?? 's')[0].toLowerCase();
@@ -7118,9 +7133,8 @@ export async function doprev_message() {
     // that wraps onto a second row blocks on --More-- at once.
     const redotoplin = async (str) => {
         // C ref: recorder topl.c:350 and termcap.c:842: a signed symbol
-        // byte advances the cursor without overwriting the previous cell.
-        if (str && (Object.values(DEC_TO_UNICODE).includes(str[0]) || is_dec_prefix_msg(str)))
-            str = '\x80' + str.slice(1);
+        // byte (a look-at line's raw prefix) advances the cursor without
+        // overwriting the previous cell.
         str = expand_utf8_markers(str, '\x80');
         // C redotoplin() calls putsyms(): hard-wrap at CO-1, including the
         // unwrapped query+answer stored by getline.c:81.
@@ -7151,26 +7165,23 @@ export async function doprev_message() {
     // C ref: wintty.c tty_putstr() NHW_MENU: each putstr() line is compress_str()'d
     // (a wrapped topline's '\n' becomes one space, runs of spaces collapse) and
     // broken at the last space before CO.
-    // The history ring holds the glyph char putmixed() decoded into the line
-    // (a high-bit DECgraphics byte); a menu/text window writes it raw with no
-    // SO shift, which the recorded terminal shows as a blank cell.
-    const DEC_GLYPH_RE = new RegExp(`[${Object.values(DEC_TO_UNICODE).join('')}]`, 'g');
+    // A look-at line in the ring starts with putmixed()'s raw symbol byte(s); a
+    // menu/text window writes them with no SO shift, which the recorded terminal
+    // shows as blank cells (process_text_window() under H_UTF8: see textwin_line()).
+    const keepLead = utf8_symhandling() ? /^([\xc0-\xf7][\x80-\xbf]*)?/ : /^/;
     // Returns { lines, maxcol }: cw->maxcol is raised by each line's unbroken
     // strlen()+1, which decides the window's offx in tty_display_nhwindow.
     const putstr_wrapped = (lines) => {
         const out = [];
         let maxcol = 0;
-        for (const ln of lines) {
-            // C ref: tty_putstr() compress_str()s the line while its prefix is still
-            // the (non-space) glyph byte, so the run of spaces after it collapses to
-            // one instead of being dropped as leading blanks.  The byte only shows as
-            // a blank once drawn.
-            const start = out.length;
-            maxcol = Math.max(maxcol, tty_putstr_text(out, ln));
-            if (is_dec_prefix_msg(ln) && out.length > start)
-                out[start] = ' ' + out[start].slice(1);
-        }
-        return { lines: out.map((t) => t.replace(DEC_GLYPH_RE, ' ')), maxcol };
+        // C ref: tty_putstr() compress_str()s the line while its prefix is still
+        // the (non-space) glyph byte, so the run of spaces after it collapses to
+        // one instead of being dropped as leading blanks.
+        for (const ln of lines) maxcol = Math.max(maxcol, tty_putstr_text(out, ln));
+        return { lines: out.map((t) => {
+            const lead = keepLead.exec(t)[0];
+            return lead + t.slice(lead.length).replace(/[\x80-\xff]/g, ' ');
+        }), maxcol };
     };
     const step_back = () => {
         h.maxcol--;
@@ -7844,6 +7855,7 @@ export async function makemap_prepost(pre, wiztower) {
         await flush_screen(1);
         await deliver_splev_message();   /* level entry */
         await check_special_room(false); /* room entry */
+        await (await import('./do.js')).insurance_checkpoint(); /* cmd.c:1069-1071 save_currentstate() */
     }
 }
 function cmd_on_level(a, b) {

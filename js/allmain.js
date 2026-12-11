@@ -875,8 +875,13 @@ async function do_tutorial_goto() {
     // generation weights depend on.  We do NOT redraw the status line here, so
     // the recorded step-13 screen keeps the previous "Dlvl:1" line; the
     // "Tutorial:1" line appears once bot() runs at the deferred enter.
-    // C ref: do.c:1625 goto_level() recalc_mapseen() for the level being left, before mklev()
+    // C ref: do.c:1643 goto_level() recalc_mapseen() for the level being left, before mklev();
+    // check_special_room(TRUE) has already emptied u.urooms there (do.c:1633), so the room the
+    // hero stands in is not marked seen.  enter_tutorial_level() makes that call itself.
+    const urooms = g.u.urooms;
+    g.u.urooms = [];
     await recalc_mapseen();
+    g.u.urooms = urooms;
     const sp = find_level('tut-1');
     const dest = sp?.dlevel || { dnum: g.tutorial_dnum ?? u.uz.dnum, dlevel: 1 };
     g.u.uz0 = { dnum: u.uz.dnum, dlevel: u.uz.dlevel };

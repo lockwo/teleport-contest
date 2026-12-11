@@ -2492,20 +2492,27 @@ const UTOTYPE = { stairs: UTOTYPE_ATSTAIRS, falling: UTOTYPE_FALLING, portal: UT
 // as extended commands (cmd.c:3751,3772); a command's arguments are the keys
 // getdir(), getobj(), yn_function() and getpos() queue (cmd.c:4035,5588,
 // invent.c:2052, getpos.c:886). This engine queues every key it read, so name
-// the command a key is bound to only where C queued a command.
+// the command a key is bound to only where C queued a command.  C queues the
+// command's function and names it by the first extcmdlist entry with that
+// function (cmd.c:260 ext_func_tab_from_func()), so #name is "call".
+const commandName = (ec) => {
+    const entry = ec.ef_funct ? ec : extcmdlist.find((c) => c.ef_txt === ec.ef_txt);
+    return (entry?.ef_funct && extcmdlist.find((c) => c.ef_funct === entry.ef_funct) || ec).ef_txt;
+};
 function exportRepeat() {
     let commandNext = true;
     return (game._cmdq_repeat || []).map((e) => {
         const isCommand = commandNext;
         commandNext = false;
         if (e.typ === CMDQ_KEY) {
-            const cmd = isCommand ? cmdbind_get(e.key)?.cmd : null;
+            const cmd = isCommand && !e.arg ? cmdbind_get(e.key)?.cmd : null;
             commandNext = !!(cmd?.flags & PREFIXCMD);
-            return cmd ? { kind: 'command', command: cmd.ef_txt } : { kind: 'key', character: String.fromCharCode(e.key) };
+            return cmd ? { kind: 'command', command: commandName(cmd) } : { kind: 'key', character: String.fromCharCode(e.key) };
         }
         if (e.typ === CMDQ_EXTCMD) {
-            commandNext = !!(e.ec_entry.flags & PREFIXCMD);
-            return { kind: 'command', command: e.ec_entry.ef_txt };
+            const ec = e.ec_entry.flags === undefined ? extcmdlist.find((c) => c.ef_txt === e.ec_entry.ef_txt) ?? e.ec_entry : e.ec_entry;
+            commandNext = !!(ec.flags & PREFIXCMD);
+            return { kind: 'command', command: commandName(ec) };
         }
         if (e.typ === CMDQ_DIR) return { kind: 'direction', direction: { dx: e.dirx, dy: e.diry, dz: e.dirz } };
         if (e.typ === CMDQ_INT) return { kind: 'integer', value: e.intval };
@@ -2514,7 +2521,7 @@ function exportRepeat() {
 }
 function importRepeat(list) {
     game._cmdq_repeat = list.map((e) => ({
-        key: { typ: CMDQ_KEY, key: e.character?.charCodeAt(0) },
+        key: { typ: CMDQ_KEY, key: e.character?.charCodeAt(0), arg: true },
         command: { typ: CMDQ_EXTCMD, ec_entry: extcmdlist.find((c) => c.ef_txt === e.command) },
         direction: { typ: CMDQ_DIR, dirx: e.direction?.dx, diry: e.direction?.dy, dirz: e.direction?.dz },
         integer: { typ: CMDQ_INT, intval: e.value },

@@ -8,7 +8,7 @@ import { body_part } from './polyself.js';
 import { makeplural } from './plural.js';
 import { game } from './gstate.js';
 import { pline, newsym, terrain_background_glyph, show_glyph_cell,
-         object_glyph, corr_glyph_cell, vobj_at, trap_glyph, engraving_glyph, bg_attr, obj_is_piletop, obj_is_generic, Deaf_hero, map_object as display_map_object, You_see, You_feel } from './display.js';
+         object_glyph, corr_glyph_cell, is_litcorr_cell, vobj_at, trap_glyph, engraving_glyph, bg_attr, obj_is_piletop, obj_is_generic, Deaf_hero, map_object as display_map_object, You_see, You_feel } from './display.js';
 import { engr_at } from './engrave.js';
 import { visible_region_at } from './region.js';
 import { couldsee } from './vision.js';
@@ -22,7 +22,7 @@ import { disp_cell_color, cmap_to_glyph, trap_to_glyph, engraving_to_glyph, seen
          back_to_glyph as terrain_glyph_num, GLYPH_NOTHING } from './display.js';
 import { BOULDER, COIN_CLASS, GOLD_PIECE, objects } from './mkobj.js';
 import { NATIVE_OBJECT_COUNT } from './mkobj.js';
-import { NO_COLOR, CLR_WHITE, ATR_INVERSE } from './terminal.js';
+import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { rnd } from './rng.js';
 
 // Additional imports used only by the translated block at the end of this file.
@@ -769,12 +769,7 @@ function back_to_glyph(x, y) {
 // plus the "out of sight lit corridors and rooms the hero doesn't remember as
 // lit" correction.  js/display.js terrain_background_glyph() is back_to_glyph only
 // and omits that correction, which is why this is spelled out here.
-// The S_litcorr cell is CLR_WHITE (display.c reset_glyphmap bump), not defsyms' CLR_GRAY,
-// so "glyph == cmap_to_glyph(S_litcorr)" is a comparison against corr_glyph_cell(true).
-function is_litcorr_cell(c) {
-    const lit = corr_glyph_cell(true);
-    return c.ch === lit.ch && c.color === lit.color && !!c.dec === !!lit.dec;
-}
+// "glyph == cmap_to_glyph(S_litcorr)" is display.js is_litcorr_cell().
 
 function magic_map_background(x, y, show) {
     const loc = game.level?.at(x, y);

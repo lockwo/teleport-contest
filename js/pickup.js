@@ -785,7 +785,10 @@ export async function pickup(what) {
                             oclasses.buf = String.fromCharCode(obj.oclass);
                         }
                     }
-                    /* '#' (count entry) can't be answered; see ynNaq() */
+                    if (ans === '#') {           /* count was entered */
+                        if (!game.yn_number) continue;   /* 0 count => No */
+                        lcount = Math.min(game.yn_number, obj.quan);
+                    }
                 }
                 if (lcount === -1) lcount = obj.quan;
 

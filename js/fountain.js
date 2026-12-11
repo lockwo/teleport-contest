@@ -167,6 +167,9 @@ export async function dipfountain(obj) {
             if ((obj.spe ?? 0) > -6 && !rn2(3)) obj.spe = (obj.spe ?? 0) - 1;
             obj.oerodeproof = false;
             exercise(A_WIS, false);
+            // fountain.c:422
+            const { livelog_printf, LL_ARTIFACT } = await import('./livelog.js');
+            livelog_printf(LL_ARTIFACT, `was denied Excalibur!  The Lady of the Lake has deemed ${game.flags?.female ? 'her' : 'him'} unworthy`);
         } else {
             await update_topl(
                 'From the murky depths, a hand reaches up to bless the sword.');
@@ -182,6 +185,9 @@ export async function dipfountain(obj) {
             await bless(obj);
             obj.oeroded = 0; obj.oeroded2 = 0; obj.oerodeproof = true;
             exercise(A_WIS, true);
+            // fountain.c:438
+            const { livelog_printf, LL_ARTIFACT } = await import('./livelog.js');
+            livelog_printf(LL_ARTIFACT, 'was given Excalibur by the Lady of the Lake');
         }
         const loc0 = game.level?.at(u.ux, u.uy);
         if (loc0) { loc0.typ = ROOM; clear_flags(loc0); }
