@@ -872,9 +872,15 @@ monsterAlignmentCacheSpecialLevel _align_shift_lev specialLevelId
 rememberedTravelTarget iflags.travelcc travelTarget
 unsafeWaitWarningCount _did_nothing_flag
 unsafeSearchWarningCount _already_found_flag
+lastMonsterCorpseDestroyed disintegested bool
+deferredDecorPending iflags.defer_decor bool
 `);
-// eat.c newuhs()'s static save_hs while saved_hs is set, through the name eat.js gives undo_vars()
-const CONTEXT_STATICS = fieldTable('savedMealHungerCategory saved_hs nullableHungerCategory');
+// eat.c newuhs()'s static save_hs while saved_hs is set, and shk.c pick_pick()'s
+// static pickmovetime, through the names their modules give undo_vars()
+const CONTEXT_STATICS = fieldTable(`
+savedMealHungerCategory saved_hs nullableHungerCategory
+lastShopkeeperPickComplaintMove pickmovetime int64
+`);
 
 // FIELDS.md 5.1 `properties`: [registry key, youprop.h name] of every
 // u.uprops[] slot, in prop.h order.  The engine keeps a slot's words as
@@ -1776,7 +1782,7 @@ function levelAddress(ledger) {
 }
 const chain = (head) => { const out = []; for (let s = head; s; s = s.next) out.push(s); return out; };
 // C fobj order: newest placement first (mkobj.js fobj() for the live level).
-const fobjOrder = (lev) => lev.objects.map((o, i) => [o.fobj_seq ?? i - lev.objects.length, o])
+const fobjOrder = (lev) => lev.objects.map((o, i) => [o.fobj_seq ?? i - lev.objects.length, o, i])
     .sort(newestPlacedFirst).map(([, o]) => o);
 const roomOrderIds = (lev) => [...lev.rooms.slice(0, lev.nroom).map((_, i) => i),
     ...(lev.subrooms ?? []).slice(0, lev.nsubroom ?? 0).map((_, i) => SUBROOM_ID_BASE + i)];

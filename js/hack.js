@@ -82,7 +82,7 @@ import { makeplural } from './plural.js';
 import { body_part } from './polyself.js';
 import { y_monnam, ARTICLE_A, ARTICLE_YOUR, SUPPRESS_SADDLE, hliquid } from './do_name.js';
 import { x_monnam } from './uhitm.js';
-import { displayed_corr_is_lit, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells, stairway_at, canseemon_shared, bot, stairs_go_down, hero_glyph, hero_drawn_char, decgfxMapChar, status_cuts_snapshot, applyDisp, apply_status_cuts, wall_angle, textwin_line, forget_nul_cells, note_corner_window } from './display.js';
+import { displayed_corr_is_lit, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells, stairway_at, canseemon_shared, bot, stairs_go_down, hero_glyph, hero_drawn_char, decgfxMapChar, status_cuts_snapshot, applyDisp, apply_status_cuts, wall_angle, textwin_line, forget_nul_cells, note_corner_window, getpos_cliparound, curs_map } from './display.js';
 import { mflags1_of, mflags2_of, M1_TUNNEL, M1_NEEDPICK, M2_PNAME, is_hider_flag } from './monflags_data.js';
 import { l_nhcore_call } from './nhlua.js';
 import { newuhs } from './eat.js';
@@ -1446,8 +1446,7 @@ function look_coord_prefix(x, y, cmode, kitten) {
 async function gp_pline(msg, cx, cy) {
     await update_topl(msg);
     await flush_screen(1);
-    const disp = game.nhDisplay;
-    if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+    curs_map(cx, cy);
 }
 
 // C ref: pager.c:1670 what_is_a_location[] — getpos_help() compares the goal
@@ -2788,8 +2787,7 @@ async function getpos_render(message, cx, cy, hist = 'append', line = message) {
     // readchar() acknowledges descriptions, but a final "Done." has no read.
     game._toplin = message ? 1 : 0;
     await flush_screen(1);
-    const disp = game.nhDisplay;
-    if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+    curs_map(cx, cy);
     // C ref: topl.c redotoplin():139 — auto_describe()'s custompline() goes
     // through update_topl like any other message, so a description long enough
     // to word-wrap onto a second row blocks on --More-- right away (the long
@@ -3095,6 +3093,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
     // line's --More-- first.  When the tip WAS shown, show_goal_msg is set and
     // the loop's "Move cursor to ...:" pline (also routed through update_topl)
     // is what acknowledges this "(For instructions...)" line.
+    getpos_cliparound(cx, cy);    // C getpos.c:851
     if (verbose && game.flags?.verbose !== false) {
         await update_topl(`(For instructions type a '${cmd_visctrl(Cmd_spkey(NHKF.GETPOS_HELP))}')`);
         msgGiven = true;
@@ -3104,8 +3103,8 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             // past the last glyph the opening flush_screen(0) had to redraw).
             const pend = pending_glyph_cursor();
             await flush_screen(1);
-            const disp = game.nhDisplay;
-            if (disp?.setCursor) disp.setCursor(pend ? pend[0] : cx - 1, pend ? pend[1] : cy + 1);
+            if (pend) game.nhDisplay?.setCursor?.(pend[0], pend[1]);
+            else curs_map(cx, cy);
         }
     } else if (!showGoal && !hilitefn) {
         // C ref: getpos.c:853-854 always positions and flushes the map before
@@ -3113,8 +3112,8 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
         // Hilite callers already publish their forced glyph redraw and cursor.
         const pend = pending_glyph_cursor();
         await flush_screen(0);
-        const disp = game.nhDisplay;
-        if (disp?.setCursor) disp.setCursor(pend ? pend[0] : cx - 1, pend ? pend[1] : cy + 1);
+        if (pend) game.nhDisplay?.setCursor?.(pend[0], pend[1]);
+        else curs_map(cx, cy);
     }
 
     // C: auto_describe(cx,cy) — see getpos_describe().
@@ -3124,6 +3123,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
     let firstPass = true;
     let unknownMsg = null;
     for (;;) {
+        if (!firstPass) getpos_cliparound(cx, cy);    // C getpos.c:1146 nxtc:
         if (showGoal) {
             // C getpos.c:863 pline("Move cursor to %s:", goal) — a plain
             // pline(), so it concatenates onto any still-unacknowledged
@@ -3134,8 +3134,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             // blind replace is only safe for a fresh, non-pending topline.
             await update_topl(`Move cursor to ${goalText}:`);
             await flush_screen(1);
-            const disp = game.nhDisplay;
-            if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+            curs_map(cx, cy);
             showGoal = false;
         } else if (gp_iflags().autodescribe && !msgGiven) {
             // C getpos.c:865 auto_describe(cx, cy) at top of loop.
@@ -3152,7 +3151,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
                 if (botPending && disp?.setCursor) {
                     const lastRow = (disp.rows ?? 24) - 1;
                     disp.setCursor(game._statusFinalx?.[lastRow] | 0, lastRow);
-                } else if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+                } else curs_map(cx, cy);
             }
         } else if (!firstPass) {
             // C getpos.c `nxtc:` — curs(WIN_MAP, cx, cy) + flush_screen(0) after
@@ -3168,7 +3167,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             if (botPending && disp?.setCursor) {
                 const lastRow = (disp.rows ?? 24) - 1;
                 disp.setCursor(game._statusFinalx?.[lastRow] | 0, lastRow);
-            } else if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+            } else curs_map(cx, cy);
         }
         firstPass = false;
         // C getpos.c:882 readchar_poskey() -- sets input_state=getposInp
@@ -3477,8 +3476,7 @@ export async function do_farlook() {
     // C ref: pager.c:1941 — quick (';') only consults data.base for the ':'
     // pick (LOOK_VERBOSE), and then without asking (chkfilDontAsk).
     if (picked.found === 1 && cc.pick === 3) await checkfile(picked.firstmatch, 2);
-    const disp = game.nhDisplay;
-    if (disp?.setCursor) disp.setCursor(cc.x - 1, cc.y + 1);
+    curs_map(cc.x, cc.y);
     game.context.move = 0;
 }
 
@@ -3691,12 +3689,13 @@ export async function reveal_terrain(which_subset) {
                     }
                 }
             }
-            // C ref: detect.c:2225-2279 -- a stripped object glyph on a spot whose
-            // lastseentyp[][] differs from its current typ (the object was mapped
-            // without update_lastseentyp, e.g. a boulder seen from afar) becomes
-            // back_to_glyph() of the LAST SEEN terrain, STONE (blank) if never set.
-            if (!full && rg && rg.objotyp != null && !keep_objs && !isHero
-                && !loc.invisMon
+            // C ref: detect.c:2225-2279 -- a stripped object or trap glyph on a
+            // spot whose lastseentyp[][] differs from its current typ (mapped
+            // without update_lastseentyp, e.g. a boulder seen from afar or a
+            // Sokoban hole) becomes back_to_glyph() of the LAST SEEN terrain,
+            // STONE (blank) if never set.
+            if (!full && rg && ((rg.objotyp != null && !keep_objs) || (!keep_traps && remembered_trap))
+                && !isHero && !loc.invisMon
                 && (game.lastseentyp?.[x]?.[y] ?? loc.typ) !== loc.typ) {
                 const dg = { kind: 'cmap', sym: ' ', cell: { ch: ' ', color: NO_COLOR, dec: false } };
                 const g = reveal_terrain_getglyph(x, y, swallowed, dg, which_subset);
@@ -4389,7 +4388,13 @@ function look_pick_description_raw(x, y) {
         };
     }
     if (typ === CORR) {
-        // '#' matches many cmap entries (>4) -> "can be many things".
+        // '#' matches many cmap entries (>4) -> "can be many things".  The
+        // curses set's \xe1 is shared only by the three corridor entries.
+        if (loc.disp_decgfx) {
+            const text = { s: '' }, firstmatch = { s: '' };
+            const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
+            return { text: text.s, firstmatch: firstmatch.s, found };
+        }
         const look = terrain_description(x, y);
         return {
             text: `${prefix}can be many things (${look})`,
@@ -4401,8 +4406,10 @@ function look_pick_description_raw(x, y) {
     // C ref: pager.c do_screen_description() — every monster class, object
     // class and cmap entry sharing the displayed symbol ("a spellbook or a
     // closed door (closed door)").  Cells drawn with DEC line-drawing keep the
-    // single-description fallback.
-    if ((!loc.disp_decgfx || typ === ALTAR) && loc.disp_ch && loc.disp_ch !== ' ') {
+    // single-description fallback, except the altar and the DEC diamond (\xe0,
+    // shared by pool, moat, water, lava and wall of lava).
+    if ((!loc.disp_decgfx || typ === ALTAR || loc.disp_ch === '`')
+        && loc.disp_ch && loc.disp_ch !== ' ') {
         const text = { s: '' }, firstmatch = { s: '' };
         const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
         if (found) return { text: text.s, firstmatch: firstmatch.s, found };
@@ -4658,6 +4665,9 @@ async function display_dbase_window(lines, forceFull = false) {
     // always so for NHW_TEXT) is torn down with docrt(), which re-sights every
     // square (a remembered engraving since wiped out shows as plain floor).
     if (offx === 0) await docrt();
+    // docorner(offx, maxrow + 1): cl_end() from screen column offx - 1 blanks
+    // what a UTF8 symbol (which writes nothing) left there.
+    else forget_nul_cells(offx - 1, pages[pages.length - 1].length);
     await flush_screen(1);
 }
 
@@ -5203,8 +5213,7 @@ export async function do_look_full() {
             // replaces it.
             await update_topl(`Pick ${WHAT}.`);
             await flush_screen(1);
-            const disp = game.nhDisplay;
-            if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+            curs_map(cx, cy);
         }
 
         const cc = await getpos(WHAT, cx, cy, null, /*force=*/false,

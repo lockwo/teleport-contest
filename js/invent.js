@@ -2066,8 +2066,9 @@ function paintMenuLineBody(display, x, y, line, isMenu = false) {
         } else {
             display.putstr(x, y, line.text.slice(0, 4), NO_COLOR, 0);
             display.putstr(x + 4, y, line.text.slice(4), mc.color, mc.attr);
-            /* set_item_state() repaints the selection char with the item's color/attr */
-            if (line.text[2] === '+' || line.text[2] === '#')
+            /* set_item_state() repaints the selection char with the item's
+               color/attr, a toggled-off '-' included (wintty.c:1214) */
+            if (line.text[2] === '+' || line.text[2] === '#' || line.selRepaint)
                 display.putstr(x + 2, y, line.text[2], mc.color, mc.attr);
         }
         return;
@@ -2085,7 +2086,7 @@ function paintMenuLineBody(display, x, y, line, isMenu = false) {
     display.putstr(x, y, line.text.slice(0, 4), NO_COLOR, 0);
     display.putstr(x + 4, y, line.text.slice(4),
         line.bodyStyle.color, line.bodyStyle.attr);
-    if (line.text[2] === '+' || line.text[2] === '#')
+    if (line.text[2] === '+' || line.text[2] === '#' || line.selRepaint)
         display.putstr(x + 2, y, line.text[2],
             line.bodyStyle.color, line.bodyStyle.attr);
 }
@@ -2232,10 +2233,11 @@ export function renderMenuLines(flat, cursor = [36, 8], maxcolPad = 2) {
 // (maxrow >= rows) is full-screen (offx 0).  An overlay draws a blank at offx
 // and each line at offx+1 after cl_end() from offx, then the "--More--"
 // prompt (dmore offset 2 for NHW_MENU) on the row after the last line.  Only
-// space/return/ESC leave the window; ESC cancels all remaining pages.
+// space/return/ESC leave the window; ESC cancels all remaining pages.  Returns
+// getline.c's morc: the key that dismissed the last page.
 export async function tty_text_window(lines, maxcol = null) {
     const display = game.nhDisplay;
-    if (!display?.clearScreen) return;
+    if (!display?.clearScreen) return 0;
     // C ref: wintty.c:1921-1922 pages a recalled top line before its history window.
     await page_topline_before_window();
     const cols = display.cols ?? 80;
@@ -2249,11 +2251,12 @@ export async function tty_text_window(lines, maxcol = null) {
                                     cols - (widest + 1) - 1));
     if (lines.length >= rows) offx = 0;
     game._pending_message = '';
+    let morc = 0;
     const waitquit = async () => {
         for (;;) {
             const c = await nhgetch();
             // xwaitforspace(quitchars): ESC leaves dismiss_more == 1, which then also lets ^A dismiss.
-            if (xwaitforspace_quit(c)) return c !== 27;
+            if (xwaitforspace_quit(c)) { morc = c; return c !== 27; }
             /* xwaitforspace(): anything else rings the bell and waits on */
         }
     };
@@ -2292,7 +2295,7 @@ export async function tty_text_window(lines, maxcol = null) {
         game._modal_screen = 'invent';
         await waitquit();
         await dismiss_invent_screen();
-        return;
+        return morc;
     }
     game._menuOffx = 0;
     const perPage = rows - 1;
@@ -2308,6 +2311,7 @@ export async function tty_text_window(lines, maxcol = null) {
     // Full-width history dismissal uses docrt(), leaving WIN_STATUS cleared.
     status_sweep(0, rows);
     await dismiss_invent_screen();
+    return morc;
 }
 
 // C ref: wintty.c tty_display_nhwindow() NHW_MENU: `if (toplin ==
@@ -2400,6 +2404,7 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
                 color: e.color,
                 header: e.header,
                 bodyStyle: e.bodyStyle,
+                selRepaint: !!e.item?._repainted,
             };
         });
         if (npages > 1) {
@@ -9178,10 +9183,12 @@ async function tty_select_menu(items, plan, how) {
         const lines = plan.map((p) => {
             if (!p.item) return { text: p.str, attr: p.attr || 0, color: p.color, header: p.header };
             const text = menu_item_line(p.item);
-            if (showSyms && p.item.sym && text[2] === '-')
+            /* a toggled indicator was redrawn by set_item_state() as '-'/'+'/'#',
+               over the object symbol the first paint showed */
+            if (showSyms && p.item.sym && text[2] === '-' && !p.item._repainted)
                 return { text: text.slice(0, 2) + p.item.sym.ch + text.slice(3),
                          attr: p.item.attr || 0, symColor: p.item.sym.color };
-            return { text, attr: p.item.attr || 0 };
+            return { text, attr: p.item.attr || 0, selRepaint: !!p.item._repainted };
         });
         if (npages > 1) renderPagedMenu(lines, curr_page, npages, lmax);
         else renderMenuLines(lines, null);
@@ -11741,7 +11748,7 @@ async function itemactions_dispatch(otmp, act, getDir) {
     // ECMD_CANCEL/ECMD_FAIL -> reset_cmd_vars(TRUE) clears CQ_CANNED and CQ_REPEAT;
     // ECMD_OK without time clears them only while gm.multi < 0.  A key the command
     // never consumed otherwise stays queued and is read as the next command.
-    if (res === ECMD_CANCEL || res === ECMD_FAIL || (res === ECMD_OK && (game.multi | 0) < 0)) {
+    if ((res & (ECMD_CANCEL | ECMD_FAIL)) || (!(res & ECMD_TIME) && (game.multi | 0) < 0)) {
         cmdq_clear(CQ_CANNED);
         game.context._getobj_cancelled = true; /* the epilogue's CQ_REPEAT clear */
     }
@@ -11877,7 +11884,10 @@ async function itemactions_run(otmp, act, getDir) {
         await recordRepeat('doapply');
         seedInvlet();
         const { doapply } = await import('./apply.js');
-        return (await doapply()) & ECMD_TIME ? ECMD_TIME : ECMD_OK;
+        // C ref: cmd.c:3847-3850, the queued doapply's own rhack() epilogue:
+        // use_whip()'s cancelled direction (apply.c:2976 ECMD_CANCEL) clears
+        // the repeat queue holding [apply, <the key>], so keep the bits.
+        return await doapply();
     }
     case IA_DIP_OBJ: {
         // C: #altdip (dip_into) — the potion is the first getobj answer.

@@ -47,7 +47,9 @@ export async function amulet() {
     if (game.uamul && game.uamul.otyp === AMULET_OF_YENDOR) amu = game.uamul;
     else if (game.uwep && game.uwep.otyp === AMULET_OF_YENDOR) amu = game.uwep;
     if (amu && !rn2(15)) {
-        for (const ttmp of (game.level?.traps || [])) {
+        // C ref: wizard.c:74 walks gf.ftrap, newest first (level.traps is
+        // append-ordered), and stops at the first magic portal.
+        for (const ttmp of (game.level?.traps || []).toReversed()) {
             if (ttmp.ttyp === MAGIC_PORTAL) {
                 const du = distu(ttmp.tx, ttmp.ty);
                 const { xname, otense } = await import('./invent.js');

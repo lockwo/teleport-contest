@@ -599,6 +599,9 @@ export async function hooked_tty_getlin(query, hook) {
             // the status window and its flush_screen(1) cannot repaint it.
             const old_bot_disabled = game.bot_disabled;
             if (!hook) game.bot_disabled = true;
+            // the history window's own offx is read below; the menu the getlin
+            // searches keeps its window (and offx) once the history is gone
+            const menuOffx = game._menuOffx;
             game._menuOffx = undefined;
             // a menu search's prompt: the history window is drawn over that menu
             game._prevmsgOverMenu = query === 'Search for:';
@@ -622,6 +625,7 @@ export async function hooked_tty_getlin(query, hook) {
                 game.botlx = true;
                 blank_status_rows(game.nhDisplay);
             }
+            game._menuOffx = menuOffx;
             continue;
         }
         if (doprev) {
@@ -2398,7 +2402,11 @@ async function use_container(box, more_containers) {
         game._pickup = game._pickup || {};
         const saved = game._pickup.current_container;
         game._pickup.current_container = box;
+        // A declined stash pick is not a cancel: use_container() still returns
+        // ECMD_OK (pickup.c:3191), so rhack() keeps [apply, <invlet>] queued.
+        const cancelled = game.context?._getobj_cancelled;
         const obj = await getobj('stash', stash_ok, GETOBJ_PROMPT | GETOBJ_ALLOWCNT);
+        if (!obj && game.context) game.context._getobj_cancelled = cancelled;
         if (obj) {
             if (await in_container(obj)) used = 1;
             else unsplitobj(obj);

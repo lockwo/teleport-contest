@@ -1796,7 +1796,7 @@ export async function deserted_shop(enterstring) {
 // inside a shop.  pickmovetime is a C `static`, hence module-level here.
 let pickmovetime = 0;
 register_process_static(() => { pickmovetime = 0; });
-undo_vars(() => [pickmovetime], (v) => [pickmovetime] = v);
+undo_vars(() => [pickmovetime], (v) => [pickmovetime] = v, 'pickmovetime');
 export async function pick_pick(obj) {
     if (obj.unpaid || !is_pick(obj)) return;
     const shkp = shop_keeper((game.u?.ushops || [])[0]);

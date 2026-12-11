@@ -1053,7 +1053,9 @@ export async function rhack(key) {
         if (!replay) game._parse_cleared_topl = !!game._pending_message && !staleTopl;
         // A canned key was never read from the player (no parse(), so no
         // clear_nhwindow(WIN_MESSAGE)): the previous command's message stays up.
-        if (!canned && !staleTopl) game._pending_message = '';
+        // The wipe also takes the cells a dropped high byte had kept (a look-at
+        // line's symbol), so a ^P recall of that line shows them blank.
+        if (!canned && !staleTopl) { game._pending_message = ''; game._toplCells = null; }
         // The top line was acknowledged by this keystroke; reset the topl
         // NEED_MORE state so the next turn's messages start a fresh line
         // (C ref: topl.c clears toplin when the player's input is read).
@@ -7129,9 +7131,16 @@ export async function doprev_message() {
     const h = msghist();
     const mode = String(game.iflags?.prevmsg_window ?? 's')[0].toLowerCase();
     const toplines = game._toplines || '';
+    // C ref: cmd.c parse():5147 clear_nhwindow(WIN_MESSAGE) wiped a non-empty
+    // top line (wintty.c home(); cl_end()) before this command ran, so cells
+    // the first redotoplin() skips show blank, not the line drawn before.
+    let parseCleared = !!game._parse_cleared_topl;
     // C ref: topl.c redotoplin(str) — put `str` back on the topline; a message
     // that wraps onto a second row blocks on --More-- at once.
     const redotoplin = async (str) => {
+        if (parseCleared && game.nhDisplay?.setCell)
+            for (let x = 0; x < game.nhDisplay.cols; x++) game.nhDisplay.setCell(x, 0, ' ', NO_COLOR, 0);
+        parseCleared = false;
         // C ref: recorder topl.c:350 and termcap.c:842: a signed symbol
         // byte (a look-at line's raw prefix) advances the cursor without
         // overwriting the previous cell.
@@ -7197,22 +7206,28 @@ export async function doprev_message() {
             i = (i + 1) % h.rows;
         } while (i !== h.maxcol);
         lines.push(toplines);
-        { const w = putstr_wrapped(lines); await tty_text_window(w.lines, w.maxcol); }
+        const w = putstr_wrapped(lines);
+        return tty_text_window(w.lines, w.maxcol);
     };
     if (mode === 'f') {
         await full_window();
     } else if (mode === 'c') {
+        // C ref: topl.c:46,54 `ttyDisplay->dismiss_more = C('p')` stays set while a
+        // later pass shows the history window, so ^P at its --More-- pages on and,
+        // dismissing the last page, repeats the loop (morc == ^P).
         let key;
         do {
             key = 0;
             if (h.maxcol === h.maxrow) {
                 key = await redotoplin(toplines);
+                game._dismissMore = 16;
                 step_back();
             } else if (h.maxcol === h.maxrow - 1) {
                 key = await redotoplin(h.data[h.maxcol] || '');
+                game._dismissMore = 16;
                 step_back();
             } else {
-                await full_window();
+                key = await full_window();
             }
         } while (key === 16);
     } else if (mode !== 's') {            /* reversed */

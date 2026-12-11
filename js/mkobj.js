@@ -2087,7 +2087,10 @@ export function continue_fobj_stamps(objs) {
 // stamped one.  Callers: dog_goal (the traversal order decides which object's
 // APPORT rn2(8) fires first), see_objects (which hallucinated cell draws its
 // display-rng pick first), the Wizard's item hunt, etc.
-export const newestPlacedFirst = ([stampA], [stampB]) => stampB - stampA;
+// A split stack shares its parent's stamp and sits just before it in the array
+// (splitobj), while C links it after: mkobj.c:482 `obj->nobj = otmp`.  So equal
+// stamps read the array backwards.
+export const newestPlacedFirst = ([stampA, , ia], [stampB, , ib]) => stampB - stampA || ib - ia;
 export function fobj(lev = game.level, x, y) {
     let arr = lev?.objects;
     if (!arr) return [];
@@ -2096,7 +2099,7 @@ export function fobj(lev = game.level, x, y) {
         if (arr.length < 2) return arr;
     }
     const n = arr.length;
-    return arr.map((o, i) => [o.fobj_seq != null ? o.fobj_seq : i - n, o])
+    return arr.map((o, i) => [o.fobj_seq != null ? o.fobj_seq : i - n, o, i])
         .sort(newestPlacedFirst).map((e) => e[1]);
 }
 // C ref: do.c:893 obj_no_longer_held(), reached from place_object() before the

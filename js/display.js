@@ -1179,7 +1179,9 @@ export function symOverrideChar(name, keepCtl = false) {
     if (set === 'blank') return ' ';
     // C ref: wintty.c tty_print_glyph() — a UTF8-handling set's U+ symbols go
     // out through g_pututf8(), which writes no capture cell (see utf8_marker).
-    if (UTF8_SYMBOLS[set]?.[name] != null) return utf8_marker(name);
+    // !customsymbols leaves glyphmap[].u unset (utf8map.c:211, glyphs.c:737),
+    // so tty prints the default ASCII symbol instead.
+    if (UTF8_SYMBOLS[set]?.[name] != null && game.flags?.customsymbols !== false) return utf8_marker(name);
     const byte = SYMBOL_BYTES[set]?.[name];
     // C ref: wintty.c g_putch(), NOMUX_CAPTURE: the recorder strips the
     // meta bit and ignores control bytes, just like the existing DEC path.
@@ -1638,9 +1640,13 @@ function bw_terrain_attr(loc, x, y, ch) {
         return (ch === terrain_glyph(loc, x, y).ch && (ch === room || ch === dark))
             ? ATR_INVERSE : 0;
     }
-    case SINK:
+    case SINK: {
+        // gs.showsyms[S_fountain]: a UTF8 set's U+ fountain is a glyph
+        // customization only (symbols.c:638), so the sink still shares '{'.
+        const f = symOverrideChar('S_fountain');
         return (ch === terrain_glyph(loc, x, y).ch
-                && ch === (symOverrideChar('S_fountain') || '{')) ? ATR_INVERSE : 0;
+                && ch === (f && !is_utf8_marker(f) ? f : '{')) ? ATR_INVERSE : 0;
+    }
     default: return 0;
     }
 }
@@ -4625,6 +4631,19 @@ function _syncClipping() {
     }
     if (!game._ttyClipping) return;
     if (game.u?.ux) cliparound(game.u.ux, game.u.uy);
+}
+
+// C ref: getpos.c:851 and :1146 cliparound(cx, cy) — the getpos cursor scrolls
+// a clipped map just as the hero does.
+export function getpos_cliparound(x, y) {
+    _syncClipping();
+    cliparound(x, y);
+}
+
+// C ref: wintty.c tty_curs(WIN_MAP, x, y) — a map cell's terminal position,
+// shifted by the clip window.
+export function curs_map(x, y) {
+    game.nhDisplay?.setCursor?.(x - 1 - clipx, y + 1 - clipy);
 }
 
 // C ref: do.c goto_level():1720 `flush_screen(-1)  /* ensure all map flushes
@@ -8173,18 +8192,20 @@ export function reglyph_remembered_darkroom() {
 // gm_symchange), glyphs.c reset_customcolors() — remembered map glyphs are glyph
 // NUMBERS in C, so loading a different symset (or toggling `customcolors`)
 // re-renders every remembered square at the next docrt().  This port keeps
-// remembered squares as rendered cells, so each remembered terrain cell that the
-// OLD symset / customcolors state drew is re-rendered under the NEW one.  Cells
-// holding objects, piles or engravings are independent of both.
-export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors = true, oldOverride) {
+// remembered squares as rendered cells, so each remembered terrain or engraving
+// cell that the OLD symset / customcolors state drew is re-rendered under the
+// NEW one (S_engroom/S_engrcorr are cmap symbols too).  Cells holding objects
+// or piles are independent of both.
+export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors, oldOverride, oldCustomSymbols) {
     const key = rogue ? 'roguesymset' : 'symset';
     const okey = rogue ? 'roguesymoverride' : 'symoverride';
     const newName = game[key];
     const newOverride = game[okey];
     if (oldOverride === undefined) oldOverride = newOverride;
     game.flags = game.flags || {};
-    const newCustomColors = game.flags.customcolors;
+    const newCustomColors = game.flags.customcolors, newCustomSymbols = game.flags.customsymbols;
     if (oldName === newName && (oldCustomColors !== false) === (newCustomColors !== false)
+        && (oldCustomSymbols !== false) === (newCustomSymbols !== false)
         && JSON.stringify(oldOverride || {}) === JSON.stringify(newOverride || {})) return;
     const variants = (loc, x, y) => {
         const v = [terrain_glyph(loc, x, y)];
@@ -8195,6 +8216,7 @@ export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors = tru
             v.push(corr_glyph_cell(false), corr_glyph_cell(true));
         else if (loc.typ === SDOOR || (loc.typ >= VWALL && loc.typ <= TRWALL))
             for (let idx = S_vwall; idx <= S_trwall; idx++) v.push(wall_cmap_glyph(idx));
+        if (loc.typ === CORR || loc.typ === ROOM || loc.typ === ICE) v.push(engraving_glyph(loc));
         return v;
     };
     const levels = [game.level];
@@ -8206,20 +8228,24 @@ export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors = tru
             for (let y = 0; y < ROWNO; y++) {
                 const loc = lvl.at(x, y);
                 const rg = loc?.remembered_glyph;
-                if (!rg || rg.objotyp || rg.pile || rg.bwEngr || rg.hallucotyp != null) continue;
+                if (!rg || rg.objotyp || rg.pile || rg.hallucotyp != null) continue;
                 game[key] = oldName;
                 game[okey] = oldOverride;
                 game.flags.customcolors = oldCustomColors;
+                game.flags.customsymbols = oldCustomSymbols;
                 const olds = variants(loc, x, y);
                 game[key] = newName;
                 game[okey] = newOverride;
                 game.flags.customcolors = newCustomColors;
+                game.flags.customsymbols = newCustomSymbols;
                 // A remembered S_darkroom keeps CLR_BLACK, not the lit floor colour.
                 const i = olds.findIndex((g) => g.ch === rg.ch && !!g.dec === !!rg.decgfx
+                                                && !!g.bwEngr === !!rg.bwEngr
                                                 && (rg.darkroom || g.color === rg.color));
                 if (i < 0) continue;
                 const g = variants(loc, x, y)[i];
-                loc.remembered_glyph = { ...rg, ch: g.ch, color: rg.darkroom ? rg.color : g.color, decgfx: g.dec, wall: !!g.wall, bars: !!g.bars };
+                loc.remembered_glyph = { ...rg, ch: g.ch, color: rg.darkroom ? rg.color : g.color, decgfx: g.dec,
+                    wall: !!g.wall, bars: !!g.bars, bwEngr: !!g.bwEngr };
             }
     }
 }
@@ -8428,12 +8454,14 @@ export function corr_glyph_cell(litcorr) {
 }
 
 // The symbol the symset in effect gives a corridor cmap (null: the default '#').
+// A UTF8 set's U+ entries are glyphmap customizations only (symbols.c:638):
+// gs.showsyms[], which reset_glyphmap() compares, keeps the default.
 function corr_showsym(name) {
     const rogue = rogue_symset();
     const ov = rogue ? game.roguesymoverride : game.symoverride;
     if (ov?.[name]) return ov[name];
     const set = String((rogue ? game.roguesymset : game.symset) || '').toLowerCase();
-    return UTF8_SYMBOLS[set]?.[name] ?? SYMBOL_BYTES[set]?.[name] ?? null;
+    return SYMBOL_BYTES[set]?.[name] ?? null;
 }
 
 // C ref: display.c:2979 reset_glyphmap() — S_litcorr is drawn CLR_WHITE (instead

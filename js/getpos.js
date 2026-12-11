@@ -44,7 +44,7 @@ import {
 } from './const.js';
 import { NO_COLOR } from './terminal.js';
 import { selection_new, selection_setpoint, selection_getpoint } from './selvar.js';
-import { newsym, wall_angle, show_glyph_cell } from './display.js';
+import { newsym, wall_angle, show_glyph_cell, curs_map } from './display.js';
 import { cansee } from './vision.js';
 import { invocation_pos } from './trap.js';
 
@@ -490,7 +490,7 @@ export async function auto_describe(cx, cy) {
                  ? ' (invalid target)' : ''}`
             + `${(iflags_().getloc_travelmode && !(await is_valid_travelpt_(cx, cy)))
                  ? ' (no travel path)' : ''}`);
-        curs_(cx, cy);
+        curs_map(cx, cy);
         await flush_screen_(0);
     }
 }
@@ -544,15 +544,10 @@ async function do_screen_description_(cc, ter_typ, glyph, out_str) {
 
 // C ref: pline.c custompline(pflags, fmt, ...) / display.c curs(window, x, y) /
 // flush_screen(cursor_on_u).  update_topl()/flush_screen() in js/display.js are
-// the live pair; the cursor placement getpos uses is
-// disp.setCursor(cx - 1, cy + 1) (see js/hack.js getpos_render).
+// the live pair; the cursor placement getpos uses is curs_map(cx, cy).
 async function custompline_(msg) {
     const { update_topl } = await import('./display.js');
     await update_topl(msg);
-}
-function curs_(cx, cy) {
-    const disp = game.nhDisplay;
-    if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
 }
 async function flush_screen_(mode) {
     const { flush_screen } = await import('./display.js');

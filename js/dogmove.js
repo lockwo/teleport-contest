@@ -567,12 +567,13 @@ function heroInvent() {
     return game.invent || game.gi?.invent || [];
 }
 
-// C ref: dogmove.c dog_goal — `for (t = gf.ftrap; ...) if (t->ttyp==MAGIC_PORTAL)`
+// C ref: dogmove.c:597 dog_goal — `for (t = gf.ftrap; ...) if (t->ttyp==MAGIC_PORTAL)`
 // Consumes no RNG; just decides whether the pet should follow closely because
-// the hero is on/next to a magic portal.
+// the hero is on/next to a magic portal.  gf.ftrap is newest first; level.traps
+// is append-ordered.
 function nearMagicPortal() {
     const u = game.u;
-    for (const t of (game.level?.traps || [])) {
+    for (const t of (game.level?.traps || []).toReversed()) {
         if (t.ttyp === MAGIC_PORTAL) {
             // distu(t.tx,t.ty) <= 2 (the first magic portal found ends the scan).
             return dist2(t.tx, t.ty, u.ux, u.uy) <= 2;

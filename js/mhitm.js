@@ -625,7 +625,10 @@ export async function monkilled_mm(mdef, adtyp, cause = '') {
     const { completelyburns, completelyrusts, completelyrots } = await import('./mondata.js');
     const disintegested = adtyp === AD_DGST || adtyp === -AD_RBRE
         || (adtyp === AD_FIRE && completelyburns(mdef.data));
-    await killMonster(mdef, !disintegested, be_sad, disintegested);
+    // gd.disintegested stays set after monkilled() (mon.c:3411); only xkilled()
+    // clears it (mon.c:3565).  mondead()'s vamprises() reads it (mon.c:2919).
+    game.disintegested = disintegested;
+    await killMonster(mdef, !disintegested, be_sad);
 
     if (!DEADMONSTER(mdef)) return;          /* life-saved */
     /* extra message if pet golem is completely destroyed; if not visible,
@@ -806,7 +809,7 @@ function accessible(x, y) {
 // mondead(): no corpse_chance() roll and no corpse.
 export async function mondied_mm(mdef) { return await killMonster(mdef); }
 export async function mondead_mm(mdef) { return await killMonster(mdef, false); }
-async function killMonster(mdef, withCorpse = true, be_sad = false, disintegested = false) {
+async function killMonster(mdef, withCorpse = true, be_sad = false) {
     /* the deferred pet message is set by minliquid() or monkilled() and is
        consumed (and printed after lifesaving) by mondead() itself */
     game.iflags = game.iflags || {};
@@ -815,14 +818,8 @@ async function killMonster(mdef, withCorpse = true, be_sad = false, disintegeste
     /* C leaves mx,my alone in remove_monster(); worm.js's local copy zeroes
        them for a long worm's head, so read them before mondead() */
     const mx0 = mdef.mx, my0 = mdef.my;
-    /* C ref: mon.c:3100 vamprises() reads gd.disintegested (set by monkilled) */
-    game.disintegested = disintegested;
     const { mondead } = await import('./mon.js');
-    try {
-        await mondead(mdef);
-    } finally {
-        game.disintegested = false;
-    }
+    await mondead(mdef);
     if (!DEADMONSTER(mdef)) return;          /* life-saved or revived */
     // C ref: mon.c:3181 mondied() — corpse_chance() runs AFTER mondead()'s
     // m_detach() has already dropped the inventory.  The dead monster's

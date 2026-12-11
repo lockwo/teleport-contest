@@ -2133,6 +2133,10 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
            custom glyph representations only; gs.showsyms[] (the ttychar compared
            below) keeps the default symbol. */
         if (glyph.kind === 'cmap' && is_utf8_marker(sym)) sym = defsyms[glyph.cmap]?.sym ?? sym;
+        /* C ref: display.c:2694 — ttychar is gs.showsyms[], the DEC meta byte
+           (curses S_corr \xe1), not the stripped letter this port draws, so it
+           never matches a monster or object class letter ('a' ants). */
+        if (glyph.kind === 'cmap' && glyph.dec) sym = showsym(SYM_OFF_P + glyph.cmap, sym);
         /* C: ttychar is showsyms[cmap], i.e. the DEC meta code for a cmap the DECgraphics
            symset remaps.  This port draws water/lava, trees, bars and ladders as the
            bare letter (dec=false: the recorded decoder has no entry for them), so the
@@ -2293,9 +2297,11 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
 
         /* A DECgraphics-drawn cmap cell carries the symset's own code for that
            entry (altar \xfb), which this port stores as the bare char ('{'):
-           only the entry that was drawn matches it, never fountain/sink. */
+           it matches the entries the symset gives that code (pool, water, lava
+           and wall of lava all \xe0), never an unmapped fountain or sink. */
         if (looked && glyph?.dec
-            ? (cmap_symset_remapped(alt_i) && alt_i === glyph.cmap)
+            ? (cmap_symset_remapped(alt_i) && cmap_symset_remapped(glyph.cmap)
+               && showsym(alt_i + SYM_OFF_P, '') === showsym(glyph.cmap + SYM_OFF_P, ''))
             : sym === (looked ? showsym(alt_i + SYM_OFF_P, defsyms[alt_i].sym)
                               : defsyms[alt_i].sym)) {
             /* check if dark part of a room was already included above */
