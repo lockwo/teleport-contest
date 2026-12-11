@@ -750,7 +750,7 @@ export function maybe_set_terrain_effects(mon, oldmdat) {
     const above_water = (is_flyer_m(data) || is_floater(data)) && !steed_aloft;
     const was_above_water = oldmdat && (is_flyer_m(oldmdat) || is_floater(oldmdat)) && !steed_aloft;
     const can_drown = !cant_drown(mflags1_of(data));
-    if (!above_water || can_drown) game.level.terrain_fallout = mon.terrain_fallout = true;
+    if (!above_water || can_drown) game.level.pending_terrain_effects = mon.terrain_fallout = true;
     return (!above_water && (!oldmdat || !!was_above_water))
         || (can_drown && (!oldmdat || !!cant_drown(mflags1_of(oldmdat))));
 }
@@ -762,7 +762,7 @@ export async function terrain_effects() {
         if (!DEADMONSTER(mon)) await minliquid(mon);
         mon.terrain_fallout = false;
     }
-    game.level.terrain_fallout = false;
+    game.level.pending_terrain_effects = false;
 }
 
 /* guts of minliquid() */

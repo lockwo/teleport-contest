@@ -731,13 +731,13 @@ async function doengrave_sfx_item_WAN(de) {
         /* FALLTHROUGH */
     case 423: /*WAN_CANCELLATION*/ case 418: /*WAN_MAKE_INVISIBLE*/
         if (de.oep && de.oep.engr_type !== HEADSTONE) {
-            if (!Blind) await engravePline(`The engraving on the ${surface_of_hero()} vanishes!`), de.told = true;
+            if (!Blind) { await engravePline(`The engraving on the ${surface_of_hero()} vanishes!`); de.told = true; }
             de.dengr = true;
         }
         break;
     case 424: /*WAN_TELEPORTATION*/
         if (de.oep && de.oep.engr_type !== HEADSTONE) {
-            if (!Blind) await engravePline(`The engraving on the ${surface_of_hero()} vanishes!`), de.told = true;
+            if (!Blind) { await engravePline(`The engraving on the ${surface_of_hero()} vanishes!`); de.told = true; }
             de.teleengr = true;
         }
         break;

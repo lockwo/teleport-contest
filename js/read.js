@@ -2110,7 +2110,7 @@ export function erode_obj_text(otmp, buf) {
 }
 
 // C ref: read.c:100 tshirt_text() — shirt_msgs[], indexed by o_id.  No RNG.
-const SHIRT_MSGS = [
+const shirt_msgs = [
     "I explored the Dungeons of Doom and all I got was this lousy T-shirt!",
     'Is that Mjollnir in your pocket or are you just happy to see me?',
     "It's not the size of your sword, it's how #enhance'd you are with it.",
@@ -2185,7 +2185,7 @@ const SHIRT_MSGS = [
 ];
 export function tshirt_text(tshirt) {
     return erode_obj_text(tshirt,
-                          SHIRT_MSGS[(tshirt?.o_id | 0) % SHIRT_MSGS.length]);
+                          shirt_msgs[(tshirt?.o_id | 0) % shirt_msgs.length]);
 }
 
 // C ref: read.c:254 apron_text() — apron_msgs[], indexed by o_id.  No RNG.

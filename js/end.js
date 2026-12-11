@@ -1386,11 +1386,13 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         for (const l of lines) text_putstr(l);
         const npages = Math.max(1, Math.ceil(wrapped.length / PAGE));
         let ripCancelled = false;
+        // textwin_line(): under H_UTF8 the capture leaves each line's first cell blank.
+        const { textwin_line } = await deps();
         for (let p = 0; p < npages && !ripCancelled; p++) {
             disp.clearScreen();
             for (let i = 0; i < PAGE; i++) {
                 const t = wrapped[p * PAGE + i];
-                if (t) disp.putstr(0, i, t, NO_COLOR, 0);
+                if (t) disp.putstr(0, i, textwin_line(t), NO_COLOR, 0);
             }
             drawMore(ROWS - 1);
             ripCancelled = (await waitforspace()) === 27;

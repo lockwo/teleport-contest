@@ -20,7 +20,7 @@ import { HBlinded_hero, See_invisible_hero, Reflecting_hero, Deaf_hero, Passes_w
 import { Blind_telepat, Levitation_hero, Flying_hero, Half_spell_damage_hero, Wounded_legs_hero, Unchanging_hero } from './youprop.js';
 import { align_gname, align_str, roles, aligns } from './role.js';
 import { A_CG_CONVERT, A_CG_HELM_ON, A_CG_HELM_OFF, SICK_ALL, EXT_ENCUMBER, HVY_ENCUMBER, is_pool_or_lava } from './const.js';
-import { clear_flags, Sokoban } from './const.js';
+import { clear_flags, Sokoban, PLNMSG_OBJ_GLOWS } from './const.js';
 import { make_confused, make_sick, make_stoned, make_slimed } from './potion.js';
 import { summon_furies } from './makemon.js';
 import { retouch_equipment, confers_luck } from './artifact.js';
@@ -632,6 +632,7 @@ async function fix_curse_trouble(otmp, what) {
     const { Blindfolded_only } = await import('./insight.js');
     if (!Blind() || (otmp === game.ublindf && Blindfolded_only())) {
         await update_topl(`${what || await Yobjnam2_local(otmp, 'softly glow')} ${hcolor_amber()}.`);
+        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:365
         otmp.bknown = Hallucination() ? 0 : 1;
     }
     await uncurse(otmp);
@@ -994,20 +995,22 @@ async function pleased(g_align) {
                 let repair_buf = (uwep.oeroded || uwep.oeroded2)
                     ? ` and ${_inv.otense(uwep, 'are')} now as good as new` : '';
                 if (uwep.cursed) {
-                    if (!Blind())
+                    if (!Blind()) {
                         await update_topl(`${await Yobjnam2_local(uwep, 'softly glow')} `
                             + `${hcolor('amber')}${repair_buf}.`);
-                    else
+                        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1184
+                    } else
                         await You_feel(`the power of ${u_gname()} `
                             + `over ${_inv.yname(uwep)}.`);
                     await uncurse(uwep);
                     uwep.bknown = 1;
                     repair_buf = '';
                 } else if (!uwep.blessed) {
-                    if (!Blind())
+                    if (!Blind()) {
                         await update_topl(`${await Yobjnam2_local(uwep, 'softly glow')} `
                             + `with ${an(hcolor('light blue'))} aura${repair_buf}.`);
-                    else
+                        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1196
+                    } else
                         await You_feel(`the blessing of ${u_gname()} `
                             + `over ${_inv.yname(uwep)}.`);
                     await bless(uwep);
@@ -1079,6 +1082,7 @@ async function pleased(g_align) {
                     && (otmp !== game.uarmh || game.uarmh.otyp !== HELM_OF_OPPOSITE_ALIGNMENT)) {
                     if (!Blind()) {
                         await update_topl(`${await Yobjnam2_local(otmp, 'softly glow')} ${hcolor('amber')}.`);
+                        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1299
                         otmp.bknown = 1;
                         any++;
                     }
@@ -2038,7 +2042,12 @@ export async function dosacrifice() {
 
     const { floorfood } = await import('./eat.js');
     const otmp = await floorfood('sacrifice', 1);
-    if (!otmp) return 0; // ECMD_OK
+    if (!otmp) {
+        // C ref: pray.c:1871-1872 returns ECMD_OK (not ECMD_CANCEL) when
+        // floorfood() yields nothing, so [offer] stays in CQ_REPEAT for ^A.
+        game.context._getobj_cancelled = false;
+        return 0; // ECMD_OK
+    }
 
     if (otmp.otyp === AMULET_OF_YENDOR) {
         if (!highaltar) {
