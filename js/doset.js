@@ -106,7 +106,7 @@ async function runSymbolSetHandler(rogue = false) {
     (game.flags ||= {})[`${key}_name`] = game[key];
     // C ref: symbols.c load_symset()/assign_graphics() -> reset_glyphmap(gm_symchange)
     delete game._glyphmapUseColor;
-    reglyph_remembered_terrain(rogue, oldDrawingSet);
+    reglyph_remembered_terrain(rogue, oldDrawingSet, game.flags?.customcolors, undefined, game.flags?.customsymbols);
     await docrt();
 }
 
@@ -1455,11 +1455,12 @@ async function dosetSimpleLoop() {
             // PICK_ONE boolean: parseoptions toggles it.  The simple menu emits
             // no top-line "toggled" message (give_opt_msg is FALSE) — the menu
             // simply re-renders with the new value.
-            const wasCustomColors = game.flags?.customcolors;
+            const wasCustomColors = game.flags?.customcolors, wasCustomSymbols = game.flags?.customsymbols;
             toggleSimpleBool(it.name);
-            // C ref: options.c reset_needed_visuals() -> reset_customcolors()
-            if (it.name === 'customcolors')
-                reglyph_remembered_terrain(false, game.symset, wasCustomColors);
+            // C ref: options.c reset_needed_visuals() -> reset_customcolors(),
+            // reset_customsymbols()
+            if (it.name === 'customcolors' || it.name === 'customsymbols')
+                reglyph_remembered_terrain(false, game.symset, wasCustomColors, undefined, wasCustomSymbols);
             // C ref: options.c doset_simple() — after each pick, if the toggled
             // option set go.opt_need_redraw (hilite_pet & other map-display
             // options), flush_screen(1) redraws the map.  Recompute the cell
@@ -1699,10 +1700,10 @@ async function dosetPass(skiphelp) {
                 continue;
             }
             const wasOff = !liveOptValue(e.name, e.body).on;
-            const wasCustomColors = game.flags?.customcolors;
+            const wasCustomColors = game.flags?.customcolors, wasCustomSymbols = game.flags?.customsymbols;
             applyBooleanToggle(e.name, wasOff);
-            if (e.name === 'customcolors')
-                reglyph_remembered_terrain(false, game.symset, wasCustomColors);
+            if (e.name === 'customcolors' || e.name === 'customsymbols')
+                reglyph_remembered_terrain(false, game.symset, wasCustomColors, undefined, wasCustomSymbols);
             game._optStatusPainted = true;
             if (REDRAW_ON_TOGGLE.has(e.name)) game._optNeedRedraw = true;
             if (!game.flags.give_opt_msg_off)

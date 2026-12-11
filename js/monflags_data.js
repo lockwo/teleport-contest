@@ -250,6 +250,7 @@ export const MS_PRIEST = 41;
 export const MS_LEADER = 36;
 export const MS_NEMESIS = 37;
 export const MS_GUARDIAN = 38;
+export const MS_ANIMAL = 17;
 
 // ptr->msound (mons[].msound) — peace_minded()'s leader/guardian/nemesis
 // short-circuits key off this scalar field directly, not a bitmask.

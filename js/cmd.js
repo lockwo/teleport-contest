@@ -26,7 +26,7 @@ import { ddoinv, dismiss_invent_screen, dolook,
          renderWindowScreen, renderMenuLines, ECMD_NOTHANDLED, describe_decor,
          dotypeinv, doprtool, nohands_youmonst, notake_youmonst, wiz_identify,
          xname, otense, inv_cnt, invlet_basic, splitobj, freeinv, obj_doname, ansimpleoname,
-         obj_extract_self, youmonst_data_pub, carried_weight } from './invent.js';
+         obj_extract_self, youmonst_data_pub, carried_weight, worn_extrinsic } from './invent.js';
 import { makeplural } from './plural.js';
 import { the, The } from './objnam.js';
 import { WEAPON_CLASS, SCROLL_CLASS, objects as OBJECTS, KICKING_BOOTS, BOULDER, place_object, STATUE,
@@ -88,6 +88,7 @@ import { engr_at, wipe_engr_at, doengrave, can_reach_floor,
 import { depth as depth_of_level } from './hacklib.js';
 import { builds_up, level_difficulty, surface, earth_sense, has_ceiling } from './dungeon.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
+import { JUMPING } from './const.js';
 import { LEG, VIBRATING_SQUARE, HEADSTONE, WT_ELF, PARANOID_TRAP, MIGR_RANDOM, ROLL, LAUNCH_KNOWN } from './const.js';
 // C ref: dokick.c — the whole ^D command (kick_dumb/kick_ouch/kick_door/
 // kick_nondoor/dokick).  cmd.js <-> dokick.js is a cycle, but every name
@@ -133,7 +134,7 @@ import { trap_to_glyph } from './display.js';
 import { dist2 } from './hacklib.js';
 import { M1_HUMANOID, M1_AMORPHOUS, M1_UNSOLID } from './monflags_data.js';
 import { can_saddle } from './makemon.js';
-import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE } from './terminal.js';
+import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { create_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, menu_ctx } from './windows.js';
 
 // C ref: hack.c maybe_smudge_engr() — when the hero walks/rushes from (x1,y1)
@@ -1052,7 +1053,9 @@ export async function rhack(key) {
         if (!replay) game._parse_cleared_topl = !!game._pending_message && !staleTopl;
         // A canned key was never read from the player (no parse(), so no
         // clear_nhwindow(WIN_MESSAGE)): the previous command's message stays up.
-        if (!canned && !staleTopl) game._pending_message = '';
+        // The wipe also takes the cells a dropped high byte had kept (a look-at
+        // line's symbol), so a ^P recall of that line shows them blank.
+        if (!canned && !staleTopl) { game._pending_message = ''; game._toplCells = null; }
         // The top line was acknowledged by this keystroke; reset the topl
         // NEED_MORE state so the next turn's messages start a fresh line
         // (C ref: topl.c clears toplin when the player's input is read).
@@ -1608,6 +1611,7 @@ export async function rhack(key) {
         // no time (reset_cmd_vars(TRUE); res = ECMD_OK).
         if (game.u?.uz?.dnum === game.tutorial_dnum) {
             game.context.move = 0;
+            game.context._getobj_cancelled = true; /* reset_cmd_vars(TRUE) clears CQ_REPEAT */
         } else {
             const { dosave } = await import('./save.js');
             await dosave();
@@ -1784,11 +1788,14 @@ export async function rhack(key) {
             const res = await wiz_level_tele((q) => hooked_tty_getlin(q, null));
             // C ref: cmd.c:3814 rhack() — an ECMD_OK result runs
             // reset_cmd_vars(gm.multi < 0), whose `gm.multi = 0` cancels the
-            // multi = -1 that savelife() sets when "Go to Nowhere" is survived.
+            // multi = -1 that savelife() sets when "Go to Nowhere" is survived,
+            // and whose cmdq_clear(CQ_REPEAT) leaves nothing for ^A.
             if (res === 1) game.context.move = 1;
             else {
-                const arrival_multi = game._wiz_goto_done ? (game._wiz_goto_multi | 0) : 0;
+                const arrived = game._wiz_goto_done;
+                const arrival_multi = arrived ? (game._wiz_goto_multi | 0) : 0;
                 game._wiz_goto_done = false;
+                if (!arrived && game.multi < 0) game.context._getobj_cancelled = true;
                 reset_cmd_vars(game.multi < 0);
                 if (arrival_multi < 0) game.multi = arrival_multi;
             }
@@ -1883,7 +1890,7 @@ export async function rhack(key) {
         // TIME|CANCEL (time passes, but the pending g/G prefix is wiped).
         const rD = await doddrop();
         game.context.move = 0;
-        if ((rD & 6) !== 0) { cmdVarsReset = true; game.multi = 0; }
+        if ((rD & 6) !== 0) { cmdVarsReset = game.context._cmdq_reset = true; game.multi = 0; }
         if ((rD & 1) !== 0) game.context.move = 1;
     } else if (ch === '!') {
         // C ref: cmd.c { '!', "shell", dosh_core, IFBURIED | GENERALCMD | NOFUZZERCMD }.
@@ -1972,7 +1979,8 @@ export async function rhack(key) {
         // make_engr_at) and runs it as a one-action occupation; we model the
         // single-action completion inline and pass a turn (ECMD_TIME) so
         // monsters move once.
-        game.context.move = (await doengrave()) === 1 ? 1 : 0;
+        // A cancelled or failed engrave clears CQ_REPEAT (cmd.c rhack():3810).
+        game.context.move = ecmd_note(await doengrave()) === 1 ? 1 : 0;
         // C ref: cmd.c rhack():3814-3816 — doengrave() returns ECMD_OK (the
         // engrave occupation is only set up), so reset_cmd_vars(gm.multi < 0)
         // runs and its `gm.multi = 0` cancels a multi = -1 left by savelife()
@@ -2367,7 +2375,9 @@ export async function rhack(key) {
     // Do not infer ECMD_OK from context.move here: deferred_goto arrival
     // effects and timed commands can clear it while leaving multi negative.
     // The no-time handler must capture its result before those effects.
-    const getobjCancelled = !!game.context._getobj_cancelled && !game.context.move;
+    // _cmdq_reset: a count result whose CANCEL/FAIL bits reset even with time spent.
+    const getobjCancelled = (!!game.context._getobj_cancelled && !game.context.move) || !!game.context._cmdq_reset;
+    game.context._cmdq_reset = false;
     const itemactionRepeat = game._itemaction_repeat;
     game._itemaction_repeat = false;
     game.context._getobj_cancelled = false;
@@ -2396,7 +2406,12 @@ export async function rhack(key) {
         // it; only the command it eventually prefixes gets recorded.
         const isPrefixCmd = !npExt && !bindExt && !!(repeatBind?.flags & PREFIXCMD);
         const midRepeat = cmdq_of(CQ_REPEAT).splice(repeatMark);
-        if (repeatName === 'doextcmd') {
+        if (itemactionRepeat) {
+            // C records a queued (CQ_CANNED) command in its own later rhack()
+            // call, after a #command's post-execution ext_tlist entry, so that
+            // recording is final. Consume it even when this command was canceled.
+            cmdq_of(CQ_REPEAT).push(...midRepeat);
+        } else if (repeatName === 'doextcmd') {
             // C ref: cmd.c rhack():3734-3760 -- doextcmd clears CQ_REPEAT, then
             // (ge.ext_tlist) the command it ran is added post-execution and
             // shifted to the front, behind which sit the keys its prompts queued.
@@ -2408,10 +2423,6 @@ export async function rhack(key) {
             // reset_cmd_vars(TRUE) AFTER the ext_tlist recording, so nothing stays queued.
             if (game._ext_tlist && !game.context._pfx_rejected)
                 cmdq_of(CQ_REPEAT).push({ typ: CMDQ_EXTCMD, ec_entry: { ef_txt: game._ext_tlist } }, ...mid);
-        } else if (itemactionRepeat) {
-            // C records the queued item action in its own rhack() call.
-            // Consume that ownership even when this command was canceled.
-            cmdq_of(CQ_REPEAT).push(...midRepeat);
         } else if (repeatName !== 'do_repeat' && !isPrefixCmd) {
             if (!game.context._prefix_seen && !mPrefixSeen) cmdq_of(CQ_REPEAT).length = 0;
             // C queues the function, not the bound parameter. Re-resolving a
@@ -2911,7 +2922,7 @@ export async function getdir(s) {
     // C ref: cmd.c getdir() `if (!gi.in_doagain) cmdq_add_key(CQ_REPEAT,
     // dirsym);` — queue this answer (valid or not) behind the command key so
     // a LATER #repeat replays it instead of re-prompting.
-    if (!game.in_doagain) cmdq_add_key(CQ_REPEAT, key);
+    if (!game.in_doagain) cmdq_add_key(CQ_REPEAT, key, true);
     return getdir_answer(key, s);
 }
 
@@ -3553,7 +3564,14 @@ export async function pick_lock(pick) {
 
     // get_adjacent_loc(NULL, "Invalid location!", u.ux, u.uy, &cc):
     const dir = await getdir();
-    if (!dir) { await pline('Never mind.'); return PICKLOCK_DID_NOTHING; }
+    if (!dir) {
+        // C ref: cmd.c:3954-3956 get_adjacent_loc() returns 0 after "Never
+        // mind."; pick_lock() then returns PICKLOCK_DID_NOTHING (ECMD_OK), so
+        // CQ_REPEAT keeps [apply, <item>, <key>]; getdir() flagged a cancel.
+        game.context._getobj_cancelled = false;
+        await pline('Never mind.');
+        return PICKLOCK_DID_NOTHING;
+    }
     const cx = u.ux + dir.dx, cy = u.uy + dir.dy;
     if (!isok(cx, cy)) { await pline('Invalid location!'); return PICKLOCK_DID_NOTHING; }
 
@@ -6153,16 +6171,6 @@ async function look_here_after_move(x, y, _pickedSome = false, skipDfeature = fa
     await inv.look_here(objCount, (_pickedSome ? 1 : 0) | (skipDfeature ? 2 : 0));
 }
 
-// Object name with article for the "You see here" line (C: doname()).  The
-// shared floor namer includes corpse species and "partly eaten" status.
-async function objDoname(obj) {
-    // C doname() gives "N <plural>" for a stack, "a <name>" for a single item.
-    try {
-        if (floor_object_name) return floor_object_name(obj);
-    } catch (_e) { /* fall through */ }
-    return 'an object';
-}
-
 // C ref: hack.c:2945 — "your tread on the ground may disturb the slumber of
 // nearby zombies" (domove_core's common tail).
 function hero_tread_disturbs_zombies() {
@@ -7118,18 +7126,24 @@ const spkeys_binds = [
 // (msghist(): cw->data[]/maxrow/maxcol, filled by remember_topl()).  The
 // Single and combination modes allow ^P to advance history at a wrapped More.
 export async function doprev_message() {
-    const { msghist, is_dec_prefix_msg, put_topl_line, expand_utf8_markers } = await import('./display.js');
+    const { msghist, put_topl_line, expand_utf8_markers, utf8_symhandling } = await import('./display.js');
     const { tty_text_window } = await import('./invent.js');
     const h = msghist();
     const mode = String(game.iflags?.prevmsg_window ?? 's')[0].toLowerCase();
     const toplines = game._toplines || '';
+    // C ref: cmd.c parse():5147 clear_nhwindow(WIN_MESSAGE) wiped a non-empty
+    // top line (wintty.c home(); cl_end()) before this command ran, so cells
+    // the first redotoplin() skips show blank, not the line drawn before.
+    let parseCleared = !!game._parse_cleared_topl;
     // C ref: topl.c redotoplin(str) — put `str` back on the topline; a message
     // that wraps onto a second row blocks on --More-- at once.
     const redotoplin = async (str) => {
+        if (parseCleared && game.nhDisplay?.setCell)
+            for (let x = 0; x < game.nhDisplay.cols; x++) game.nhDisplay.setCell(x, 0, ' ', NO_COLOR, 0);
+        parseCleared = false;
         // C ref: recorder topl.c:350 and termcap.c:842: a signed symbol
-        // byte advances the cursor without overwriting the previous cell.
-        if (str && (Object.values(DEC_TO_UNICODE).includes(str[0]) || is_dec_prefix_msg(str)))
-            str = '\x80' + str.slice(1);
+        // byte (a look-at line's raw prefix) advances the cursor without
+        // overwriting the previous cell.
         str = expand_utf8_markers(str, '\x80');
         // C redotoplin() calls putsyms(): hard-wrap at CO-1, including the
         // unwrapped query+answer stored by getline.c:81.
@@ -7160,26 +7174,23 @@ export async function doprev_message() {
     // C ref: wintty.c tty_putstr() NHW_MENU: each putstr() line is compress_str()'d
     // (a wrapped topline's '\n' becomes one space, runs of spaces collapse) and
     // broken at the last space before CO.
-    // The history ring holds the glyph char putmixed() decoded into the line
-    // (a high-bit DECgraphics byte); a menu/text window writes it raw with no
-    // SO shift, which the recorded terminal shows as a blank cell.
-    const DEC_GLYPH_RE = new RegExp(`[${Object.values(DEC_TO_UNICODE).join('')}]`, 'g');
+    // A look-at line in the ring starts with putmixed()'s raw symbol byte(s); a
+    // menu/text window writes them with no SO shift, which the recorded terminal
+    // shows as blank cells (process_text_window() under H_UTF8: see textwin_line()).
+    const keepLead = utf8_symhandling() ? /^([\xc0-\xf7][\x80-\xbf]*)?/ : /^/;
     // Returns { lines, maxcol }: cw->maxcol is raised by each line's unbroken
     // strlen()+1, which decides the window's offx in tty_display_nhwindow.
     const putstr_wrapped = (lines) => {
         const out = [];
         let maxcol = 0;
-        for (const ln of lines) {
-            // C ref: tty_putstr() compress_str()s the line while its prefix is still
-            // the (non-space) glyph byte, so the run of spaces after it collapses to
-            // one instead of being dropped as leading blanks.  The byte only shows as
-            // a blank once drawn.
-            const start = out.length;
-            maxcol = Math.max(maxcol, tty_putstr_text(out, ln));
-            if (is_dec_prefix_msg(ln) && out.length > start)
-                out[start] = ' ' + out[start].slice(1);
-        }
-        return { lines: out.map((t) => t.replace(DEC_GLYPH_RE, ' ')), maxcol };
+        // C ref: tty_putstr() compress_str()s the line while its prefix is still
+        // the (non-space) glyph byte, so the run of spaces after it collapses to
+        // one instead of being dropped as leading blanks.
+        for (const ln of lines) maxcol = Math.max(maxcol, tty_putstr_text(out, ln));
+        return { lines: out.map((t) => {
+            const lead = keepLead.exec(t)[0];
+            return lead + t.slice(lead.length).replace(/[\x80-\xff]/g, ' ');
+        }), maxcol };
     };
     const step_back = () => {
         h.maxcol--;
@@ -7195,22 +7206,28 @@ export async function doprev_message() {
             i = (i + 1) % h.rows;
         } while (i !== h.maxcol);
         lines.push(toplines);
-        { const w = putstr_wrapped(lines); await tty_text_window(w.lines, w.maxcol); }
+        const w = putstr_wrapped(lines);
+        return tty_text_window(w.lines, w.maxcol);
     };
     if (mode === 'f') {
         await full_window();
     } else if (mode === 'c') {
+        // C ref: topl.c:46,54 `ttyDisplay->dismiss_more = C('p')` stays set while a
+        // later pass shows the history window, so ^P at its --More-- pages on and,
+        // dismissing the last page, repeats the loop (morc == ^P).
         let key;
         do {
             key = 0;
             if (h.maxcol === h.maxrow) {
                 key = await redotoplin(toplines);
+                game._dismissMore = 16;
                 step_back();
             } else if (h.maxcol === h.maxrow - 1) {
                 key = await redotoplin(h.data[h.maxcol] || '');
+                game._dismissMore = 16;
                 step_back();
             } else {
-                await full_window();
+                key = await full_window();
             }
         } while (key === 16);
     } else if (mode !== 's') {            /* reversed */
@@ -7853,6 +7870,7 @@ export async function makemap_prepost(pre, wiztower) {
         await flush_screen(1);
         await deliver_splev_message();   /* level entry */
         await check_special_room(false); /* room entry */
+        await (await import('./do.js')).insurance_checkpoint(); /* cmd.c:1069-1071 save_currentstate() */
     }
 }
 function cmd_on_level(a, b) {
@@ -9210,6 +9228,13 @@ export async function dotherecmdmenu() {
     return (ch && ch !== '\0' && ch !== '\x1b') ? ECMD_TIME : ECMD_OK;
 }
 
+// C ref: cmd.c:4332 doherecmdmenu() — the #herecmdmenu command.
+export async function doherecmdmenu() {
+    const ch = await here_cmd_menu();
+
+    return (ch && ch !== '\0' && ch !== '\x1b') ? ECMD_TIME : ECMD_OK;
+}
+
 // C ref: cmd.c:4378 enum menucmd — the [t]herecmdmenu actions.
 const MCMD_NOTHING = 0, MCMD_OPEN_DOOR = 1, MCMD_LOCK_DOOR = 2,
       MCMD_UNTRAP_DOOR = 3, MCMD_KICK_DOOR = 4, MCMD_CLOSE_DOOR = 5,
@@ -9220,9 +9245,11 @@ const MCMD_NOTHING = 0, MCMD_OPEN_DOOR = 1, MCMD_LOCK_DOOR = 2,
       MCMD_DOWN = 19, MCMD_DISMOUNT = 20, MCMD_MONABILITY = 21,
       MCMD_PICKUP = 22, MCMD_LOOT = 23, MCMD_TIP = 24, MCMD_EAT = 25,
       MCMD_DROP = 26, MCMD_REST = 27, MCMD_LOOK_HERE = 28, MCMD_LOOK_AT = 29,
-      MCMD_ATTACK_NEXT2U = 30, MCMD_UNTRAP_HERE = 31, MCMD_OFFER = 32,
-      MCMD_INVENTORY = 33, MCMD_CAST_SPELL = 34, MCMD_THROW_OBJ = 35,
-      MCMD_TRAVEL = 36;
+      MCMD_PRAY = 30, MCMD_ENGRAVE = 31, MCMD_ATTRIBUTES = 32,
+      MCMD_PREVIOUS_MESSAGES = 33, MCMD_ATTACK_NEXT2U = 34,
+      MCMD_UNTRAP_HERE = 35, MCMD_OFFER = 36, MCMD_INVENTORY = 37,
+      MCMD_CAST_SPELL = 38, MCMD_JUMP = 39, MCMD_THROW_OBJ = 40,
+      MCMD_TRAVEL = 41;
 
 // C ref: cmd.c:4421 mcmd_addmenu(win, act, txt).
 export function mcmd_addmenu(win, act, txt) {
@@ -9274,18 +9301,18 @@ export async function there_cmd_menu_self(win, x, y, act) {
     const pile = objects_at(x, y) || [];
     const otmp = pile[0];
     if (otmp) {
-        buf = `Pick up ${pile.length > 1 ? 'items' : await objDoname(otmp)}`;
+        buf = `Pick up ${pile.length > 1 ? 'items' : obj_doname(otmp)}`;
         mcmd_addmenu(win, MCMD_PICKUP, buf), ++K;
 
         if (cmd_Is_container(otmp)) {
-            buf = `Loot ${await objDoname(otmp)}`;
+            buf = `Loot ${obj_doname(otmp)}`;
             mcmd_addmenu(win, MCMD_LOOT, buf), ++K;
 
-            buf = `Tip ${await objDoname(otmp)}`;
+            buf = `Tip ${obj_doname(otmp)}`;
             mcmd_addmenu(win, MCMD_TIP, buf), ++K;
         }
         if (otmp.oclass === FOOD_CLASS_CMD) {
-            buf = `Eat ${await objDoname(otmp)}`;
+            buf = `Eat ${obj_doname(otmp)}`;
             mcmd_addmenu(win, MCMD_EAT, buf), ++K;
         }
     }
@@ -9297,6 +9324,10 @@ export async function there_cmd_menu_self(win, x, y, act) {
     mcmd_addmenu(win, MCMD_REST, 'Rest one turn'), ++K;
     mcmd_addmenu(win, MCMD_SEARCH, 'Search around you'), ++K;
     mcmd_addmenu(win, MCMD_LOOK_HERE, 'Look at what is here'), ++K;
+    mcmd_addmenu(win, MCMD_PRAY, 'Pray here'), ++K;
+    mcmd_addmenu(win, MCMD_ENGRAVE, 'Engrave here'), ++K;
+    mcmd_addmenu(win, MCMD_ATTRIBUTES, 'View attributes'), ++K;
+    mcmd_addmenu(win, MCMD_PREVIOUS_MESSAGES, 'Access memories'), ++K;
 
     if (num_spells() > 0)
         mcmd_addmenu(win, MCMD_CAST_SPELL, 'Cast a spell'), ++K;
@@ -9306,6 +9337,8 @@ export async function there_cmd_menu_self(win, x, y, act) {
             mcmd_addmenu(win, MCMD_UNTRAP_HERE,
                          'Attempt to disarm trap'), ++K;
     }
+    if (u.uprops?.HJumping || worn_extrinsic(JUMPING))   /* C: Jumping */
+        mcmd_addmenu(win, MCMD_JUMP, 'Jump'), ++K;
     return K;
 }
 
@@ -9591,7 +9624,7 @@ export function act_on_act(act, dx, dy) {
         cmdq_add_key(CQ_CANNED, 'y'); /* "There is foo here; eat it?" */
         break;
     case MCMD_DROP:
-        cmdq_add_ec(CQ_CANNED, 'dodrop');
+        cmdq_add_ec(CQ_CANNED, 'doddrop');
         break;
     case MCMD_INVENTORY:
         cmdq_add_ec(CQ_CANNED, 'ddoinv');
@@ -9606,6 +9639,18 @@ export function act_on_act(act, dx, dy) {
         game.clicklook_cc = { x: u.ux + dx, y: u.uy + dy };
         cmdq_add_ec(CQ_CANNED, 'doclicklook');
         break;
+    case MCMD_PRAY:
+        cmdq_add_ec(CQ_CANNED, 'dopray');
+        break;
+    case MCMD_ENGRAVE:
+        cmdq_add_ec(CQ_CANNED, 'doengrave');
+        break;
+    case MCMD_ATTRIBUTES:
+        cmdq_add_ec(CQ_CANNED, 'doattributes');
+        break;
+    case MCMD_PREVIOUS_MESSAGES:
+        cmdq_add_key(CQ_CANNED, 0x10); /* C('p') */
+        break;
     case MCMD_UNTRAP_HERE:
         cmdq_add_ec(CQ_CANNED, 'dountrap');
         cmdq_add_dir(CQ_CANNED, 0, 0, 1);
@@ -9616,6 +9661,9 @@ export function act_on_act(act, dx, dy) {
         break;
     case MCMD_CAST_SPELL:
         cmdq_add_ec(CQ_CANNED, 'docast');
+        break;
+    case MCMD_JUMP:
+        cmdq_add_ec(CQ_CANNED, 'dojump');
         break;
     default:
         break;

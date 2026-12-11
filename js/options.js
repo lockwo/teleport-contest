@@ -2197,19 +2197,19 @@ function optfn_perminv_mode(o, negated, opts, op, result) {
             if (strncmpi_eq(op, m[0], ln) || strncmpi_eq(op, m[1], ln)
                 || op[0] === String.fromCharCode(48 + i)) {
                 result.iflags.perminv_mode = i;
-                result.iflags.perm_invent = i !== 0;
+                result.iflags.perm_invent = i !== InvOptNone;
                 break;
             }
         }
         if (i === PERMINV_MODES.length) {
             config_error_add(`Unknown ${o.name} parameter '${op}'`);
-            result.iflags.perminv_mode = 0;
+            result.iflags.perminv_mode = InvOptNone;
             result.iflags.perm_invent = false;
             return OPTN_SILENTERR;
         }
         keep(o, op, result);
     } else if (negated) {
-        result.iflags.perminv_mode = 0;
+        result.iflags.perminv_mode = InvOptNone;
         result.iflags.perm_invent = false;
         keep(o, false, result);
     }

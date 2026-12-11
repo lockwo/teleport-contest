@@ -196,14 +196,16 @@ function rest_engravings_fixup(engravings) {
 // restored flags comes out of the save file with the pantheon already chosen,
 // which is why the recorded Priest restore draws no randrole() even though a
 // fresh Priest game does.
-// Only the roll is mirrored for the gender: assigning the table's fixed gender
-// would make a restored game disagree with the newgame path (allmain.js's
-// role_init leaves quest_nemgend unset for the non-rolling roles), and the save
-// blob already carries whatever the saving segment computed.
+// Only the roll is mirrored for the gender, and it only consumes RNG:
+// restgamestate() reads the saved svq.quest_status after role_init()
+// (restore.c:605 vs :718), so the gender the saving segment computed, which
+// the save blob carries, wins.
 function role_init_on_restore() {
     quest_monster_fixups_for_role(game.initrole, name_to_pmidx, monster_by_pmidx);
-    if (quest_nemgend_or_null() == null)
-        game.quest_nemgend = (rn2(100) < 50) ? 1 : 0;
+    if (quest_nemgend_or_null() == null) {
+        const nemgend = (rn2(100) < 50) ? 1 : 0;
+        game.quest_nemgend ??= nemgend;
+    }
 }
 
 // C: `wizard` is flags.debug and `discover` is flags.explore; our options parser
@@ -366,6 +368,9 @@ const UNSAVED_GLOBALS = [
     '_pendingGrpNewsym', '_dismissMore', '_utf8Forget',
     /* botl.c gb.blstats[][BL_TERRAIN]: process state, zeroed at startup */
     '_terrainShown',
+    /* nhlua.c nhcore_call_available[]: file static, all TRUE again once
+       restore_luadata() runs l_nhcore_init() (nhlua.c:1506, :148) */
+    '_tutorial_gone',
 ];
 
 /* `fresh` is a shallow copy of `game` taken before the blob was spliced in. */
@@ -481,7 +486,7 @@ export async function dorestore() {
     const fresh = { ...game };
     const saved_symset = saved.symset, saved_roguesymset = saved.roguesymset;
     const saved_symoverride = saved.symoverride || {}, saved_roguesymoverride = saved.roguesymoverride || {};
-    const saved_customcolors = saved.flags?.customcolors;
+    const saved_customcolors = saved.flags?.customcolors, saved_customsymbols = saved.flags?.customsymbols;
     Object.assign(game, saved);
     game.extensions = keepExtensions;
     if (keepExtensions?.modules.length) restoreExtensionReflections();
@@ -556,6 +561,11 @@ export async function dorestore() {
     delete game._ate_brains;
     delete game._align_shift_moves;
     delete game._align_shift_lev;
+    // C ref: decl.c ga.A_first_hint / ga.A_second_hint (pickup.c:1335/1339,
+    // the full-menu 'A' hints) are process globals savegamestate() never
+    // writes: the restoring process counts from 0.  This port keeps them in
+    // game.gi, which the blob brings back.
+    if (game.gi) { delete game.gi.A_first_hint; delete game.gi.A_second_hint; }
     // C ref: decl.c gm.multi / gc.command_count / gc.cmd_key are process
     // globals that savegamestate() never writes, so a restored process starts
     // with no pending count: "3S" saved with gm.multi == 2 must not make the
@@ -672,8 +682,8 @@ export async function dorestore() {
     /* C stores remembered squares as glyph numbers, so a restoring process whose
        symset (or customcolors) differs from the saving one draws them with its own.
        This port stores rendered cells: re-render them from the saved process's names. */
-    reglyph_remembered_terrain(false, saved_symset, saved_customcolors, saved_symoverride);
-    reglyph_remembered_terrain(true, saved_roguesymset, saved_customcolors, saved_roguesymoverride);
+    reglyph_remembered_terrain(false, saved_symset, saved_customcolors, saved_symoverride, saved_customsymbols);
+    reglyph_remembered_terrain(true, saved_roguesymset, saved_customcolors, saved_roguesymoverride, saved_customsymbols);
     reglyph_remembered_darkroom();
     vision_reset();
     /* C ref: restore.c dorecover() — vision_reset() (which sets

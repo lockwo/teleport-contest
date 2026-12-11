@@ -53,7 +53,7 @@ import { monster_by_pmidx, pmname_of_pmidx } from './makemon.js';
 import { amorphous_flag, is_whirly, M1_SLITHY, throws_rocks_flag } from './monflags_data.js';
 import { roles, races } from './role.js';
 import { DATABASE_ENTRIES } from './data_base_data.js';
-import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE, CLR_WHITE, CLR_BRIGHT_GREEN } from './terminal.js';
+import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE, CLR_BRIGHT_GREEN } from './terminal.js';
 import { scrolltele } from './read.js';
 import { COLNO, ROWNO, STONE, ROOM, CORR, DOOR, ICE, STAIRS, LADDER, FOUNTAIN,
          POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
@@ -82,7 +82,7 @@ import { makeplural } from './plural.js';
 import { body_part } from './polyself.js';
 import { y_monnam, ARTICLE_A, ARTICLE_YOUR, SUPPRESS_SADDLE, hliquid } from './do_name.js';
 import { x_monnam } from './uhitm.js';
-import { displayed_corr_is_lit, stairway_at, canseemon_shared, bot, stairs_go_down, hero_glyph, hero_drawn_char, decgfxMapChar, status_cuts_snapshot, applyDisp, apply_status_cuts, wall_angle, textwin_line, forget_nul_cells, note_corner_window } from './display.js';
+import { displayed_corr_is_lit, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells, stairway_at, canseemon_shared, bot, stairs_go_down, hero_glyph, hero_drawn_char, decgfxMapChar, status_cuts_snapshot, applyDisp, apply_status_cuts, wall_angle, textwin_line, forget_nul_cells, note_corner_window, getpos_cliparound, curs_map } from './display.js';
 import { mflags1_of, mflags2_of, M1_TUNNEL, M1_NEEDPICK, M2_PNAME, is_hider_flag } from './monflags_data.js';
 import { l_nhcore_call } from './nhlua.js';
 import { newuhs } from './eat.js';
@@ -1446,8 +1446,7 @@ function look_coord_prefix(x, y, cmode, kitten) {
 async function gp_pline(msg, cx, cy) {
     await update_topl(msg);
     await flush_screen(1);
-    const disp = game.nhDisplay;
-    if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+    curs_map(cx, cy);
 }
 
 // C ref: pager.c:1670 what_is_a_location[] — getpos_help() compares the goal
@@ -1902,7 +1901,11 @@ function terrain_description(x, y, full = false) {
       if ((!_tm || (_tm & TER_TRP) || _shown) && loc.mapped_trap_ttyp
           && loc.remembered_glyph?.ch === loc.disp_ch)
           return trap_description(loc.mapped_trap_ttyp, x, y);
-      if (_t && _t.tseen) return trap_description(_t.ttyp, x, y); }
+      // C ref: pager.c lookat() describes glyph_at(): a seen trap that pool or
+      // lava covers (display.h covers_traps), or that terrain made over it
+      // hides, shows the terrain glyph and is described as that terrain.
+      if (_t && _t.tseen && !covers_objects(loc) && (_tm || loc.disp_ch === trap_glyph(_t).ch))
+          return trap_description(_t.ttyp, x, y); }
     const description = game.level?.mapDescriptions?.[`${x},${y}`];
     if (description) return description.text;
     // C ref: defsym.h rows 21/24 — a revealed engraving is DISPLAYED as
@@ -1932,7 +1935,7 @@ function terrain_description(x, y, full = false) {
         return dm & D_BROKEN ? 'broken door' : 'doorway';
     }
     // C ref: do_screen_description() dispatches on the DISPLAYED glyph: back_to_glyph()
-    // picks S_litcorr for `waslit || flags.lit_corridor` (drawn CLR_WHITE), and a
+    // picks S_litcorr for `waslit || flags.lit_corridor` and a
     // remembered lit corridor re-darkens to S_corr out of sight (newsym).
     if (typ === CORR) return displayed_corr_is_lit(loc) ? 'lit corridor' : 'corridor';
     if (typ === ROOM) {
@@ -2784,8 +2787,7 @@ async function getpos_render(message, cx, cy, hist = 'append', line = message) {
     // readchar() acknowledges descriptions, but a final "Done." has no read.
     game._toplin = message ? 1 : 0;
     await flush_screen(1);
-    const disp = game.nhDisplay;
-    if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+    curs_map(cx, cy);
     // C ref: topl.c redotoplin():139 — auto_describe()'s custompline() goes
     // through update_topl like any other message, so a description long enough
     // to word-wrap onto a second row blocks on --More-- right away (the long
@@ -3091,6 +3093,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
     // line's --More-- first.  When the tip WAS shown, show_goal_msg is set and
     // the loop's "Move cursor to ...:" pline (also routed through update_topl)
     // is what acknowledges this "(For instructions...)" line.
+    getpos_cliparound(cx, cy);    // C getpos.c:851
     if (verbose && game.flags?.verbose !== false) {
         await update_topl(`(For instructions type a '${cmd_visctrl(Cmd_spkey(NHKF.GETPOS_HELP))}')`);
         msgGiven = true;
@@ -3100,8 +3103,8 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             // past the last glyph the opening flush_screen(0) had to redraw).
             const pend = pending_glyph_cursor();
             await flush_screen(1);
-            const disp = game.nhDisplay;
-            if (disp?.setCursor) disp.setCursor(pend ? pend[0] : cx - 1, pend ? pend[1] : cy + 1);
+            if (pend) game.nhDisplay?.setCursor?.(pend[0], pend[1]);
+            else curs_map(cx, cy);
         }
     } else if (!showGoal && !hilitefn) {
         // C ref: getpos.c:853-854 always positions and flushes the map before
@@ -3109,8 +3112,8 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
         // Hilite callers already publish their forced glyph redraw and cursor.
         const pend = pending_glyph_cursor();
         await flush_screen(0);
-        const disp = game.nhDisplay;
-        if (disp?.setCursor) disp.setCursor(pend ? pend[0] : cx - 1, pend ? pend[1] : cy + 1);
+        if (pend) game.nhDisplay?.setCursor?.(pend[0], pend[1]);
+        else curs_map(cx, cy);
     }
 
     // C: auto_describe(cx,cy) — see getpos_describe().
@@ -3120,6 +3123,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
     let firstPass = true;
     let unknownMsg = null;
     for (;;) {
+        if (!firstPass) getpos_cliparound(cx, cy);    // C getpos.c:1146 nxtc:
         if (showGoal) {
             // C getpos.c:863 pline("Move cursor to %s:", goal) — a plain
             // pline(), so it concatenates onto any still-unacknowledged
@@ -3130,8 +3134,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             // blind replace is only safe for a fresh, non-pending topline.
             await update_topl(`Move cursor to ${goalText}:`);
             await flush_screen(1);
-            const disp = game.nhDisplay;
-            if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+            curs_map(cx, cy);
             showGoal = false;
         } else if (gp_iflags().autodescribe && !msgGiven) {
             // C getpos.c:865 auto_describe(cx, cy) at top of loop.
@@ -3148,7 +3151,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
                 if (botPending && disp?.setCursor) {
                     const lastRow = (disp.rows ?? 24) - 1;
                     disp.setCursor(game._statusFinalx?.[lastRow] | 0, lastRow);
-                } else if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+                } else curs_map(cx, cy);
             }
         } else if (!firstPass) {
             // C getpos.c `nxtc:` — curs(WIN_MAP, cx, cy) + flush_screen(0) after
@@ -3164,7 +3167,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             if (botPending && disp?.setCursor) {
                 const lastRow = (disp.rows ?? 24) - 1;
                 disp.setCursor(game._statusFinalx?.[lastRow] | 0, lastRow);
-            } else if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+            } else curs_map(cx, cy);
         }
         firstPass = false;
         // C getpos.c:882 readchar_poskey() -- sets input_state=getposInp
@@ -3185,7 +3188,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
                 k = typeof cq.key === 'number' ? cq.key : String(cq.key).charCodeAt(0);
             } else {
                 k = await readchar_core({});
-                if (gp_iflags().remember_getpos && !game.in_doagain) cmdq_add_key(CQ_REPEAT, k);
+                if (gp_iflags().remember_getpos && !game.in_doagain) cmdq_add_key(CQ_REPEAT, k, true);
             }
         }
         let ch = String.fromCharCode(k);
@@ -3464,7 +3467,7 @@ export async function do_farlook() {
     // as '/' ("<sym>        <class> (<lookat>)"), monsters included.
     const picked = look_pick_description(cc.x, cc.y);
     const desc = picked.text;
-    if (glyph_prefix_is_symset_meta(cc.x, cc.y)) note_dec_prefix_msg(desc);
+    note_dec_prefix_msg(picked.cell);
     // C ref: pager.c:1919 `putmixed(WIN_MESSAGE, 0, out_str)` — tty routes that
     // through update_topl(), so a description too wide for one row wraps and
     // blocks on --More-- before do_look returns.
@@ -3473,8 +3476,7 @@ export async function do_farlook() {
     // C ref: pager.c:1941 — quick (';') only consults data.base for the ':'
     // pick (LOOK_VERBOSE), and then without asking (chkfilDontAsk).
     if (picked.found === 1 && cc.pick === 3) await checkfile(picked.firstmatch, 2);
-    const disp = game.nhDisplay;
-    if (disp?.setCursor) disp.setCursor(cc.x - 1, cc.y + 1);
+    curs_map(cc.x, cc.y);
     game.context.move = 0;
 }
 
@@ -3687,12 +3689,13 @@ export async function reveal_terrain(which_subset) {
                     }
                 }
             }
-            // C ref: detect.c:2225-2279 -- a stripped object glyph on a spot whose
-            // lastseentyp[][] differs from its current typ (the object was mapped
-            // without update_lastseentyp, e.g. a boulder seen from afar) becomes
-            // back_to_glyph() of the LAST SEEN terrain, STONE (blank) if never set.
-            if (!full && rg && rg.objotyp != null && !keep_objs && !isHero
-                && !loc.invisMon
+            // C ref: detect.c:2225-2279 -- a stripped object or trap glyph on a
+            // spot whose lastseentyp[][] differs from its current typ (mapped
+            // without update_lastseentyp, e.g. a boulder seen from afar or a
+            // Sokoban hole) becomes back_to_glyph() of the LAST SEEN terrain,
+            // STONE (blank) if never set.
+            if (!full && rg && ((rg.objotyp != null && !keep_objs) || (!keep_traps && remembered_trap))
+                && !isHero && !loc.invisMon
                 && (game.lastseentyp?.[x]?.[y] ?? loc.typ) !== loc.typ) {
                 const dg = { kind: 'cmap', sym: ' ', cell: { ch: ' ', color: NO_COLOR, dec: false } };
                 const g = reveal_terrain_getglyph(x, y, swallowed, dg, which_subset);
@@ -3756,17 +3759,16 @@ export async function reveal_terrain(which_subset) {
             // current level state.
             if (rg && rg.objotyp == null && !rg.pile && !rg.darkroom && !rg.bwEngr
                 && !(!keep_traps && remembered_trap)) {
-                let rcolor = rg.color;
-                if (rg.ch === '#' && rcolor === CLR_WHITE) rcolor = NO_COLOR;
-                show_glyph_cell(x, y, rg.ch, rcolor, rg.decgfx, bg_attr(rg));
+                // the closing "dirty hack": S_litcorr is shown as S_corr
+                const c = is_litcorr_cell(rg) ? corr_glyph_cell(false) : { ch: rg.ch, color: rg.color, dec: rg.decgfx };
+                show_glyph_cell(x, y, c.ch, c.color, c.dec, bg_attr(rg));
                 continue;
             }
-            const bg = terrain_background_glyph(loc, x, y);
-            let color = bg.color;
-            // S_litcorr -> S_corr: a lit corridor ('#', CLR_WHITE) drops to the
-            // plain corridor color in the terrain view.
-            if (bg.ch === '#' && color === CLR_WHITE) color = NO_COLOR;
-            show_glyph_cell(x, y, bg.ch, color, bg.dec);
+            let bg = terrain_background_glyph(loc, x, y);
+            // S_litcorr -> S_corr: a lit corridor drops to the plain corridor
+            // glyph in the terrain view.
+            if (is_litcorr_cell(bg)) bg = corr_glyph_cell(false);
+            show_glyph_cell(x, y, bg.ch, bg.color, bg.dec);
         }
     }
     // The map's last row overlaps the title row of an unclipped three-line
@@ -3888,9 +3890,10 @@ export async function monster_detect(otmp, mclass) {
     if (otmp && otmp.blessed && !unconstrained) {
         // persistent detection--just show updated map
         await flush_screen(1);
+        // C ref: detect.c:859 map_redisplay() — docrt() only arms disp.botlx; the
+        // status is redrawn by moveloop's flush_screen() after the turn ends.
         reconstrain_map();
         await docrt();
-        await flush_screen(1);
         return false;
     }
     const verbose = game.flags?.verbose !== false;
@@ -3918,9 +3921,10 @@ export async function monster_detect(otmp, mclass) {
         game.iflags.terrainmode = 0;
     }
 
+    // C ref: detect.c:859 map_redisplay() — no flush here: bot() for docrt()'s
+    // disp.botlx runs after the turn, so T: shows the advanced move counter.
     reconstrain_map();
     await docrt();
-    await flush_screen(1);
     return false;
 }
 
@@ -4006,11 +4010,27 @@ function look_prefix_char(loc) {
 // so a lone `\` of the text (a monster named "Kitty\n", an engraving) is
 // dropped.  out_str's first char is the glyph (encglyph() in C, never a raw
 // backslash there), so only what follows it is decoded; firstmatch stays raw
-// (checkfile() looks it up in data.base verbatim).
+// (checkfile() looks it up in data.base verbatim).  decode_mixed() and
+// utf8map.c mixed_to_utf8() turn the glyph into its showsyms[] byte or its
+// UTF-8 bytes, which gt.toplines and the ^P ring keep as they are (one
+// byte-valued code point each).  redotoplin() sends a high first byte of a
+// putmixed() line through g_putch(): `cell` is what the capture shows there.
 function look_pick_description(x, y) {
     const r = look_pick_description_raw(x, y);
-    if (r.text) r.text = r.text[0] + decode_mixed(r.text.slice(1));
+    if (!r.text) return r;
+    const utf8 = utf8_marker_bytes(r.text[0]), raw = utf8 ?? glyph_prefix_is_symset_meta(x, y);
+    r.cell = !utf8 && raw ? r.text[0] : null;
+    r.text = (raw ?? r.text[0]) + decode_mixed(r.text.slice(1));
     return r;
+}
+
+// The primary symset in effect has Handling IBM, MAC or UTF8 (dat/symbols):
+// what it draws is not the default-symbol table look_pick_description_raw()'s
+// quick lists assume.
+function meta_symset_active() {
+    if (Is_rogue_level(game.u?.uz)) return false;
+    const h = SYMSET_META[String(game.symset || '').toLowerCase()]?.handling;
+    return h === 1 || h === 4 || h === 5;
 }
 
 function look_pick_description_raw(x, y) {
@@ -4261,6 +4281,17 @@ function look_pick_description_raw(x, y) {
         };
     }
 
+    // C ref: pager.c do_screen_description() compares gs.showsyms[] bytes.  A
+    // meta-bit symset (IBMgraphics*, MACgraphics: Handling IBM or MAC) moves
+    // cmap rows such as S_ndoor and S_corr to high bytes, so which rows share
+    // the drawn symbol is not what the default-symbol lists below assume; the
+    // full port, whose showsym() returns those bytes, decides.
+    if (meta_symset_active()) {
+        const text = { s: '' }, firstmatch = { s: '' };
+        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
+        return { text: text.s, firstmatch: firstmatch.s, found };
+    }
+
     // C ref: pager.c do_screen_description() is_swallow_sym(sym) branch — sym
     // is the CURRENTLY DISPLAYED symbol (glyph_at), not the terrain type: a
     // secret door drawn as a wall, or a wall that has since become a doorway
@@ -4357,7 +4388,13 @@ function look_pick_description_raw(x, y) {
         };
     }
     if (typ === CORR) {
-        // '#' matches many cmap entries (>4) -> "can be many things".
+        // '#' matches many cmap entries (>4) -> "can be many things".  The
+        // curses set's \xe1 is shared only by the three corridor entries.
+        if (loc.disp_decgfx) {
+            const text = { s: '' }, firstmatch = { s: '' };
+            const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
+            return { text: text.s, firstmatch: firstmatch.s, found };
+        }
         const look = terrain_description(x, y);
         return {
             text: `${prefix}can be many things (${look})`,
@@ -4369,8 +4406,10 @@ function look_pick_description_raw(x, y) {
     // C ref: pager.c do_screen_description() — every monster class, object
     // class and cmap entry sharing the displayed symbol ("a spellbook or a
     // closed door (closed door)").  Cells drawn with DEC line-drawing keep the
-    // single-description fallback.
-    if ((!loc.disp_decgfx || typ === ALTAR) && loc.disp_ch && loc.disp_ch !== ' ') {
+    // single-description fallback, except the altar and the DEC diamond (\xe0,
+    // shared by pool, moat, water, lava and wall of lava).
+    if ((!loc.disp_decgfx || typ === ALTAR || loc.disp_ch === '`')
+        && loc.disp_ch && loc.disp_ch !== ' ') {
         const text = { s: '' }, firstmatch = { s: '' };
         const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
         if (found) return { text: text.s, firstmatch: firstmatch.s, found };
@@ -4384,6 +4423,7 @@ function look_pick_description_raw(x, y) {
 import { an } from './hacklib.js';
 import { youmonst_data } from './invent.js';
 import { mapped_menu_cmds } from './options.js';
+import { SYMSET_META } from './symset-data.js';
 
 
 // ── data.base lookup (pager.c checkfile) ──────────────────────────────────
@@ -4625,6 +4665,9 @@ async function display_dbase_window(lines, forceFull = false) {
     // always so for NHW_TEXT) is torn down with docrt(), which re-sights every
     // square (a remembered engraving since wiped out shows as plain floor).
     if (offx === 0) await docrt();
+    // docorner(offx, maxrow + 1): cl_end() from screen column offx - 1 blanks
+    // what a UTF8 symbol (which writes nothing) left there.
+    else forget_nul_cells(offx - 1, pages[pages.length - 1].length);
     await flush_screen(1);
 }
 
@@ -4808,7 +4851,7 @@ async function do_look_traps(nearby) {
 // glyph ('`') and <text> comes from add_quoted_engraving() + the strsubst
 // cleanup.  When the engraving cell is covered (hero/monster/object on top) the
 // engraving isn't "shown", so ", obscured by <coverglyph>" is appended.
-async function do_look_engrs(nearby) {
+async function look_engrs(nearby) {
     const { engr_at } = await import('./engrave.js');
     const u = game.u;
     const BOLT_LIM = 8;
@@ -5137,7 +5180,7 @@ export async function do_look_full() {
 
     if (i === 'e' || i === 'E') {
         // C do_look case 'e'/'E' -> look_engrs(nearby).
-        await do_look_engrs(i === 'e');
+        await look_engrs(i === 'e');
         game.context.move = 0;
         return;
     }
@@ -5170,8 +5213,7 @@ export async function do_look_full() {
             // replaces it.
             await update_topl(`Pick ${WHAT}.`);
             await flush_screen(1);
-            const disp = game.nhDisplay;
-            if (disp?.setCursor) disp.setCursor(cx - 1, cy + 1);
+            curs_map(cx, cy);
         }
 
         const cc = await getpos(WHAT, cx, cy, null, /*force=*/false,
@@ -5184,8 +5226,8 @@ export async function do_look_full() {
         // top line NEED_MORE; the data-file query (when the key exists in
         // data.base) fires its own --More-- via y_n.  Otherwise the NEED_MORE
         // line is flushed with --More-- by the next loop's "Pick..." or exit.
-        const { text, firstmatch } = look_pick_description(cc.x, cc.y);
-        if (glyph_prefix_is_symset_meta(cc.x, cc.y)) note_dec_prefix_msg(text);
+        const { text, firstmatch, cell } = look_pick_description(cc.x, cc.y);
+        note_dec_prefix_msg(cell);
         // C ref: pager.c:1919 putmixed(WIN_MESSAGE, ...) -> update_topl(): a
         // description that wraps onto a second row blocks on its own --More--
         // right here (redotoplin()), and an ESC there sets WIN_STOP, which
@@ -5195,6 +5237,13 @@ export async function do_look_full() {
             game._pending_message = '';
             await putstr_message(text);
         } else {
+            // C ref: topl.c update_topl() remember_topl()s the old top line and
+            // makes this one gt.toplines, which the "More info about" y_n()
+            // (or the next message) then saves in the ^P ring.  putmixed()
+            // bypasses vpline(), so gp.prevmsg and last_msg are untouched.
+            remember_topl();
+            note_topl_cells(text, 0);
+            game._toplines = text;
             game._pending_message = text;
             game._toplin = 1;        // NEED_MORE
             game._yn_need_more = true;

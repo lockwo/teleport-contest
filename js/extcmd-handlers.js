@@ -27,15 +27,15 @@ import {
 } from './invent.js';
 import { pluslvl, losexp, rank_of } from './exper.js';
 import { MAXULEV, IS_WALL, SDOOR, BOLT_LIM, STRAT_WAITMASK, JUMPING,
-         IS_FOUNTAIN, IS_SINK, IS_THRONE, IS_ALTAR, COLNO, ROWNO,
-         QBUFSZ, VIBRATING_SQUARE, D_NODOOR, D_BROKEN, D_ISOPEN,
+         COLNO, ROWNO,
+         QBUFSZ, D_NODOOR, D_BROKEN, D_ISOPEN,
          D_CLOSED, D_LOCKED, D_TRAPPED, IS_GRAVE, TIMEOUT,
          SHOPBASE, SHOP_DOOR_COST, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL,
     is_pool, is_lava } from './const.js';
 import { is_undead_flag, is_demon_flag, humanoid, nohands, nolimbs, hides_under_flag, mflags1_of, M1_SLITHY } from './monflags_data.js';
 import { couldsee, Blind } from './vision.js';
 import { align_gname, halu_gname } from './role.js';
-import { map_invisible, doredraw, stairway_at } from './display.js';
+import { map_invisible, doredraw } from './display.js';
 import { STATUE, objects, place_object, weight, COIN_CLASS, CORPSE, STRANGE_OBJECT, CHEST } from './mkobj.js';
 import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
 import { extensionDoorMessage, extensionEvent, extensionMonsterEvent,
@@ -89,7 +89,7 @@ import { object_from_map, pg_glyph_at } from './pager.js';
 import { dodip, dodrink } from './potion.js';
 import { dogenocided, do_gamelog, doconduct, dovanquished, doborn } from './insight.js';
 import { isok } from './hacklib.js';
-import { Monnam, canspotmon, mon_nam, oc_wldam, killed, x_monnam } from './uhitm.js';
+import { Monnam, canspotmon, mon_nam, oc_wldam, killed } from './uhitm.js';
 import { domonnoise } from './sounds.js';
 import { build_overview_lines, surface, ceiling, print_dungeon_lines } from './dungeon.js';
 import { doextversion, doversion } from './version.js';
@@ -599,7 +599,12 @@ export async function hooked_tty_getlin(query, hook) {
             // the status window and its flush_screen(1) cannot repaint it.
             const old_bot_disabled = game.bot_disabled;
             if (!hook) game.bot_disabled = true;
+            // the history window's own offx is read below; the menu the getlin
+            // searches keeps its window (and offx) once the history is gone
+            const menuOffx = game._menuOffx;
             game._menuOffx = undefined;
+            // a menu search's prompt: the history window is drawn over that menu
+            game._prevmsgOverMenu = query === 'Search for:';
             try {
                 if (mode === 's' || (mode === 'c' && !doprev)) {
                     if (!doprev) await doprev_message(); /* need two initially */
@@ -612,6 +617,7 @@ export async function hooked_tty_getlin(query, hook) {
                 }
             } finally {
                 game._getlin_inread = false;
+                game._prevmsgOverMenu = false;
                 game.bot_disabled = old_bot_disabled;
             }
             if (!hook && !old_bot_disabled && game._menuOffx === 0 && game.nhDisplay?.setCell) {
@@ -619,6 +625,7 @@ export async function hooked_tty_getlin(query, hook) {
                 game.botlx = true;
                 blank_status_rows(game.nhDisplay);
             }
+            game._menuOffx = menuOffx;
             continue;
         }
         if (doprev) {
@@ -2395,7 +2402,11 @@ async function use_container(box, more_containers) {
         game._pickup = game._pickup || {};
         const saved = game._pickup.current_container;
         game._pickup.current_container = box;
+        // A declined stash pick is not a cancel: use_container() still returns
+        // ECMD_OK (pickup.c:3191), so rhack() keeps [apply, <invlet>] queued.
+        const cancelled = game.context?._getobj_cancelled;
         const obj = await getobj('stash', stash_ok, GETOBJ_PROMPT | GETOBJ_ALLOWCNT);
+        if (!obj && game.context) game.context._getobj_cancelled = cancelled;
         if (obj) {
             if (await in_container(obj)) used = 1;
             else unsplitobj(obj);
@@ -3082,7 +3093,14 @@ async function doloot_core() {
         if (c !== 'y' && (mon_beside(u.ux, u.uy) || game.iflags?.menu_requested)) {
             const { getdir } = await import('./cmd.js');
             const dir = await getdir('Loot in what direction?');
-            if (!dir) { await pline('Never mind.'); return 0; }
+            if (!dir) {
+                // C ref: cmd.c:3954-3956 get_adjacent_loc() returns 0 after
+                // "Never mind." and doloot_core() returns ECMD_OK, so CQ_REPEAT
+                // keeps [loot, <key>]; getdir() flagged a cancel.
+                game.context._getobj_cancelled = false;
+                await pline('Never mind.');
+                return 0;
+            }
             cc.x = u.ux + dir.dx;
             cc.y = u.uy + dir.dy;
             if (!isok(cc.x, cc.y)) { await pline('Invalid loot location'); return 0; }
@@ -3362,7 +3380,7 @@ async function doforce() {
         // ref: lock.c doforce(): chance = objects[uwep->otyp].oc_wldam * 2.
         // The forcelock() occupation then runs each turn from the move loop
         // (do_occupation), which checks rn2(100) >= chance.
-        game.xlock = { box, chance: oc_wldam(uwep.otyp) * 2, picktyp, usedtime: 0, magic_key: false };
+        game.xlock = { box, door: null, chance: oc_wldam(uwep.otyp) * 2, picktyp, usedtime: 0, magic_key: false };
         chosen = box;
         break;
     }
@@ -3777,7 +3795,7 @@ const HANDLERS = {
     wait: dowait_extcmd,
     terrain: doterrain_extcmd,
     wizmap: wiz_map_extcmd,
-    herecmdmenu: doherecmdmenu,
+    herecmdmenu: doherecmdmenu_extcmd,
     wizwhere: wiz_where,
     wizmondiff: wizmondiff_extcmd,
     wizlevelport: wizlevelport_extcmd,
@@ -3823,7 +3841,6 @@ const HANDLERS = {
     kick: dokick,
     known: dodiscovered,
     knownclass: doclassdisco,
-    lookatmap: lookatmap_herecmd,
     look: itemaction_time(dolook), // blind #look spends a move (invent ECMD_TIME 3)
     // C ref: options.c doset_simple()/doset() — an 'm' prefix makes each run
     // the other menu (clearing menu_requested first).
@@ -3861,7 +3878,7 @@ const HANDLERS = {
     // available to a bare zero-arg call.
     // C ref: eat.c:3123, cmd.c:3819. Wielding a tin opener costs time even
     // when the subsequent tin selection returns ECMD_TIME | ECMD_CANCEL.
-    apply: itemaction_time(doapply),
+    apply: async () => ecmd_time(await doapply()),
     close: doclose_extcmd,
     eat: doeat,
     exploremode: exploremode_extcmd,
@@ -3987,7 +4004,7 @@ async function fight_extcmd() {
 // exactly. getdir lives in cmd.js, reached via dynamic import.
 async function fire_extcmd() {
     const { getdir } = await import('./cmd.js');
-    return ((await dofire(getdir)) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dofire(getdir));
 }
 
 // C ref: invent.c ddoinv() — mirrors js/cmd.js's 'i' key translation exactly.
@@ -4014,9 +4031,7 @@ async function open_extcmd() {
 // C ref: shk.c dopay() — mirrors js/cmd.js's 'p' key translation exactly
 // (invent.js's own ECMD_TIME is 3, not 1).
 async function pay_extcmd() {
-    const res = await dopay();
-    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
-    return (res & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dopay());
 }
 
 // C ref: do_wear.c doputon() — mirrors js/cmd.js's 'P' key translation
@@ -4029,7 +4044,7 @@ async function puton_extcmd() {
 // C ref: wield.c doquiver_core('ready') via dowieldquiver() — mirrors
 // js/cmd.js's 'Q' key translation (invent.js's own ECMD_TIME is 3).
 async function quiver_extcmd() {
-    return ((await dowieldquiver()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dowieldquiver());
 }
 
 // C ref: do_wear.c doremring() — mirrors js/cmd.js's 'R' key translation
@@ -4092,6 +4107,12 @@ async function do_rush_extcmd() {
 // sets game.context.move itself (always to 0, since a successful save exits
 // the process) and never signals time via its return value.
 async function dosave_extcmd() {
+    // C ref: cmd.c:505-506 doextcmd() returns ECMD_OK when the tutorial's
+    // cmd_before callback vetoes "save": no prompt, and nothing is queued.
+    if (game.u?.uz?.dnum === game.tutorial_dnum) {
+        game.context._getobj_cancelled = true;
+        return 0;
+    }
     const { dosave } = await import('./save.js');
     await dosave();
     return 0;
@@ -4113,6 +4134,13 @@ async function doprinuse_extcmd() {
     const { getdir } = await import('./cmd.js');
     return ((await doprinuse(getdir)) & ECMD_TIME) ? 1 : 0;
 }
+// C ref: cmd.c:3810 rhack() runs reset_cmd_vars(TRUE) (clearing CQ_REPEAT) for
+// any ECMD_CANCEL/ECMD_FAIL result, as js/cmd.js's ecmd_note() does for the
+// command keys; doextcmd()'s convention is 1 for time used.
+function ecmd_time(res) {
+    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
+    return (res & ECMD_TIME) ? 1 : 0;
+}
 function itemaction_time(fn) { return async () => (((await fn()) & ECMD_TIME) ? 1 : 0); }
 
 // C ref: pager.c doidtrap().  pager.js has its own static import FROM cmd.js,
@@ -4126,13 +4154,13 @@ async function doidtrap_extcmd() {
 // C ref: wield.c doswapweapon() — mirrors js/cmd.js's 'x' key translation
 // (invent.js's own ECMD_TIME is 3).
 async function doswapweapon_extcmd() {
-    return ((await doswapweapon()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await doswapweapon());
 }
 
 // C ref: do_wear.c dotakeoff() — mirrors js/cmd.js's 'T' key translation
 // (invent.js's own ECMD_TIME is 3; its ECMD_CANCEL is literally 1).
 async function dotakeoff_extcmd() {
-    return ((await dotakeoff()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dotakeoff());
 }
 
 // C ref: cmd.c:4343 dotherecmdmenu() — lives in cmd.js; own ECMD_TIME(1)
@@ -4143,7 +4171,11 @@ async function dotakeoff_extcmd() {
 // doherecmdmenu() above and ^A repeats the chosen command, not #therecmdmenu.
 async function dotherecmdmenu_extcmd() {
     const { dotherecmdmenu } = await import('./cmd.js');
-    const res = await dotherecmdmenu();
+    return await run_canned_menu_choice(await dotherecmdmenu());
+}
+
+// Runs the command act_on_act() queued on CQ_CANNED, as the next rhack() would.
+async function run_canned_menu_choice(res) {
     if (res !== 0) return res;
     const { cmdq_pop } = await import('./invent.js');
     const { cmdq_peek } = await import('./cmd.js');
@@ -4155,6 +4187,16 @@ async function dotherecmdmenu_extcmd() {
     const { moveloop_input_redraw } = await import('./allmain.js');
     await moveloop_input_redraw();
     game._ext_tlist = head.ec_entry.ef_txt;
+    // C ref: cmd.c:3731-3735. The queued command is its own rhack(), which
+    // clears CQ_REPEAT (dropping the menu's direction key) and records itself.
+    const { cmdq_clear } = await import('./invent.js');
+    const { cmdq_add_ec } = await import('./cmd.js');
+    const { CQ_REPEAT } = await import('./const.js');
+    if (!game.in_doagain) {
+        cmdq_clear(CQ_REPEAT);
+        cmdq_add_ec(CQ_REPEAT, head.ec_entry.ef_funct);
+        game._itemaction_repeat = true;
+    }
     return await fn();
 }
 
@@ -4162,7 +4204,7 @@ async function dotherecmdmenu_extcmd() {
 // exactly (invent.js's own ECMD_TIME is 3; its ECMD_CANCEL is literally 1).
 async function dothrow_extcmd() {
     const { getdir } = await import('./cmd.js');
-    return ((await dothrow(getdir)) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dothrow(getdir));
 }
 
 // C ref: cmd.c dotoggleoption() — lives in cmd.js; reachable via '#toggle'
@@ -4182,13 +4224,14 @@ async function dotoggleoption_extcmd() {
 // moveloop to continue, so honour that and nothing else.
 async function dotravel_extcmd() {
     const res = await dotravel();
+    if (res & (ECMD_CANCEL | ECMD_FAIL)) game.context._getobj_cancelled = true;
     return ((res & ECMD_TIME) && game.context?.move) ? 1 : 0;
 }
 
 // C ref: do_wear.c dowear() — mirrors js/cmd.js's 'W' key translation
 // exactly (invent.js's own ECMD_TIME is 3).
 async function dowear_extcmd() {
-    return ((await dowear()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dowear());
 }
 
 // C ref: pager.c dowhatdoes() — always returns 0 (prompts for one key,
@@ -4202,7 +4245,7 @@ async function dowhatdoes_extcmd() {
 // C ref: wield.c dowield() — mirrors js/cmd.js's 'w' key translation exactly
 // (invent.js's own ECMD_TIME is 3).
 async function dowield_extcmd() {
-    return ((await dowield()) & ECMD_TIME) ? 1 : 0;
+    return ecmd_time(await dowield());
 }
 
 // C ref: topl.c nh_doprev_message() (^P) — js/cmd.js doprev_message() ports
@@ -4370,7 +4413,8 @@ async function wmode_extcmd() {
 async function doddrop_extcmd() {
     const rD = await doddrop();
     // C ref: cmd.c rhack():3810-3813 reset_cmd_vars(TRUE) zeroes gm.multi.
-    if ((rD & 6) !== 0) game.multi = 0;
+    // It also clears CQ_REPEAT, even when the count's TIME bit is set.
+    if ((rD & 6) !== 0) { game.multi = 0; game.context._cmdq_reset = true; }
     return (rD & ECMD_TIME) !== 0 ? 1 : 0;
 }
 
@@ -4420,137 +4464,13 @@ async function wizmondiff_extcmd() {
     return await wiz_mon_diff();
 }
 
-// C ref: cmd.c:4332 doherecmdmenu() -> here_cmd_menu() -> there_cmd_menu(u.ux,
-// u.uy, CLICK_1).  Only the u_at(x,y) arm (there_cmd_menu_self) is reachable
-// from '#herecmdmenu'; MCMD_* dispatch goes through act_on_act()'s cmdq, and
-// only the no-op ESC path is exercised, so a selection is accepted then
-// dropped.  With no HANDLERS entry the menu never drew AND the dismissing key
-// fell through to rhack() as a fresh command.
-async function doherecmdmenu() {
-    const u = game.u;
-    const x = u.ux, y = u.uy;
-    const typ = game.level?.at?.(x, y)?.typ | 0;
-    const items = [];
-    // `cmd` is the HANDLERS key of the command act_on_act() queues for the item
-    // and `keys` the CQ_CANNED keys it queues after it (cmd.c:4658-4880).
-    const push = (ch, desc, cmd, keys = '') => items.push({ ch, desc, cmd, keys });
-    // Accelerators are assigned by the tty menu in add order: a, b, c, ...
-    const nextCh = () => String.fromCharCode(97 + items.length);
-
-    // C ref: cmd.c:4446-4451 — drinking and dipping need can_reach_floor(FALSE).
-    if ((IS_FOUNTAIN(typ) || IS_SINK(typ)) && can_reach_floor(false))
-        push(nextCh(), `Drink from the ${IS_FOUNTAIN(typ) ? 'fountain' : 'sink'}`, 'quaff', 'y');
-    if (IS_FOUNTAIN(typ) && can_reach_floor(false)) push(nextCh(), 'Dip something into the fountain', 'dip');
-    if (IS_THRONE(typ)) push(nextCh(), 'Sit on the throne', 'sit');
-    if (IS_ALTAR(typ)) push(nextCh(), 'Sacrifice something on the altar', 'offer');
-
-    const stway = stairway_at(x, y);
-    if (stway && stway.up)
-        push(nextCh(), `Go up the ${stway.isladder ? 'ladder' : 'stairs'}`, 'up');
-    if (stway && !stway.up)
-        push(nextCh(), `Go down the ${stway.isladder ? 'ladder' : 'stairs'}`, 'down');
-    // C ref: cmd.c:4468 there_cmd_menu_self() — "another movement choice".
-    if (u.usteed)
-        push(nextCh(), `Dismount ${x_monnam(u.usteed, /*ARTICLE_THE*/ 1, null,
-                                            /*SUPPRESS_SADDLE*/ 0x08, false)}`, 'ride');
-
-    // C ref: cmd.c:4482 OBJ_AT(x,y) — svl.level.objects[x][y] is the raw top of
-    // the pile (not vobj_at), and `otmp->nexthere` means "more than one here".
-    const { objects_at } = await import('./invent.js');
-    const pile = objects_at(x, y) || [];
-    const otmp = pile[0];
-    if (otmp) {
-        push(nextCh(), `Pick up ${pile.length > 1 ? 'items' : obj_doname(otmp)}`, 'pickup');
-        if (is_container_otyp(otmp.otyp)) {
-            push(nextCh(), `Loot ${obj_doname(otmp)}`, 'loot');
-            push(nextCh(), `Tip ${obj_doname(otmp)}`, 'tip', 'y');
-        }
-        if (otmp.oclass === FOOD_CLASS_X)
-            push(nextCh(), `Eat ${obj_doname(otmp)}`, 'eat', 'y');
-    }
-    if (inventoryArray().length) {
-        push(nextCh(), 'Inventory', 'inventory');
-        push(nextCh(), 'Drop items', 'droptype');
-    }
-    push(nextCh(), 'Rest one turn', 'wait');
-    push(nextCh(), 'Search around you', 'search');
-    push(nextCh(), 'Look at what is here', 'look');
-    push(nextCh(), 'Pray here', 'pray');
-    push(nextCh(), 'Engrave here', 'engrave');
-    push(nextCh(), 'View attributes', 'attributes');
-    push(nextCh(), 'Access memories', 'prevmsg');
-    const { num_spells } = await import('./spell.js');
-    if (num_spells() > 0) push(nextCh(), 'Cast a spell', 'cast');
-    const ttmp = herecmd_t_at(x, y);
-    if (ttmp && ttmp.tseen && ttmp.ttyp !== VIBRATING_SQUARE)
-        push(nextCh(), 'Attempt to disarm trap', 'untrap');
-    if (Jumping()) push(nextCh(), 'Jump', 'jump');
-    // C ref: cmd.c:4650 compares glyph_at(x,y) with hero_glyph, not whether
-    // the hero can be seen. A displayed cloud can cover a visible hero.
-    if (u?.Upolyd || u?.usteed || !pg_glyph_at(x, y).isyou)
-        push(nextCh(), 'Look at map symbol', 'lookatmap');
-
-    // C ref: cmd.c:4880 — K==0 falls through to a move/travel, never a menu.
-    if (!items.length) return 0;
-    /* cmd.c there_cmd_menu_common(): a PICK_ONE select_menu(); tty's menu
-       loop owns paging, counts and MENU_SEARCH. */
-    const entries = [{ text: 'What do you want to do?', ...menuHeadStyle() }, { text: '' },
-        ...items.map((it) => ({ text: it.desc, item: { value: it, sel: it.ch, selected: false, count: -1 } }))];
-    const committed = await select_command_menu(entries, { how: 1 /* PICK_ONE */ });
-    await dismiss_invent_screen();
-    const picked = committed ? entries.find((e) => e.item?.selected)?.item.value ?? null : null;
-    /* C ref: cmd.c:4658 act_on_act() queues the chosen command (plus canned
-       answers) and rhack() runs it next; a dismissed menu costs no time. */
-    if (!picked) return 0;
-    // C ref: cmd.c act_on_act() MCMD_DRINK/MCMD_EAT/MCMD_TIP: `cmdq_add_ec(
-    // CQ_CANNED, <cmd>); cmdq_add_key(CQ_CANNED, 'y')` — the command's floor
-    // prompt takes the canned key through yn_function(addcmdq=TRUE) without
-    // drawing itself.  A command that bails before prompting leaves the key
-    // queued for the next rhack(), never in a keyboard buffer that outlives the
-    // process.
-    if (picked.cmd === 'untrap') {
-        /* C ref: cmd.c act_on_act() MCMD_UNTRAP_HERE: `cmdq_add_ec(CQ_CANNED,
-           dountrap); cmdq_add_dir(CQ_CANNED, 0, 0, 1)`.  A dountrap that bails in
-           could_untrap() before its getdir() leaves the dir queued, which the next
-           rhack() pops and clears; it is not a '>' keystroke for the next prompt. */
-        const { cmdq_add_dir } = await import('./cmd.js');
-        const { CQ_CANNED } = await import('./const.js');
-        cmdq_add_dir(CQ_CANNED, 0, 0, 1);
-    } else if (picked.keys) {
-        const { cmdq_add_key } = await import('./invent.js');
-        const { CQ_CANNED } = await import('./const.js');
-        for (const k of picked.keys) cmdq_add_key(CQ_CANNED, k);
-    }
-    const fn = HANDLERS[picked.cmd];
-    if (!fn) return 0;
-    /* doherecmdmenu() returns ECMD_OK with the command on CQ_CANNED, so it runs
-       in a NEW moveloop_core() iteration whose once-per-input hallucination /
-       warning redraw (display-RNG draws) comes first. */
-    const { moveloop_input_redraw } = await import('./allmain.js');
-    await moveloop_input_redraw();
-    /* C ref: cmd.c rhack() — the command act_on_act() queued on CQ_CANNED runs
-       as its own rhack(), which clears CQ_REPEAT and records ITSELF; so ^A
-       repeats the chosen command, not #herecmdmenu. */
-    game._ext_tlist = picked.cmd;
-    return await fn();
+// C ref: cmd.c:4332 doherecmdmenu() lives in cmd.js with the C-named
+// there_cmd_menu*() functions; see dotherecmdmenu_extcmd() for the CQ_CANNED
+// dispatch.
+async function doherecmdmenu_extcmd() {
+    const { doherecmdmenu } = await import('./cmd.js');
+    return await run_canned_menu_choice(await doherecmdmenu());
 }
-
-// C ref: cmd.c:4819 act_on_act() MCMD_LOOK_AT: `gc.clicklook_cc.x = u.ux + dx;
-// ... cmdq_add_ec(CQ_CANNED, doclicklook)` -- dx,dy are 0 for the hero's own
-// square.  doclicklook() -> auto_describe() puts the description on the top line.
-async function lookatmap_herecmd() {
-    const { doclicklook } = await import('./cmd.js');
-    game.clicklook_cc = { x: game.u.ux, y: game.u.uy };
-    return await doclicklook();
-}
-
-// C ref: trap.c t_at(x, y).
-function herecmd_t_at(x, y) {
-    for (const t of game.level?.traps ?? [])
-        if (t.tx === x && t.ty === y) return t;
-    return null;
-}
-const FOOD_CLASS_X = 7;   // js/mkobj.js object classes
 
 // C ref: wizcmds.c:176 wiz_map() — mark every trap seen, reveal every
 // engraving, then do_mapping(), whose tail (exercise(A_WIS, TRUE)) draws one

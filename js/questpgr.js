@@ -15,7 +15,7 @@ import { NO_COLOR } from './terminal.js';
 import { roles, rank_of, align_gname, align_gtitle, align_str } from './role.js';
 import { A_LAWFUL, A_NEUTRAL, A_CHAOTIC, In_quest } from './const.js';
 import { rn2 } from './rng.js';
-import { docrt, flush_screen, topl_more, update_topl, impossible, display_nhwindow_message, putmsghistory, Deaf_hero, You_hear, yn_cmdq_answer, yn_cmdq_save, textwin_line } from './display.js';
+import { docrt, flush_screen, topl_more, update_topl, impossible, display_nhwindow_message, putmsghistory, Deaf_hero, You_hear, yn_cmdq_answer, yn_cmdq_save, textwin_line, remember_topl, yn_prompt_history, key2txt } from './display.js';
 import { QUEST_SYNOPSIS } from './quest_synopsis_data.js';
 import { renderWindowScreen } from './invent.js';
 import { Blind } from './vision.js';
@@ -3064,6 +3064,11 @@ async function yn_unrestricted(query) {
     // acknowledged). y_n also drops the prompt's trailing space for the same
     // reason C's is invisible — nothing is ever printed at that column.
     g._toplin = 0;
+    // C ref: topl.c tty_yn_function() — custompline() of the prompt
+    // remember_topl()s the old top line; clean_up rewrites gt.toplines as
+    // prompt + key2txt(answer), the ^P ring's next entry.
+    remember_topl();
+    g._toplines = '';
     g._pending_message = query;
     g._prevmsg = query + ' '; // topl.c:431 custompline() -> pline.c:282
     await flush_screen(1);
@@ -3072,6 +3077,7 @@ async function yn_unrestricted(query) {
     const disp = g.nhDisplay;
     if (disp?.setCursor) disp.setCursor(Math.min(query.length + 1, 79), 0);
     const c = await nhgetch();
+    yn_prompt_history(query + ' ', key2txt(c));
     g._toplin = 0;
     const ans = String.fromCharCode(c);
     await yn_cmdq_save(ans);

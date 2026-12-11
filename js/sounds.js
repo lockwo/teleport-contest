@@ -19,7 +19,7 @@ import { GOLD_PIECE, objects, WEAPON_CLASS } from './mkobj.js';
 import { DEADMONSTER, fmonOrder, wake_nearto_core, genus, is_vampshifter } from './mon.js';
 import { inhishop } from './shk.js';
 import { in_rooms } from './shkroom.js';
-import { findgd } from './vault.js';
+import { gd_sound, vault_occupied } from './vault.js';
 import { update_topl, verbalize, You_hear, Deaf_hero } from './display.js';
 import { Hallucination_u } from './display.js';
 import {
@@ -128,7 +128,7 @@ export async function dosounds() {
                 for (let vx = sroom.lx; vx <= sroom.hx && !gold_in_vault; vx++)
                     for (let vy = sroom.ly; vy <= sroom.hy; vy++)
                         if (gold_at(vx, vy)) { gold_in_vault = true; break; }
-                if (vault_occupied() !== (game.level.rooms.indexOf(sroom) + ROOMOFFSET)) {
+                if (vault_occupied(g.u.urooms) !== (game.level.rooms.indexOf(sroom) + ROOMOFFSET)) {
                     await You_hear(gold_in_vault
                                    ? (!hallu ? 'someone counting gold coins.'
                                              : 'the quarterback calling the play.')
@@ -223,15 +223,6 @@ export async function dosounds() {
     }
 }
 
-// C ref: vault.c gd_sound() = !(vault_occupied(u.urooms) || findgd()).
-function gd_sound() { return !(vault_occupied() || findgd()); }
-// C ref: vault.c vault_occupied(u.urooms) — the room number of the vault the
-// hero is standing in, else 0.  js/shkroom.js move_update() keeps u.urooms.
-function vault_occupied() {
-    for (const rno of (game.u?.urooms || []))
-        if (roomAt(rno)?.rtype === VAULT) return rno;
-    return 0;
-}
 // C ref: mkobj.c sobj_at(GOLD_PIECE, x, y) — is there floor gold at (x,y)?
 function gold_at(x, y) {
     const objs = game.level?.objects;

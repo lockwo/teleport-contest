@@ -525,6 +525,7 @@ async function bones_getlev(blob) {
         const deps = {
             O: { objects, FOOD_CLASS },
             obj_extract_self, dealloc_obj, free_oname, free_omonst, set_corpsenm,
+            delete_contents: (await import('./shk.js')).delete_contents,
             exist_artifact, artifact_exists, cant_revive, is_quest_artifact, ONAME_BONES,
             /* bones.c sanitize_name(ONAME(otmp)): in place */
             sanitize_name: (o) => setONAME(o, sanitize_name(ONAME(o))),
@@ -954,6 +955,7 @@ export async function savebones(how = 0, corpse = null) {
             O,
             obj_extract_self: inv.obj_extract_self,
             dealloc_obj: mk.dealloc_obj,
+            delete_contents: (await import('./shk.js')).delete_contents,
             free_oname: (await import('./do_name.js')).free_oname,
             free_omonst: mk.free_omonst,
             set_corpsenm: mk.set_corpsenm,
@@ -1153,6 +1155,9 @@ export async function resetobjs(ochain, restore, deps = {}) {
             await resetobjs(otmp.cobj, restore, deps);
 
         if (otmp.in_use) {
+            /* a bag of holding that was blowing up when the hero died
+               takes what it still holds with it */
+            if (otmp.cobj?.length) deps.delete_contents?.(otmp);
             deps.obj_extract_self?.(otmp);
             deps.dealloc_obj?.(otmp);
             continue;

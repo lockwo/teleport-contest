@@ -1578,8 +1578,12 @@ export function cmdq_clear(which = CQ_CANNED) {
     if (which === CQ_CANNED) game._cmdqAbandonRetry = true;
 }
 function cmdq_add_int(which, n) { _cmdq(which).push({ typ: CMDQ_INT, intval: n }); }
-export function cmdq_add_key(which, k) {
-    _cmdq(which).push({ typ: CMDQ_KEY, key: typeof k === 'number' ? k : String(k).charCodeAt(0) });
+// `arg` marks an answer to a prompt, which C never records as a command
+// (its command entries are CMDQ_EXTCMD); a bare command key is exported as one.
+export function cmdq_add_key(which, k, arg = false) {
+    const e = { typ: CMDQ_KEY, key: typeof k === 'number' ? k : String(k).charCodeAt(0) };
+    if (arg) e.arg = true;
+    _cmdq(which).push(e);
 }
 function silly_thing_to() { return 'That is a silly thing to do.'; }
 /* worn.c bypass_objlist(): setting the bits raises svc.context.bypasses so the
@@ -1866,7 +1870,7 @@ function reassign_if_nofixinv() {
 }
 
 // invent.c:2706: name the sex of otherwise ambiguous non-merging corpses.
-function menu_object_namer(list) {
+function check_for_puzzling_nonmerge(list) {
     let species, sex;
     for (const o of list) {
         if (o.otyp !== CORPSE || !monster_by_pmidx(o.corpsenm)) continue;
@@ -1899,7 +1903,7 @@ function inventoryRows(lets = null, ofilter = null, wantReply = false) {
     const sortflags = (flags().sortloot === 'f' ? SORTLOOT_LOOT : SORTLOOT_INVLET)
         | (flags().sortpack !== false ? SORTLOOT_PACK : 0);
     // C sorts the whole pack before filtering displayed inventory letters.
-    const pack = inventoryArray(), menuName = menu_object_namer(pack);
+    const pack = inventoryArray(), menuName = check_for_puzzling_nonmerge(pack);
     const inv = sortloot(pack, sortflags).map((entry) => entry.obj)
         .filter((obj) => obj && (!lets || String(lets).includes(obj.invlet))
             && (!ofilter || ofilter(obj)));
@@ -1977,7 +1981,7 @@ function inuseRows(lets = null, altLabel = null) {
     }
     const sorted = sortloot(list, SORTLOOT_INUSE, false, is_inuse);
     if (fake && sorted[0]?.obj === fake && !sorted[1]?.obj) return [];
-    const menuName = menu_object_namer(list);
+    const menuName = check_for_puzzling_nonmerge(list);
     const rows = [];
     let cur = null, prevorderclass = 0, inusecount = 0;
     for (const sli of sorted) {
@@ -2062,8 +2066,9 @@ function paintMenuLineBody(display, x, y, line, isMenu = false) {
         } else {
             display.putstr(x, y, line.text.slice(0, 4), NO_COLOR, 0);
             display.putstr(x + 4, y, line.text.slice(4), mc.color, mc.attr);
-            /* set_item_state() repaints the selection char with the item's color/attr */
-            if (line.text[2] === '+' || line.text[2] === '#')
+            /* set_item_state() repaints the selection char with the item's
+               color/attr, a toggled-off '-' included (wintty.c:1214) */
+            if (line.text[2] === '+' || line.text[2] === '#' || line.selRepaint)
                 display.putstr(x + 2, y, line.text[2], mc.color, mc.attr);
         }
         return;
@@ -2081,7 +2086,7 @@ function paintMenuLineBody(display, x, y, line, isMenu = false) {
     display.putstr(x, y, line.text.slice(0, 4), NO_COLOR, 0);
     display.putstr(x + 4, y, line.text.slice(4),
         line.bodyStyle.color, line.bodyStyle.attr);
-    if (line.text[2] === '+' || line.text[2] === '#')
+    if (line.text[2] === '+' || line.text[2] === '#' || line.selRepaint)
         display.putstr(x + 2, y, line.text[2],
             line.bodyStyle.color, line.bodyStyle.attr);
 }
@@ -2228,10 +2233,11 @@ export function renderMenuLines(flat, cursor = [36, 8], maxcolPad = 2) {
 // (maxrow >= rows) is full-screen (offx 0).  An overlay draws a blank at offx
 // and each line at offx+1 after cl_end() from offx, then the "--More--"
 // prompt (dmore offset 2 for NHW_MENU) on the row after the last line.  Only
-// space/return/ESC leave the window; ESC cancels all remaining pages.
+// space/return/ESC leave the window; ESC cancels all remaining pages.  Returns
+// getline.c's morc: the key that dismissed the last page.
 export async function tty_text_window(lines, maxcol = null) {
     const display = game.nhDisplay;
-    if (!display?.clearScreen) return;
+    if (!display?.clearScreen) return 0;
     // C ref: wintty.c:1921-1922 pages a recalled top line before its history window.
     await page_topline_before_window();
     const cols = display.cols ?? 80;
@@ -2245,11 +2251,12 @@ export async function tty_text_window(lines, maxcol = null) {
                                     cols - (widest + 1) - 1));
     if (lines.length >= rows) offx = 0;
     game._pending_message = '';
+    let morc = 0;
     const waitquit = async () => {
         for (;;) {
             const c = await nhgetch();
             // xwaitforspace(quitchars): ESC leaves dismiss_more == 1, which then also lets ^A dismiss.
-            if (xwaitforspace_quit(c)) return c !== 27;
+            if (xwaitforspace_quit(c)) { morc = c; return c !== 27; }
             /* xwaitforspace(): anything else rings the bell and waits on */
         }
     };
@@ -2258,8 +2265,15 @@ export async function tty_text_window(lines, maxcol = null) {
     if (lines.length < rows
         && (game.flags?.menu_overlay ?? game.iflags?.menu_overlay) !== false) {
         const carriedCuts = status_cuts_snapshot();
-        display.clearScreen();
-        render_map_to_grid();
+        if (game._prevmsgOverMenu) {
+            // C ref: wintty.c:1942 tty_display_nhwindow() — an overlaid window only
+            // clears WIN_MESSAGE; process_text_window() writes each line from offx
+            // with cl_end(), so the menu being searched stays beside and below it.
+            for (let c = 0; c < cols; c++) display.setCell(c, 0, ' ', NO_COLOR, 0);
+        } else {
+            display.clearScreen();
+            render_map_to_grid();
+        }
         game._menuOffx = offx;
         const lastRow = lines.length;          /* the --More-- row */
         for (let r = 0; r <= lastRow && r < rows; r++)
@@ -2281,7 +2295,7 @@ export async function tty_text_window(lines, maxcol = null) {
         game._modal_screen = 'invent';
         await waitquit();
         await dismiss_invent_screen();
-        return;
+        return morc;
     }
     game._menuOffx = 0;
     const perPage = rows - 1;
@@ -2297,6 +2311,7 @@ export async function tty_text_window(lines, maxcol = null) {
     // Full-width history dismissal uses docrt(), leaving WIN_STATUS cleared.
     status_sweep(0, rows);
     await dismiss_invent_screen();
+    return morc;
 }
 
 // C ref: wintty.c tty_display_nhwindow() NHW_MENU: `if (toplin ==
@@ -2319,6 +2334,21 @@ export async function menu_page_pending() {
 // C ref: win/tty/wintty.c process_menu_window().  The one tty menu in the port: the
 // windows.js select_menu() and every direct caller go through it, with page-local
 // automatic selectors and counted PICK_ANY selections.
+// C ref: wintty.c process_menu_window() draws a page only when page_start
+// changes.  MENU_SEARCH's tty_getlin() clears the message row, hands any rows
+// its prompt spilled onto back to the map, and a ^P history window opened from
+// it is erased with docorner(); none of that is repainted afterwards, only
+// toggle_menu_curr()'s indicator characters (window column 4).
+function menu_screen_snapshot() {
+    const grid = game.nhDisplay?.grid;
+    return grid ? { cells: grid.map((r) => r.map((c) => ({ ...c }))), marks: new Map() } : null;
+}
+function menu_screen_restore(snap) {
+    const display = game.nhDisplay;
+    snap.cells.forEach((r, y) => r.forEach((c, x) => Object.assign(display.grid[y][x], c)));
+    for (const [row, ch] of snap.marks) display.putstr((game._menuOffx ?? 0) + 3, row, ch, NO_COLOR, 0);
+}
+
 export async function select_command_menu(entries, { how = PICK_ANY, blankStatus = false } = {}) {
     await menu_page_pending();
     // tty_display_nhwindow clears the message state before displaying a menu.
@@ -2357,12 +2387,12 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
     let page = 0;
     let count = 0n;
     let counting = false;
-    let searchBlankTop = false;
+    let searchSnap = null;
     let paintedPage = -1;
     for (;;) {
         const pageEntries = entries.slice(page * lmax, (page + 1) * lmax);
         if (paintedPage !== page) {
-            searchBlankTop = false;
+            searchSnap = null;
             for (const e of pageEntries) if (e.item) e.item._state = undefined;
         }
         paintedPage = page;
@@ -2374,6 +2404,7 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
                 color: e.color,
                 header: e.header,
                 bodyStyle: e.bodyStyle,
+                selRepaint: !!e.item?._repainted,
             };
         });
         if (npages > 1) {
@@ -2394,13 +2425,9 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
                 for (let x = 0; x < game.nhDisplay.cols; x++)
                     game.nhDisplay.setCell(x, y, ' ', NO_COLOR, 0);
         }
-        if (searchBlankTop) {
-            for (let x = 0; x < game.nhDisplay.cols; x++)
-                game.nhDisplay.setCell(x, 0, ' ', NO_COLOR, 0);
-            // wintty.c toggle_menu_curr() redraws just the indicator (window column 4): a
-            // toggled first-row item leaves that character on the blanked row.
-            const first = pageEntries[0]?.item;
-            if (first?._repainted) game.nhDisplay.putstr((game._menuOffx ?? 0) + 3, 0, first._shown, NO_COLOR, 0);
+        if (searchSnap) {
+            pageEntries.forEach((e, i) => { if (e.item?._repainted) searchSnap.marks.set(i, e.item._shown); });
+            menu_screen_restore(searchSnap);
         }
         let c = await nhgetch();
         let ch = String.fromCharCode(c);
@@ -2467,9 +2494,7 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
         if (ch === ':' && how !== PICK_NONE) {
             const { hooked_tty_getlin, pmatchi } = await import('./extcmd-handlers.js');
             const reply = await hooked_tty_getlin('Search for:', null);
-            // tty_getlin erases its query row. Item toggles do not repaint
-            // the menu heading until navigation actually changes the page.
-            searchBlankTop = true;
+            searchSnap = menu_screen_snapshot();
             if (!reply || reply[0] === '\x1b') continue;
             for (const e of entries) {
                 if (!e.item || !pmatchi(`*${reply}*`, `${e.item.sel} - ${e.text}`)) continue;
@@ -3847,7 +3872,7 @@ export function carrying_stoning_corpse() {
 
 const currencies = [
     'Altarian Dollar', 'Ankh-Morpork Dollar', 'auric', 'buckazoid',
-    'cirbozoid', 'credit chit', 'cubit', 'Flanian Pobble Bead',
+    'cirbozoid', 'credit chit', 'cubit', 'Flainian Pobble Bead',
     'fretzer', 'imperial credit', 'Hong Kong Luna Dollar', 'kongbuck',
     'nanite', 'quatloo', 'simoleon', 'solari', 'spacebuck', 'sporebuck',
     'Triganic Pu', 'woolong', 'zorkmid',
@@ -4005,7 +4030,7 @@ async function topline_query(prompt, addcmdq = false) {
         game._pending_message = '';
         game._toplPromptMsg = null;
     }
-    if (addcmdq) cmdq_add_key(CQ_REPEAT, c);
+    if (addcmdq) cmdq_add_key(CQ_REPEAT, c, true);
     return c;
 }
 
@@ -4513,7 +4538,7 @@ async function getobj_impl(word, obj_ok, ctrlflags = GETOBJ_NOFLAGS) {
         // C: a key taken from the command queue returns before this recording.
         if (otmp && !game.in_doagain && !canned) {
             if (cntgiven && cnt > 0) cmdq_add_int(CQ_REPEAT, cnt);
-            cmdq_add_key(CQ_REPEAT, pick.charCodeAt(0));
+            cmdq_add_key(CQ_REPEAT, pick.charCodeAt(0), true);
         }
         if (!otmp) {
             await pline('You don\'t have that object.');
@@ -6545,7 +6570,7 @@ async function ready_weapon(wep) {
         if (wep.unpaid) {
             const this_shkp = shop_keeper(shk_inside_shop(game.u.ux, game.u.uy));
             if (this_shkp)
-                await update_topl(!Deaf_hero() && msound_of(this_shkp.data) > 17 /* MS_ANIMAL */
+                await update_topl(!Deaf_hero() && msound_of(this_shkp.data) > MS_ANIMAL
                     ? `${shkname(this_shkp)} says "You be careful with my ${on_xname(wep)}!"`
                     : `${shkname(this_shkp)} looks apprehensive about your wielding ${mhis(this_shkp)} ${on_xname(wep)}.`);
         }
@@ -8415,11 +8440,12 @@ async function dofire_first_turn() {
     return !!game._cmdqAbandonRetry;
 }
 
-// C ref: cmd.c rhack() — each command dofire() queued on CQ_CANNED ran as its
-// own command and put itself alone on CQ_REPEAT (a key its getobj() popped off
-// CQ_CANNED is not recorded); when stop_occupation() then drops the queued
-// dofire, a following ^A repeats that last queued command instead of firing.
-async function record_canned_repeat(fn) {
+// C ref: cmd.c rhack() — each command queued on CQ_CANNED (by dofire(), or a
+// weapon-tool's re-queued doapply) runs as its own command and puts itself
+// alone on CQ_REPEAT (a key its getobj() popped off CQ_CANNED is not recorded);
+// when stop_occupation() then drops the queued dofire, a following ^A repeats
+// that last queued command instead of firing.
+export async function record_canned_repeat(fn) {
     if (game.in_doagain) return;
     const cmd = await import('./cmd.js');
     cmdq_clear(CQ_REPEAT);
@@ -8608,11 +8634,12 @@ export async function dofire(getDir) {
             // so a turn elapses BEFORE the re-queued dofire runs.  We take that
             // turn inline (mirroring hack.js run_movement), then retry the fire.
             // C ref: wield.c doswapweapon() — `if (welded(uwep)) { weldmsg(uwep);
-            // return ECMD_FAIL; }`.  ECMD_FAIL makes rhack() reset_cmd_vars(TRUE)
-            // (cmd.c:3810), discarding the queued dofire: no time passes.
+            // return ECMD_FAIL; }`.  The queued doswapweapon is its own rhack()
+            // command, so its ECMD_FAIL runs reset_cmd_vars(TRUE) (cmd.c:3810),
+            // discarding the queued dofire and clearing CQ_REPEAT: no time passes.
             if (welded(game.uwep)) {
                 await weldmsg(game.uwep);
-                return res;
+                return ECMD_FAIL;
             }
             await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
             await doswapweapon();
@@ -8714,7 +8741,7 @@ export async function dofire(getDir) {
                     if (welded(game.uwep)) {
                         await weldmsg(game.uwep);
                         cmdq_clear(CQ_CANNED); /* ECMD_FAIL -> reset_cmd_vars(TRUE) */
-                        return res;
+                        return ECMD_FAIL; /* which also clears CQ_REPEAT */
                     }
                     await moveloop_input_redraw(); /* queued command = new moveloop_core() iteration */
                     if ((await doswapweapon()) === ECMD_TIME) {
@@ -9138,12 +9165,12 @@ async function tty_select_menu(items, plan, how) {
 
     let counting = false, count = 0n, reset_count = true, cancelled = false;
     let curr_page = 0, painted_page = -1;
-    let searchBlankTop = false, blankMark = null;
+    let searchSnap = null;
     for (;;) {
         if (reset_count) { counting = false; count = 0n; } else reset_count = true;
         const onpage = page_items(curr_page);
         if (painted_page !== curr_page) {
-            searchBlankTop = false; blankMark = null;
+            searchSnap = null;
             for (const it of onpage) it._state = undefined;
         }
         painted_page = curr_page;
@@ -9156,10 +9183,12 @@ async function tty_select_menu(items, plan, how) {
         const lines = plan.map((p) => {
             if (!p.item) return { text: p.str, attr: p.attr || 0, color: p.color, header: p.header };
             const text = menu_item_line(p.item);
-            if (showSyms && p.item.sym && text[2] === '-')
+            /* a toggled indicator was redrawn by set_item_state() as '-'/'+'/'#',
+               over the object symbol the first paint showed */
+            if (showSyms && p.item.sym && text[2] === '-' && !p.item._repainted)
                 return { text: text.slice(0, 2) + p.item.sym.ch + text.slice(3),
                          attr: p.item.attr || 0, symColor: p.item.sym.color };
-            return { text, attr: p.item.attr || 0 };
+            return { text, attr: p.item.attr || 0, selRepaint: !!p.item._repainted };
         });
         if (npages > 1) renderPagedMenu(lines, curr_page, npages, lmax);
         else renderMenuLines(lines, null);
@@ -9170,14 +9199,11 @@ async function tty_select_menu(items, plan, how) {
                 for (let x = 0; x < game.nhDisplay.cols; x++)
                     game.nhDisplay.setCell(x, y, ' ', NO_COLOR, 0);
         }
-        if (searchBlankTop) {
-            for (let x = 0; x < game.nhDisplay.cols; x++)
-                game.nhDisplay.setCell(x, 0, ' ', NO_COLOR, 0);
-            // C ref: wintty.c toggle_menu_curr() repaints only the indicator character (column 4)
-            // in place, so a toggle of the page's first line leaves it alone on the blanked row.
-            const first = plan[npages > 1 ? curr_page * lmax : 0]?.item;
-            if (first?._changed) blankMark = first._shown;
-            if (blankMark) game.nhDisplay.putstr((game._menuOffx ?? 0) + 3, 0, blankMark, NO_COLOR, 0);
+        if (searchSnap) {
+            const base = npages > 1 ? curr_page * lmax : 0;
+            for (let i = base; i < Math.min(plan.length, base + lmax); i++)
+                if (plan[i].item?._changed) searchSnap.marks.set(i - base, plan[i].item._shown);
+            menu_screen_restore(searchSnap);
         }
         // wintty.c:1533-1551: xwaitforspace rejects keys outside resp before
         // the loop can reset a pending numeric count.
@@ -9265,7 +9291,7 @@ async function tty_select_menu(items, plan, how) {
                     = await import('./extcmd-handlers.js');
                 const tmpbuf = await hooked_tty_getlin('Search for:', null);
                 // C tty_getlin() erases WIN_MESSAGE without repainting this page.
-                searchBlankTop = true;
+                searchSnap = menu_screen_snapshot();
                 if (!tmpbuf || tmpbuf[0] === '\x1b') continue;
                 const searchbuf = `*${tmpbuf}*`;
                 let one = false;
@@ -9375,9 +9401,10 @@ export async function yn_function_menu_ask(query, resp, def) {
     if (game._noticeQueue?.length) await hooks.flushNotices();
     /* C ref: cmd.c yn_function_menu() `pline("%s %s", query, key2txt(*res))` —
        update_topl() remember_topl()s the previous gt.toplines (e.g. a getobj
-       menu prompt left there by putmsghistory()) before the answer replaces it. */
+       menu prompt left there by putmsghistory()) before the answer replaces it.
+       Being a pline, the line keeps the move remember_topl() stamped. */
     remember_topl();
-    yn_prompt_history(`${query} `, key2txt(res ? res.charCodeAt(0) : 0));
+    game._toplines = `${query} ${key2txt(res ? res.charCodeAt(0) : 0)}`;
     game._prevmsg = game._toplines; // pline.c:282
     game._toplin = 0;
     game._pending_message = '';
@@ -9564,7 +9591,7 @@ export async function query_objlist_menu(qstr, olist, qflags, how, allow) {
          | (flags().sortpack !== false ? SORTLOOT_PACK : 0));
     const sortedolist = sortloot(chain, sortflags, by_nexthere, allow)
         .map((sli) => sli.obj).filter(Boolean);
-    const menuName = menu_object_namer(chain);
+    const menuName = check_for_puzzling_nonmerge(chain);
 
     const pack = classOrder().slice();
     if (qflags & INCLUDE_VENOM) pack.push(VENOM_CLASS);
@@ -10356,7 +10383,7 @@ export async function pick_one_obj(obj, count = 0) {
 // C ref: hack.c pickup_checks():3788 — the ',' command's preconditions.
 // Returns 1/0 (done, time / no time), -1 do a normal pickup, -2 loot the
 // engulfer's inventory.
-import { M1_CLING as M1_CLING_INV } from './monflags_data.js';
+import { M1_CLING as M1_CLING_INV, MS_ANIMAL } from './monflags_data.js';
 async function pickup_checks() {
     const u = ustate();
     const x = u.ux, y = u.uy;
@@ -11640,13 +11667,11 @@ async function itemactions(otmp, getDir) {
     // has no effect on a PICK_ONE choice.
     let counting = false, count = 0;
     /* tty_getlin("Search for:") clears WIN_MESSAGE, row 0 of this menu, and
-       nothing repaints the page afterwards */
-    let blankTop = false;
+       nothing repaints the page afterwards (menu_screen_snapshot()) */
+    let searchSnap = null;
     for (;;) {
         renderItemActionsMenu(otmp, entries);
-        if (blankTop)
-            for (let x = 0; x < game.nhDisplay.cols; x++)
-                game.nhDisplay.setCell(x, 0, ' ', NO_COLOR, 0);
+        if (searchSnap) menu_screen_restore(searchSnap);
         let c = await nhgetch();
         let ch = String.fromCharCode(c);
         if (!sel.has(ch) && !(c >= 48 && c <= 57) && c !== 27 && c !== 13
@@ -11672,7 +11697,7 @@ async function itemactions(otmp, getDir) {
         if (c === 58) {
             const { hooked_tty_getlin, pmatchi } = await import('./extcmd-handlers.js');
             const reply = await hooked_tty_getlin('Search for:', null);
-            blankTop = true;
+            searchSnap = menu_screen_snapshot();
             if (!reply || reply[0] === '\x1b') continue;
             const hit = entries.find((e) => e.act !== IA_NONE
                 && pmatchi(`*${reply}*`, `${e.accel} - ${e.label}`));
@@ -11720,11 +11745,13 @@ async function itemactions_dispatch(otmp, act, getDir) {
     try { res = await itemactions_run(otmp, act, getDir); }
     finally { game.in_doagain = was_doagain; game._ia_replay = false; }
     // C ref: cmd.c rhack() epilogue, run for the queued command as its own rhack():
-    // ECMD_CANCEL/ECMD_FAIL -> reset_cmd_vars(TRUE) clears CQ_CANNED; ECMD_OK without
-    // time clears it only while gm.multi < 0.  A key the command never consumed
-    // otherwise stays queued and is read as the next command.
-    if (res === ECMD_CANCEL || res === ECMD_FAIL || (res === ECMD_OK && (game.multi | 0) < 0))
+    // ECMD_CANCEL/ECMD_FAIL -> reset_cmd_vars(TRUE) clears CQ_CANNED and CQ_REPEAT;
+    // ECMD_OK without time clears them only while gm.multi < 0.  A key the command
+    // never consumed otherwise stays queued and is read as the next command.
+    if ((res & (ECMD_CANCEL | ECMD_FAIL)) || (!(res & ECMD_TIME) && (game.multi | 0) < 0)) {
         cmdq_clear(CQ_CANNED);
+        game.context._getobj_cancelled = true; /* the epilogue's CQ_REPEAT clear */
+    }
     return res;
 }
 
@@ -11857,7 +11884,10 @@ async function itemactions_run(otmp, act, getDir) {
         await recordRepeat('doapply');
         seedInvlet();
         const { doapply } = await import('./apply.js');
-        return (await doapply()) & ECMD_TIME ? ECMD_TIME : ECMD_OK;
+        // C ref: cmd.c:3847-3850, the queued doapply's own rhack() epilogue:
+        // use_whip()'s cancelled direction (apply.c:2976 ECMD_CANCEL) clears
+        // the repeat queue holding [apply, <the key>], so keep the bits.
+        return await doapply();
     }
     case IA_DIP_OBJ: {
         // C: #altdip (dip_into) — the potion is the first getobj answer.
@@ -13198,7 +13228,7 @@ export async function look_here(obj_cnt = 0, lookhere_flags = 0) {
     // hero would touch ("<corpse>..."), and feel_cockatrice() follows the window.
     const itemLines = [];
     let felt_cockatrice = null;
-    const menuName = menu_object_namer(here);
+    const menuName = check_for_puzzling_nonmerge(here);
     for (const o of here) {
         if (o.otyp === CORPSE && will_feel_cockatrice(o, false)) {
             felt_cockatrice = o;

@@ -8,6 +8,7 @@ import { livelog_printf, LL_CONDUCT } from './livelog.js';
 import { monster_by_pmidx, mon_cwt, mon_cnutrit, name_to_pmidx } from './makemon.js';
 import { objectFieldIndex } from './extension-types.js';
 import { game, hooks, register_process_static } from './gstate.js';
+import { undo_vars } from './undo.js';
 import { s_suffix } from './hacklib.js';
 import { pline, update_topl, y_n, note_topl, status_hold, Deaf_hero, You_feel, You_hear, flush_screen, display_nhwindow_message, Hallucination_u } from './display.js';
 import { poison_strdmg, exercise, acurr_eff, adjattrib, adjalign, change_luck } from './attrib.js';
@@ -579,6 +580,7 @@ export async function init_uhunger() {
 // temporary strength loss at WEAK, and the starvation death.
 let _saved_hs = null;   // C: static save_hs / saved_hs
 register_process_static(() => { _saved_hs = null; });
+undo_vars(() => [_saved_hs], (v) => [_saved_hs] = v, 'saved_hs');
 export async function newuhs(incr) {
     const u = game.u;
     if (!u) return;

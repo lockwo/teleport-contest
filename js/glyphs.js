@@ -322,7 +322,7 @@ const glyph_is_generic_object = (g) =>
     glyph_is_normal_generic_obj(g) || glyph_is_piletop_generic_obj(g);
 const glyph_is_normal_piletop_obj = (g) =>
     g === GLYPH_OBJ_PILETOP_OFF
-    || (g > GLYPH_OBJ_PILETOP_OFF + FIRST_OBJECT - 1
+    || (g >= GLYPH_OBJ_PILETOP_OFF + FIRST_OBJECT - 1
         && g < GLYPH_OBJ_PILETOP_OFF + NUM_OBJECTS);
 const glyph_is_normal_object = (g) =>
     g === GLYPH_OBJ_OFF
@@ -833,8 +833,9 @@ export function find_glyphid_in_cache_by_glyphnum(glyphnum) {
     return null;
 }
 
-/* C ref: glyphs.c:435.  uint32 rotate-left-1 then xor; the case fold makes it
-   agree with the strcmpi() the lookup uses. */
+/* C ref: glyphs.c glyph_hash().  uint32 rotate-left-5 then xor, so short
+   similar names don't collide; the case fold makes it agree with the
+   strcmpi() the lookup uses. */
 export function glyph_hash(id) {
     let hash = 0;
     const s = String(id);
@@ -845,7 +846,7 @@ export function glyph_hash(id) {
         if (0x41 /* 'A' */ <= ch && ch <= 0x5a /* 'Z' */) {
             ch += 0x61 - 0x41;
         }
-        hash = (((hash << 1) | (hash >>> 31)) ^ ch) >>> 0;
+        hash = (((hash << 5) | (hash >>> 27)) ^ ch) >>> 0;
     }
     return hash;
 }

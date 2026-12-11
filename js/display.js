@@ -1179,7 +1179,9 @@ export function symOverrideChar(name, keepCtl = false) {
     if (set === 'blank') return ' ';
     // C ref: wintty.c tty_print_glyph() — a UTF8-handling set's U+ symbols go
     // out through g_pututf8(), which writes no capture cell (see utf8_marker).
-    if (UTF8_SYMBOLS[set]?.[name] != null) return utf8_marker(name);
+    // !customsymbols leaves glyphmap[].u unset (utf8map.c:211, glyphs.c:737),
+    // so tty prints the default ASCII symbol instead.
+    if (UTF8_SYMBOLS[set]?.[name] != null && game.flags?.customsymbols !== false) return utf8_marker(name);
     const byte = SYMBOL_BYTES[set]?.[name];
     // C ref: wintty.c g_putch(), NOMUX_CAPTURE: the recorder strips the
     // meta bit and ignores control bytes, just like the existing DEC path.
@@ -1247,6 +1249,14 @@ export function expand_utf8_markers(text, skippedByte = ' ') {
     for (const c of text) out += is_utf8_marker(c) ? skippedByte.repeat(utf8_marker_len(c)) : c;
     return out;
 }
+// C ref: utf8map.c mixed_to_utf8(): the UTF-8 bytes putmixed() copies into the
+// line for a marker's symbol, one byte-valued code point each; null for any
+// other character.
+export function utf8_marker_bytes(ch) {
+    if (!utf8_symhandling() || !is_utf8_marker(ch)) return null;
+    const cp = utf8_symset()[UTF8_MARK_NAMES[ch.charCodeAt(0) - UTF8_MARK_BASE]];
+    return String.fromCharCode(...new TextEncoder().encode(String.fromCodePoint(cp)));
+}
 
 // C ref: topl.c:136 and recorder topl.c:350: putsyms() advances over signed
 // bytes which nomux_putch() does not capture. Only cl_end(), after the text,
@@ -1263,7 +1273,11 @@ export function put_topl_line(display, row, text) {
 // before: the current top line (gt.toplines as drawn, blank once cleared),
 // itself possibly holding kept cells.  Remember those cells for
 // _buildScreenOutput() while `text` is the message line.
-function note_topl_cells(text, from) {
+// redotoplin() of a putmixed() line (ttyDisplay->mixed) sends a high first
+// byte through g_putch() instead: note_dec_prefix_msg() names the cell it draws.
+let toplGlyph = null;
+export function note_dec_prefix_msg(cell) { toplGlyph = cell; }
+export function note_topl_cells(text, from) {
     const cur = game._pending_message || '';
     const prev = game._toplCells?.text === cur ? game._toplCells.cells : [];
     // C ref: topl.c:237-240 docorner() can erase a wrapped --More-- before
@@ -1273,17 +1287,23 @@ function note_topl_cells(text, from) {
     const cells = prev.filter(([c]) => c < from);
     for (let c = from; c < text.length && c < CO; c++) {
         const code = text.charCodeAt(c);
-        if (code >= 0x80 && code <= 0xff) cells.push([c, under(c)]);
+        if (code >= 0x80 && code <= 0xff)
+            cells.push([c, c === 0 && toplGlyph ? { ch: toplGlyph, color: NO_COLOR, attr: 0 } : under(c)]);
     }
+    toplGlyph = null;
     game._toplCells = cells.length ? { text, cells } : null;
 }
 // C ref: wintty.c process_text_window() — under H_UTF8 the first byte of each
 // line goes out through g_putch(), whose capture lands one column right (curx
 // was already advanced) with its meta bit stripped; the next byte's capture
 // then overwrites it unless it is a UTF-8 continuation byte, which the capture
-// drops.  So the line's first cell stays blank.
+// drops.  So the line's first cell stays blank.  A recalled look-at line
+// starts with its symbol's raw UTF-8 bytes rather than a marker.
 export function textwin_line(text) {
     if (!text || !utf8_symhandling()) return text;
+    const raw = /^[\xc0-\xf7][\x80-\xbf]+/.exec(text)?.[0];
+    if (raw) return ' ' + String.fromCharCode(raw.charCodeAt(0) ^ 0x80)
+        + ' '.repeat(raw.length - 2) + expand_utf8_markers(text.slice(raw.length));
     const first = text[0];
     if (is_utf8_marker(first)) {
         const cp = utf8_symset()[UTF8_MARK_NAMES[first.charCodeAt(0) - UTF8_MARK_BASE]];
@@ -1620,9 +1640,13 @@ function bw_terrain_attr(loc, x, y, ch) {
         return (ch === terrain_glyph(loc, x, y).ch && (ch === room || ch === dark))
             ? ATR_INVERSE : 0;
     }
-    case SINK:
+    case SINK: {
+        // gs.showsyms[S_fountain]: a UTF8 set's U+ fountain is a glyph
+        // customization only (symbols.c:638), so the sink still shares '{'.
+        const f = symOverrideChar('S_fountain');
         return (ch === terrain_glyph(loc, x, y).ch
-                && ch === (symOverrideChar('S_fountain') || '{')) ? ATR_INVERSE : 0;
+                && ch === (f && !is_utf8_marker(f) ? f : '{')) ? ATR_INVERSE : 0;
+    }
     default: return 0;
     }
 }
@@ -2584,15 +2608,12 @@ export function feel_newsym(x, y) {
 // C ref: display.c feel_location() — "Corridors are never felt as lit (unless
 // remembered that way)": a felt CORR whose map memory is S_litcorr but whose
 // square is not remembered lit (lit_corridor option only) is shown and
-// remembered as the dark S_corr.  S_litcorr is the CLR_WHITE twin of S_corr.
+// remembered as the dark S_corr.
 function darken_felt_litcorr(loc, x, y) {
     const rg = loc.remembered_glyph;
-    if (loc.typ !== CORR || loc.waslit || !rg || rg.color !== CLR_WHITE
-        || rg.pile || rg.bwEngr || rg.objotyp) return;
-    const ov = symOverrideChar('S_corr');
-    const dec = !ov && useDECgraphics('S_corr') && !useDECgraphics('S_pool');
-    const dark = { ch: ov || (dec ? 'a' : '#'), color: NO_COLOR, dec };
-    if (rg.ch !== (symOverrideChar('S_litcorr') || dark.ch) || !!rg.decgfx !== dec) return;
+    if (loc.typ !== CORR || loc.waslit || !rg || rg.pile || rg.bwEngr || rg.objotyp
+        || !is_litcorr_cell(rg)) return;
+    const dark = corr_glyph_cell(false);
     remember_bg(loc, dark, cmap_to_glyph(S_corr));
     show_glyph_cell(x, y, dark.ch, dark.color, dark.dec);
 }
@@ -3165,19 +3186,20 @@ function newsym_core(x, y) {
             // on EVERY redraw regardless of waslit, not only once waslit itself
             // flips false (that only happens via a separate couldsee-gated
             // branch in vision_recalc that a permanently-lit corridor cell
-            // never takes).  Our litcorr glyph is '#' with CLR_WHITE; the dark
-            // corridor is '#' with NO_COLOR.  Mutate the remembered glyph so
-            // subsequent redraws stay consistent (C overwrites lev->glyph
-            // likewise).
+            // never takes).  Mutate the remembered glyph so subsequent redraws
+            // stay consistent (C overwrites lev->glyph likewise).
             // The Rogue-level arm (display.c:1076) re-darkens a lit corridor
             // unconditionally and only blanks a remembered ROOM that was not lit.
             const rogue_lvl = Is_rogue_level(game.u?.uz);
+            const rgc = loc.remembered_glyph;
             if (loc.typ === CORR
                 && (rogue_lvl || !loc.waslit
                     || (game.flags?.dark_room && game.iflags?.use_color))
-                && loc.remembered_glyph.ch === '#'
-                && loc.remembered_glyph.color === CLR_WHITE) {
-                loc.remembered_glyph.color = NO_COLOR;
+                && !rgc.objotyp && !rgc.pile && !rgc.bwEngr && is_litcorr_cell(rgc)) {
+                const dark = corr_glyph_cell(false);
+                rgc.ch = dark.ch;
+                rgc.color = dark.color;
+                rgc.decgfx = dark.dec;
                 loc.glyph = cmap_to_glyph(S_corr);
             }
             // C ref: display.c:1087-1091 — unseen plain ROOM memory becomes
@@ -4611,6 +4633,19 @@ function _syncClipping() {
     if (game.u?.ux) cliparound(game.u.ux, game.u.uy);
 }
 
+// C ref: getpos.c:851 and :1146 cliparound(cx, cy) — the getpos cursor scrolls
+// a clipped map just as the hero does.
+export function getpos_cliparound(x, y) {
+    _syncClipping();
+    cliparound(x, y);
+}
+
+// C ref: wintty.c tty_curs(WIN_MAP, x, y) — a map cell's terminal position,
+// shifted by the clip window.
+export function curs_map(x, y) {
+    game.nhDisplay?.setCursor?.(x - 1 - clipx, y + 1 - clipy);
+}
+
 // C ref: do.c goto_level():1720 `flush_screen(-1)  /* ensure all map flushes
 // are postponed */` .. do.c:1841 `flush_screen(-1)`: while the new level is
 // being set up, no map/status flush reaches the tty, so a --More-- raised by an
@@ -4959,9 +4994,6 @@ function _buildScreenOutput(refreshReflections = true) {
             if (li === 0 && game._toplCells?.text === msg)
                 for (const [c, v] of game._toplCells.cells)
                     if (c < ln.length) display.setCell(c, 0, v.ch, v.color, v.attr);
-            // putmixed emits its leading glyph through the unsigned path.
-            if (li === 0 && ln && is_dec_prefix_msg(msg))
-                display.setCell(0, li, ln[0], NO_COLOR, 0);
         }
         // C ref: topl.c redotoplin() `home(); putsyms(str); cl_end();` touches only
         // row 0, so while a wrapped yn prompt is being recalled with ^P the prompt's
@@ -5466,18 +5498,6 @@ function msgtype_is_stop(msg) {
     return !!game.msgtypes && game.msgtype_type(msg, false) === MSGTYP_STOP;
 }
 
-// C ref: pager.c do_screen_description() / topl.c redotoplin(): a farlook line whose
-// glyph prefix is a symset-remapped (high-bit) cmap char.  The history ring keeps the
-// decoded char, so the messages that carried one are tagged by their first 30
-// characters, and ^P (not a putmixed() caller) shows that prefix as a blank
-// (DECgraphics and IBMGraphics alike: nomux_putch() drops the negative signed char).
-export function note_dec_prefix_msg(text) {
-    (game._decPrefixMsgs ||= new Set()).add(String(text).slice(0, 30));
-}
-export function is_dec_prefix_msg(text) {
-    return !!text && !!game._decPrefixMsgs?.has(String(text).slice(0, 30));
-}
-
 // ── tty message history ring ──
 // C ref: win/tty/wintty.c tty_create_nhwindow(NHW_MESSAGE) / topl.c
 // remember_topl() — the circular buffer behind ^P.  cw->rows is
@@ -5504,6 +5524,15 @@ export function msghist() {
 // prompt or putmsghistory() places has none.
 export function remember_topl() {
     const h = msghist();
+    if (game.program_state?.in_checkpoint) {
+        // topl.c:186-190: a checkpoint copies the live top line into the next
+        // slot, leaving it pending and the slot unadvanced.
+        if (!h.locked && game._toplines) {
+            h.data[h.maxrow] = game._toplines;
+            (h.moves ??= [])[h.maxrow] = game._toplines_move ?? null;
+        }
+        return;
+    }
     const move = game._toplines_move ?? null;
     game._toplines_move = game.moves;
     if (h.locked || !game._toplines) return;
@@ -5511,6 +5540,20 @@ export function remember_topl() {
     (h.moves ??= [])[h.maxrow] = move;
     game._toplines = '';
     h.maxcol = h.maxrow = (h.maxrow + 1) % h.rows;
+}
+
+// C ref: do.c:1386 save_currentstate() (INSURANCE) -> savestateinlock() ->
+// savegamestate() -> save_msghistory() -> getmsghistory(TRUE) ->
+// msghistory_snapshot() -> remember_topl() with program_state.in_checkpoint.
+// Of the checkpoint's file writes, only that copy of the top line into the
+// ^P ring is game state.  savestateinlock() saves the game state only when
+// flags.ins_chkpt is on (save.c:440).
+export function checkpoint_msghistory() {
+    const ps = (game.program_state ??= {});
+    if (ps.in_checkpoint || !(game.flags?.ins_chkpt ?? true)) return;
+    ps.in_checkpoint = 1;
+    remember_topl();
+    ps.in_checkpoint = 0;
 }
 
 // C ref: topl.c:553 `static char **snapshot_mesgs` and msghistory_snapshot() —
@@ -5957,9 +6000,6 @@ export async function topl_more_ext(extraChars, prewrapped = null) {
                 for (const [c, v] of game._toplCells.cells)
                     if (c < mlines[0].length) disp.setCell(c, 0, v.ch, v.color, v.attr);
         }
-        // putmixed's leading glyph is unsigned output, not a plain string byte.
-        if (y === 0 && mlines[y] && is_dec_prefix_msg(msg))
-            disp.setCell(0, y, mlines[y][0], NO_COLOR, 0);
     }
     let cury = mlines.length - 1;
     let curx = mlines[cury].length;   // 0-based column one past the last line
@@ -6518,7 +6558,7 @@ export async function yn_cmdq_answer(resp, def) {
 export async function yn_cmdq_save(res) {
     const { cmdq_add_key } = await import('./invent.js');
     const { CQ_REPEAT } = await import('./const.js');
-    cmdq_add_key(CQ_REPEAT, res);
+    cmdq_add_key(CQ_REPEAT, res, true);
 }
 
 // C ref: hack.h `#define y_n(query) yn_function(query, ynchars, 'n', TRUE)` (and
@@ -6583,8 +6623,10 @@ export async function y_n(query, resp = 'yn\x1b', def = 'n', addcmdq = true) {
     game._toplines = '';
     game._prevmsg = full; /* custompline -> vpline copies the prompt to gp.prevmsg (pline.c:282) */
     let doprev = false;
-    const answered = (r) => {
-        yn_prompt_history(full, key2txt(typeof r === 'string' ? r.charCodeAt(0) : 0));
+    // C ref: topl.c tty_yn_function() clean_up: the history line ends with
+    // "#%ld" yn_number for a count, else key2txt() of the answer.
+    const answered = (r, txt = key2txt(typeof r === 'string' ? r.charCodeAt(0) : 0)) => {
+        yn_prompt_history(full, txt);
         // C ref: topl.c tty_yn_function() clean_up: `if (wins[WIN_MESSAGE]->cury)
         // tty_clear_nhwindow(WIN_MESSAGE)` — a prompt that wrapped onto a second
         // row is erased once answered (a one-row prompt stays on screen).
@@ -6717,7 +6759,7 @@ export async function y_n(query, resp = 'yn\x1b', def = 'n', addcmdq = true) {
             if (value > 0) {
                 game.yn_number = value;
                 game._toplin = 0;
-                return answered('#');
+                return answered('#', `#${value}`);
             }
             if (value === 0 && !abort) {
                 game._toplin = 0;
@@ -8150,18 +8192,20 @@ export function reglyph_remembered_darkroom() {
 // gm_symchange), glyphs.c reset_customcolors() — remembered map glyphs are glyph
 // NUMBERS in C, so loading a different symset (or toggling `customcolors`)
 // re-renders every remembered square at the next docrt().  This port keeps
-// remembered squares as rendered cells, so each remembered terrain cell that the
-// OLD symset / customcolors state drew is re-rendered under the NEW one.  Cells
-// holding objects, piles or engravings are independent of both.
-export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors = true, oldOverride) {
+// remembered squares as rendered cells, so each remembered terrain or engraving
+// cell that the OLD symset / customcolors state drew is re-rendered under the
+// NEW one (S_engroom/S_engrcorr are cmap symbols too).  Cells holding objects
+// or piles are independent of both.
+export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors, oldOverride, oldCustomSymbols) {
     const key = rogue ? 'roguesymset' : 'symset';
     const okey = rogue ? 'roguesymoverride' : 'symoverride';
     const newName = game[key];
     const newOverride = game[okey];
     if (oldOverride === undefined) oldOverride = newOverride;
     game.flags = game.flags || {};
-    const newCustomColors = game.flags.customcolors;
+    const newCustomColors = game.flags.customcolors, newCustomSymbols = game.flags.customsymbols;
     if (oldName === newName && (oldCustomColors !== false) === (newCustomColors !== false)
+        && (oldCustomSymbols !== false) === (newCustomSymbols !== false)
         && JSON.stringify(oldOverride || {}) === JSON.stringify(newOverride || {})) return;
     const variants = (loc, x, y) => {
         const v = [terrain_glyph(loc, x, y)];
@@ -8172,6 +8216,7 @@ export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors = tru
             v.push(corr_glyph_cell(false), corr_glyph_cell(true));
         else if (loc.typ === SDOOR || (loc.typ >= VWALL && loc.typ <= TRWALL))
             for (let idx = S_vwall; idx <= S_trwall; idx++) v.push(wall_cmap_glyph(idx));
+        if (loc.typ === CORR || loc.typ === ROOM || loc.typ === ICE) v.push(engraving_glyph(loc));
         return v;
     };
     const levels = [game.level];
@@ -8183,20 +8228,24 @@ export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors = tru
             for (let y = 0; y < ROWNO; y++) {
                 const loc = lvl.at(x, y);
                 const rg = loc?.remembered_glyph;
-                if (!rg || rg.objotyp || rg.pile || rg.bwEngr || rg.hallucotyp != null) continue;
+                if (!rg || rg.objotyp || rg.pile || rg.hallucotyp != null) continue;
                 game[key] = oldName;
                 game[okey] = oldOverride;
                 game.flags.customcolors = oldCustomColors;
+                game.flags.customsymbols = oldCustomSymbols;
                 const olds = variants(loc, x, y);
                 game[key] = newName;
                 game[okey] = newOverride;
                 game.flags.customcolors = newCustomColors;
+                game.flags.customsymbols = newCustomSymbols;
                 // A remembered S_darkroom keeps CLR_BLACK, not the lit floor colour.
                 const i = olds.findIndex((g) => g.ch === rg.ch && !!g.dec === !!rg.decgfx
+                                                && !!g.bwEngr === !!rg.bwEngr
                                                 && (rg.darkroom || g.color === rg.color));
                 if (i < 0) continue;
                 const g = variants(loc, x, y)[i];
-                loc.remembered_glyph = { ...rg, ch: g.ch, color: rg.darkroom ? rg.color : g.color, decgfx: g.dec, wall: !!g.wall, bars: !!g.bars };
+                loc.remembered_glyph = { ...rg, ch: g.ch, color: rg.darkroom ? rg.color : g.color, decgfx: g.dec,
+                    wall: !!g.wall, bars: !!g.bars, bwEngr: !!g.bwEngr };
             }
     }
 }
@@ -8394,25 +8443,52 @@ export function clear_glyph_buffer() {
 // C ref: display.c:2287 back_to_glyph(x, y) — the glyph of a background.  rm's
 // `horizontal` field distinguishes horizontal from vertical doors/bridges, and
 // the `ladder` (doormask) field decides up vs down for stairwells.
-// C ref: display.c back_to_glyph() CORR arm — the S_litcorr (CLR_WHITE) or S_corr cell.
+// C ref: display.c back_to_glyph() CORR arm — the S_litcorr or S_corr cell.
 export function corr_glyph_cell(litcorr) {
+    const color = litcorr && litcorr_shares_corr_sym() ? CLR_WHITE : NO_COLOR;
     const ov = symOverrideChar(litcorr ? 'S_litcorr' : 'S_corr');
-    if (ov) return { ch: ov, color: litcorr ? CLR_WHITE : NO_COLOR, dec: false };
+    if (ov) return { ch: ov, color, dec: false };
     return useDECgraphics('S_corr') && !useDECgraphics('S_pool')
-        ? { ch: 'a', color: litcorr ? CLR_WHITE : NO_COLOR, dec: true }
-        : { ch: '#', color: litcorr ? CLR_WHITE : NO_COLOR, dec: false };
+        ? { ch: 'a', color, dec: true }
+        : { ch: '#', color, dec: false };
+}
+
+// The symbol the symset in effect gives a corridor cmap (null: the default '#').
+// A UTF8 set's U+ entries are glyphmap customizations only (symbols.c:638):
+// gs.showsyms[], which reset_glyphmap() compares, keeps the default.
+function corr_showsym(name) {
+    const rogue = rogue_symset();
+    const ov = rogue ? game.roguesymoverride : game.symoverride;
+    if (ov?.[name]) return ov[name];
+    const set = String((rogue ? game.roguesymset : game.symset) || '').toLowerCase();
+    return SYMBOL_BYTES[set]?.[name] ?? null;
+}
+
+// C ref: display.c:2979 reset_glyphmap() — S_litcorr is drawn CLR_WHITE (instead
+// of defsyms' CLR_GRAY, which emits no colour) only when its symbol is S_corr's;
+// otherwise the two symbols themselves tell lit from dark corridor.
+export function litcorr_shares_corr_sym() {
+    return corr_showsym('S_litcorr') === corr_showsym('S_corr');
+}
+
+// Whether a drawn or remembered cell {ch, color, dec|decgfx} is the S_litcorr glyph.
+export function is_litcorr_cell(c) {
+    const lit = corr_glyph_cell(true);
+    if (c.ch !== lit.ch || !!(c.dec ?? c.decgfx) !== lit.dec) return false;
+    return lit.color !== CLR_WHITE || c.color === CLR_WHITE;
 }
 
 // C ref: pager.c do_screen_description() reads the DISPLAYED glyph, so a CORR
-// square is "lit corridor" iff its glyph is S_litcorr.  S_litcorr is the
-// CLR_WHITE twin of S_corr, but disp_color is folded to NO_COLOR when the
-// color option is off (display.c reset_glyphmap), so the identity is read from
-// the remembered glyph's raw colour, which tracks lev->glyph (remember_bg
-// stores it unfolded; newsym's out-of-sight re-darkening rewrites it).
+// square is "lit corridor" iff its glyph is S_litcorr.  When S_litcorr shares
+// S_corr's symbol it is the CLR_WHITE twin, but disp_color is folded to NO_COLOR
+// when the color option is off (display.c reset_glyphmap), so the identity is
+// read from the remembered glyph's raw colour, which tracks lev->glyph
+// (remember_bg stores it unfolded; newsym's out-of-sight re-darkening rewrites it).
 export function displayed_corr_is_lit(loc) {
     const rg = loc.remembered_glyph;
-    const c = rg && !rg.pile && !rg.objotyp ? rg.color : loc.disp_color;
-    return c === CLR_WHITE;
+    const mem = rg && !rg.pile && !rg.objotyp;
+    if (!litcorr_shares_corr_sym()) return (mem ? rg.ch : loc.disp_ch) === corr_glyph_cell(true).ch;
+    return (mem ? rg.color : loc.disp_color) === CLR_WHITE;
 }
 
 export function back_to_glyph(x, y) {

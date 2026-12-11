@@ -267,7 +267,7 @@ export const o_ranges = [
 ];
 
 // Alternate spellings.  C ref: objnam.c spellings[].  (otyp numbers.)
-export const spellings = [
+export const alt_spellings = [
     ['pickax', 259 /*PICK_AXE*/],
     ['whip', 82 /*BULLWHIP*/],
     ['saber', 51 /*SILVER_SABER*/],
