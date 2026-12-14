@@ -1965,19 +1965,6 @@ export function tip_ok(obj) {
     return GETOBJ_DOWNPLAY;
 }
 
-/* pickup.c:3849 count_target_containers() — #if 0 in C; the same skip rules
-   tipcontainer_gettarget() applies. */
-export function count_target_containers(olist, excludo) {
-    let ret = 0;
-    for (const o of objchain(olist)) {
-        if (o !== excludo && Is_container(o) && objects[o.otyp]?.holds !== false
-            && (o.otyp !== BAG_OF_TRICKS || !o.dknown
-                || !objects[o.otyp]?.oc_name_known))
-            ret++;
-    }
-    return ret;
-}
-
 /* pickup.c:3954 tipcontainer_checks() */
 export async function tipcontainer_checks(box, targetbox, allowempty) {
     if (targetbox && targetbox.otyp === BAG_OF_TRICKS) {

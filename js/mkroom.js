@@ -294,29 +294,6 @@ export async function rest_room(nhfp, r, subrooms, cursor) {
     }
 }
 
-// C ref: mkroom.c:892 rest_rooms(nhfp) — "that's for restoring rooms.  Read the
-// rooms structure from the disk."  The two trailing `hx = -1` writes are the
-// sentinels every svr.rooms[]/gs.subrooms[] scan in the game stops on; dropping
-// them makes those scans run off the end of the live rooms.
-export async function rest_rooms(nhfp, subrooms = []) {
-    const nroom = { value: 0 };
-
-    nhfp.int(nroom, 'room-nroom');
-
-    const rooms = game.level?.rooms || [];
-    const cursor = { value: 0 };            /* gn.nsubroom = 0 */
-    for (let i = 0; i < nroom.value; i++) {
-        rooms[i] = rooms[i] || {};
-        await rest_room(nhfp, rooms[i], subrooms, cursor);
-        rooms[i].resident = null;
-    }
-    rooms[nroom.value] = rooms[nroom.value] || {};
-    rooms[nroom.value].hx = -1;             /* restore ending flags */
-    subrooms[cursor.value] = subrooms[cursor.value] || {};
-    subrooms[cursor.value].hx = -1;
-    return { nroom: nroom.value, nsubroom: cursor.value };
-}
-
 // C ref: restore.c getlev():1133-1141 — doorindex is not saved, so every level
 // load (a revisit through goto_level() or a restored game's current level)
 // recomputes it from the LAST room alone:

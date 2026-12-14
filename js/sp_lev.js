@@ -224,6 +224,7 @@ import { in_rooms } from './shkroom.js';
 import { roomAt } from './roomat.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { newsym, map_background } from './display.js';
+import { get_table_boolean_opt } from './nhlua.js';
 
 export const gx = { xstart: 1, xsize: COLNO - 1, x_maze_max: (COLNO - 1) & ~1 };
 export const gy = { ystart: 0, ysize: ROWNO, y_maze_max: ROWNO - 1 };
@@ -4421,32 +4422,6 @@ function get_table_str_opt(t, name, defval) {
        string result. */
     if (typeof v === 'function') { const r = v(); return (r == null) ? defval : String(r); }
     return String(v);
-}
-
-// C ref: nhlua.c get_table_boolean():1079 -- "true"/"false"/"yes"/"no" map to
-// the luaL_checkoption INDEX, i.e. 0/1/2/3, not to TRUE/FALSE.  The commented
-// out boolstr2i[] in C is the tell: `ret` really is the option index, so
-// "yes" reads as 2.  Faithfully reproduced.
-const BOOLSTR = ['true', 'false', 'yes', 'no'];
-function get_table_boolean(t, name) {
-    const v = t?.[name];
-    let ret = -1;
-    if (typeof v === 'string') {
-        ret = BOOLSTR.indexOf(v);
-        if (ret < 0) nhl_error(`invalid option '${v}'`);
-    } else if (typeof v === 'boolean') {
-        ret = v ? 1 : 0;
-    } else if (typeof v === 'number') {
-        ret = Math.trunc(v);
-        if (ret < 0 || ret > 1) ret = -1;
-    }
-    if (ret === -1) nhl_error('Expected a boolean');
-    return ret;
-}
-
-function get_table_boolean_opt(t, name, defval) {
-    if (t?.[name] == null) return defval;
-    return get_table_boolean(t, name);
 }
 
 // C ref: nhlua.c get_table_option():1122 -> luaL_checkoption: returns the

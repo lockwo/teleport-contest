@@ -760,13 +760,3 @@ export async function selection_from_mkroom(croom) {
         }
     return sel;
 }
-
-// C ref: selvar.c selection_force_newsyms() skips column zero.
-export async function selection_force_newsyms(sel) {
-    const { newsym_force } = await import('./display.js');
-
-    for (let x = 1; x < sel.wid; x++)
-        for (let y = 0; y < sel.hei; y++)
-            if (selection_getpoint(x, y, sel))
-                newsym_force(x, y);
-}

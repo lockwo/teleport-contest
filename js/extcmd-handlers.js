@@ -4998,35 +4998,34 @@ async function choose_tip_container_menu() {
     return n === -1 ? -1 : 0;
 }
 
-// C ref: pickup.c:3906 tipcontainer_gettarget(): count eligible destinations
-// first, and ask only when a carried container can receive the contents.
+// C ref: pickup.c:3906 tipcontainer_gettarget() — the carried containers that
+// could take box's contents.  Tipping into one needs free hands; one known to
+// be locked is listed but can't be picked.  With none to pick, the contents go
+// to the floor and no menu is shown.
 async function tipcontainer_gettarget(box, only_count_targets = false) {
+    const targets = [];
+    let n_conts = 0, hands_available = true;
+    for (const otmp of inventoryArray()) {
+        if (otmp === box) continue;
+        if (!is_container_otyp(otmp.otyp) || objects[otmp.otyp].holds === false
+            || (otmp.otyp === BAG_OF_TRICKS_OTYP && otmp.dknown
+                && objects[otmp.otyp]?.oc_name_known))
+            continue;
+        if (!n_conts++) hands_available = await u_handsy();
+        const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
+        targets.push({ otmp, exclude_it });
+    }
+    const count = targets.filter((t) => !t.exclude_it).length;
+    if (only_count_targets) return { count };
+    if (!count) return { target: null, cancelled: false };
+
     const floor = {};
-    const entries = [];
-    let count = 0;
-    for (const buildMenu of [false, true]) {
-        if (buildMenu) {
-            if (only_count_targets || !count) return { target: null, cancelled: false, count };
-            entries.push({ sel: '-', text: `on the ${surface(game.u.ux, game.u.uy)}`, value: floor, selected: true },
-                         { sel: null, text: '' });
-        }
-        let n_conts = 0, hands_available = true;
-        for (const otmp of inventoryArray()) {
-            if (otmp === box) continue;
-            if (!is_container_otyp(otmp.otyp) || objects[otmp.otyp].holds === false
-                || (otmp.otyp === BAG_OF_TRICKS_OTYP && otmp.dknown
-                    && objects[otmp.otyp]?.oc_name_known))
-                continue;
-            if (!n_conts++) hands_available = await u_handsy();
-            const exclude_it = !hands_available || (otmp.olocked && otmp.lknown);
-            if (buildMenu) {
-                const text = (exclude_it ? '    ' : '') + obj_doname(otmp);
-                const sym = menu_glyph_sym(flash_obj_glyph(otmp));
-                entries.push({ sel: exclude_it ? null : otmp.invlet, text, value: otmp, sym });
-            } else if (!exclude_it) {
-                count++;
-            }
-        }
+    const entries = [{ sel: '-', text: `on the ${surface(game.u.ux, game.u.uy)}`, value: floor, selected: true },
+                     { sel: null, text: '' }];
+    for (const { otmp, exclude_it } of targets) {
+        const text = (exclude_it ? '    ' : '') + obj_doname(otmp);
+        const sym = menu_glyph_sym(flash_obj_glyph(otmp));
+        entries.push({ sel: exclude_it ? null : otmp.invlet, text, value: otmp, sym });
     }
     const picks = await run_pickone_corner_menu(
         `Where to tip the contents of ${obj_doname(box)}`, entries);

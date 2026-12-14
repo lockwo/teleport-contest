@@ -6667,12 +6667,6 @@ export function collect_menu_keys(outbuf, scrollmask, printable) {
     return outbuf;
 }
 
-// C ref: options.c rejectoption() -- MICRO is undefined, so the #else text.
-export async function rejectoption(optname) {
-    await pline(`${optname} can be set only from NETHACKOPTIONS or `
-                + `${configfile()}.`);
-}
-
 // C ref: options.c next_opt() -- prints the next boolean option name, on the
 // same line if it fits, on a new line if not; next_opt(win, "") flushes.  The
 // buffer is static in C, so a sequence of calls builds one wrapped list.

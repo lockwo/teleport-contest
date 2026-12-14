@@ -126,6 +126,7 @@ import { wish_history_list, set_wish_history } from './zap.js';
 import { statics } from './undo.js';
 import { MAXSPELL } from './spell.js';
 import { oracle_offsets } from './rumors.js';
+import { clr2colorname } from './coloratt.js';
 
 // ---------------------------------------------------------------- CODECS
 // (FIELDS.md 1 "Field descriptor conventions"; registry enums in
@@ -2773,8 +2774,6 @@ const monsterRef = (m) => ({ $ref: `${levelPrefix()}#/entities/monsters/${monste
 
 const SESSION_FORMAT = 'mazes-phase2-session-3', BUNDLE_FORMAT = 'nethack-livesnap-bundle-1';
 
-const MS_PER_MINUTE = 60000;
-
 const partReference = (partId, kind) => ({ partId, format: `nethack-livesnap-${kind}-1` });
 
 const gameIdOf = (config) => `game:${config.seed}`;
@@ -2850,16 +2849,16 @@ function importRngState(rng) {
     game._dispCtxSeed = game.currentSeed;
 }
 
-// config.datetime is local time; tzOffset minutes reach UTC
-function exportTimeState(config) {
+// save.c:323, restore.c:629
+function exportTimeState() {
     const moves = String(game.moves);
-    const localTime = Date.parse(config.datetime.replace(/^(....)(..)(..)(..)(..)(..).*/, '$1-$2-$3T$4:$5:$6Z'));
     return { moves, turnSequence: moves, elapsedSimulationSeconds: '0', realTimeSeconds: '0',
-        birthDatetime: new Date(localTime + config.tzOffset * MS_PER_MINUTE).toISOString().replace(/\.\d+/, '') };
+        birthDatetime: new Date(game.ubirthday * 1000).toISOString().replace(/\.\d+/, '') };
 }
 
 function importTimeState(time) {
     game.moves = Number(time.moves);
+    game.ubirthday = Date.parse(time.birthDatetime) / 1000;
 }
 
 function exportIdentityState(config) {
@@ -2918,9 +2917,13 @@ export function bootOptions(record) {
     return opts.length ? `\nOPTIONS=${opts.join(',')}\n` : '';
 }
 
+// coloratt.c clr2colorname(): a description's color is written by the C
+// name of the color it selects, so the alias "purple" is written "magenta".
+const canonicalColorName = (name) => clr2colorname(game.extensions.matchColor(name, true));
 function exportMapDescriptionsExtension(lev) {
     const descriptions = Object.entries(lev.mapDescriptions ?? {}).map(([at, d]) => ({ position: at.split(',').map(Number),
-        ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null)) }))
+        ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null)
+            .map(([k, v]) => [k, k === 'color' ? canonicalColorName(v) : v])) }))
         .sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
     return descriptions.length ? { [MAP_DESCRIPTIONS_EXTENSION]: { descriptions } } : {};
 }
@@ -3093,7 +3096,7 @@ function exportGlobalDocument(config, bundles, levelParts) {
     return {
         ...partReference('global', 'global'), schemaVersion: 1, ruleset: RULESET, extensions: exportModulesExtension(),
         rng: exportRngState(config),
-        time: exportTimeState(config),
+        time: exportTimeState(),
         identity: exportIdentityState(config),
         hero: exportHero(levelParts),
         commandContext: exportCommandContextState(levelParts),

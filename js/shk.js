@@ -4069,9 +4069,9 @@ export function shk_blocking_door(x, y) {
         return shkp;
     return null;
 }
+export const blocks_way = (shkp) => `${Shknam(shkp)}${Invis() ? ' senses your motion and' : ''} blocks your way!`;
 export async function block_door_feedback(shkp) {
-    await update_topl(`${Shknam(shkp)}${
-        Invis() ? ' senses your motion and' : ''} blocks your way!`);
+    await update_topl(blocks_way(shkp));
 }
 export async function block_door(x, y) {
     const shkp = shk_blocking_door(x, y);

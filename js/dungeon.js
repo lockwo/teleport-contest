@@ -2626,37 +2626,6 @@ export function save_exclusions(nhfp) {
     return dg_update_file(nhfp) ? out : null;
 }
 
-// C ref: dungeon.c:2617 load_exclusions(nhfp).  Each entry is PREPENDED, then
-// the chain is reversed once so it keeps the order it was saved in.
-export function load_exclusions(nhfp) {
-    let ez;
-    let nez = nhfp?.exclusion_count | 0;
-    let i = 0;
-
-    while (nez-- > 0) {
-        const src = nhfp.exclusions?.[i++] || {};
-        ez = {
-            zonetype: src.zonetype | 0,
-            lx: src.lx | 0, ly: src.ly | 0,
-            hx: src.hx | 0, hy: src.hy | 0,
-            next: null,
-        };
-        ez.next = game.exclusion_zones ?? null;
-        game.exclusion_zones = ez;
-    }
-    /* the loop above prepends, reversing saved order; reverse once so
-       the restored chain matches the order that was written */
-    {
-        let zprev = null, zcur = game.exclusion_zones ?? null, znxt;
-
-        while (zcur) {
-            znxt = zcur.next, zcur.next = zprev;
-            zprev = zcur, zcur = znxt;
-        }
-        game.exclusion_zones = zprev;
-    }
-}
-
 /* ── dungeon.c:2640 the mapseen chain ──────────────────────────────────── */
 
 // C's svm.mapseenchn is a singly-linked list kept sorted by (dnum, dlevel);
@@ -2938,46 +2907,6 @@ function OF_INTEREST(feat) {
     return !!(feat.nfount || feat.nsink || feat.nthrone || feat.naltar
               || feat.ngrave || feat.ntree || feat.nshop || feat.ntemple);
     /* || feat.water || feat.ice || feat.lava */
-}
-
-// C ref: dungeon.c:2880 interest_mapseen(mptr) — is this level worth listing?
-export function interest_mapseen(mptr) {
-    if (on_level(game.u?.uz, mptr.lev))
-        return true;
-    if (mptr.flags.notreachable || mptr.flags.forgot)
-        return false;
-    /* when in tutorial, show all tutorial levels visited whether interesting
-       or not and don't show any other levels; when outside tutorial, don't
-       show any tutorial levels even if they're considered interesting */
-    if (In_tutorial(game.u?.uz)) {
-        return In_tutorial(mptr.lev);
-    } else {
-        if (In_tutorial(mptr.lev))
-            return false;
-    }
-    /* level is of interest if it has an auto-generated annotation */
-    if (mptr.flags.oracle || mptr.flags.bigroom || mptr.flags.roguelevel
-        || mptr.flags.castle || mptr.flags.valley
-        || mptr.flags.msanctum || mptr.flags.vibrating_square
-        || mptr.flags.quest_summons || mptr.flags.questing)
-        return true;
-    /* when in Sokoban, list all sokoban levels visited; when not in it,
-       list any visited Sokoban level which remains unsolved */
-    if (In_sokoban(mptr.lev)
-        && (In_sokoban(game.u?.uz) || !levelSolved(mptr.lev, mptr.flags.sokosolved)))
-        return true;
-    /* when in the endgame, list all endgame levels visited */
-    if (In_endgame(game.u?.uz))
-        return In_endgame(mptr.lev);
-    /* level is of interest if it has non-zero feature count or known bones
-       or user annotation or known connection to another dungeon branch
-       or is the furthest level reached in its branch */
-    return !!(OF_INTEREST(mptr.feat)
-              || (mptr.final_resting_place
-                  && (mptr.flags.knownbones || wizard()))
-              || mptr.custom || mptr.br
-              || (mptr.lev.dlevel
-                  === game.dungeons[mptr.lev.dnum].dunlev_ureached));
 }
 
 /* ── dungeon.c:2927 update_lastseentyp .. :2951 count_feat_lastseentyp ─── */
