@@ -11,7 +11,7 @@ import { game, hooks, svc_context_run, register_process_static } from './gstate.
 import { Blind } from './vision.js';
 import { read_engr_at } from './engrave.js';
 import { rn2, rnd, d } from './rng.js';
-import { pline, bot, m_at, newsym, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u } from './display.js';
+import { pline, bot, m_at, newsym, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u, display_nhwindow_message } from './display.js';
 import { newsym_force } from './display.js';
 import { rndmonnam } from './do_name.js';
 import { short_oname, thesimpleoname, the, The } from './objnam.js';
@@ -51,7 +51,7 @@ import {
 } from './invent.js';
 import { setuwep as setuwep_c } from './wield.js';
 import { touch_artifact } from './artifact.js';
-import { monster_by_pmidx, add_to_minv } from './makemon.js';
+import { monster_by_pmidx, add_to_minv, name_to_pmidx } from './makemon.js';
 import { mflags1_of, mflags2_of, M1_NOTAKE, M1_NOHANDS, M1_NOLIMBS,
          M2_ROCKTHROW, hides_under_flag } from './monflags_data.js';
 import { makesingular } from './plural.js';
@@ -123,6 +123,7 @@ function ustate() { game.u = game.u || {}; return game.u; }
 /* gv.valid_menu_classes, gc.class_filter, gb.bucx_filter, gs.shop_filter,
    gp.picked_filter, gv.val_for_n_or_more, ga.abort_looting,
    gc.current_container, gs.sellobj_first, gl.loot_reset_justpicked */
+export function pickup_state() { return P(); }
 function P() {
     if (!game._pickup) {
         game._pickup = {
@@ -451,10 +452,15 @@ export function u_safe_from_fatal_corpse(obj, tests) {
 }
 
 /* pickup.c:285 fatal_corpse_mistake() — bare-handed touch of a cockatrice
-   corpse.  poly_when_stoned()/polymon() (polyself.c) covers only golem forms,
-   which no hero in this port takes. */
+   corpse; a golem hero becomes a stone golem instead. */
 export async function fatal_corpse_mistake(obj, remotely) {
     if (u_safe_from_fatal_corpse(obj, st_all) || remotely) return false;
+    const { poly_when_stoned } = await import('./mondata.js');
+    if (poly_when_stoned(youmonst_data())
+        && await (await import('./polyself.js')).polymon(name_to_pmidx('stone golem'))) {
+        await display_nhwindow_message(); /* --More-- */
+        return false;
+    }
     /* corpse_xname(obj, NULL, CXN_SINGULAR | CXN_ARTICLE) */
     await pline(`Touching ${corpse_xname(obj, null, 1 | 8)} is a fatal mistake.`);
     await (await import('./polyself.js')).instapetrify(killer_xname(obj));

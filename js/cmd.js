@@ -1268,9 +1268,9 @@ export async function rhack(key) {
         && npBound !== false
         && (commandName != null
             || live_bind_name(key & 0xff) != null
-            || (key === 32 && !!game.flags?.rest_on_space))
+            || (key === 32 && !!game._restOnSpaceBound))
         && !game._modal_screen && !isMovementKey(ch)
-        && ch !== '\x1b' && (key !== 32 || !!game.flags?.rest_on_space)
+        && ch !== '\x1b' && (key !== 32 || !!game._restOnSpaceBound)
         && key !== 13
         && ch !== 'F' && ch !== 'g' && ch !== 'G' && ch !== 'm'
         // C ref: cmd.c rhack():3693-3695 — once an 'm' prefix was seen (was_m_prefix,
@@ -1435,7 +1435,7 @@ export async function rhack(key) {
             await dismiss_invent_screen();
             game.context.move = 0;
             windowKey = true;
-        } else if (key === 32 && !game._modal_screen && game.flags?.rest_on_space) {
+        } else if (key === 32 && !game._modal_screen && game._restOnSpaceBound) {
             // C ref: cmd.c update_rest_on_space() — with 'rest_on_space' On,
             // <space> is bound to a clone of extcmdlist['.'] (donull, "wait",
             // f_text "waiting"), so it rests exactly like the '.' key below
@@ -1705,7 +1705,8 @@ export async function rhack(key) {
         // already fully implemented and self-contained, including its own
         // "There is no command available to repeat." message).
         const res = await do_repeat();
-        game.context.move = (res & ECMD_TIME) ? 1 : 0;
+        travelTimed = !!(res & ECMD_TIME);
+        if (!travelTimed) game.context.move = 0;
         // C ref: cmd.c rhack():3810-3816 — do_repeat() returns ECMD_OK when the replayed
         // command took no time (savelife() clears context.move when a wizard-mode death is
         // declined, so ^A of a fatal F-attack lands here), and an ECMD_OK result runs
@@ -2463,7 +2464,7 @@ export async function rhack(key) {
     // `svc.context.run = run`) replaces it.
     if (game.context.run_leftover8 === 2)
         game.context.run_leftover8 = 1; // left by THIS (travel) command: it survives
-    else if (!badCommand && repeatName && (!game.context.move || isMovementKey(ch) || isRunKey(ch)))
+    else if (!badCommand && repeatName && ((!game.context.move && !travelTimed) || isMovementKey(ch) || isRunKey(ch)))
         game.context.run_leftover8 = 0;
 
     // C ref: cmd.c rhack():3814-3816 — a command that returns ECMD_OK without
@@ -2515,6 +2516,7 @@ export async function rhack(key) {
     // disables the avoidance.
     if (game.context?.move && key !== 4 && !canned_kick_ran)
         game.kickedloc = { x: 0, y: 0 };
+    return travelTimed;
 }
 
 const LENSES_CMD = 232;  // objects[] LENSES (mkobj.js)
@@ -6645,7 +6647,7 @@ const cmd_back_dir_cmd = Array.from({ length: N_DIRS },
 
 function cmd_binds_signature() {
     const kb = game?.keybind;
-    let sig = `${game?.flags?.number_pad}|${game?.flags?.rest_on_space ? 1 : 0}`;
+    let sig = `${game?.flags?.number_pad}|${game?._restOnSpaceBound ? 1 : 0}`;
     if (kb)
         for (const k in kb)
             sig += `|${k}=${kb[k]}`;
@@ -8246,9 +8248,9 @@ export async function do_repeat() {
         }
         repeat_copy = cmdq_copy(CQ_REPEAT);
         game.in_doagain = true;
-        await rhack(0); /* read and execute command */
+        const timed = await rhack(0); /* read and execute command */
         finish_do_repeat();
-        if (svc.move)
+        if (svc.move || timed)
             res = ECMD_TIME;
     }
     return res;
@@ -8933,7 +8935,7 @@ export function update_rest_on_space() {
     if (bind && bind.cmd !== restonspace)
         unrestonspace = bind.cmd;
     cmdbind_add_bind(0x20,
-                     game.flags?.rest_on_space ? restonspace : unrestonspace,
+                     game._restOnSpaceBound ? restonspace : unrestonspace,
                      false);
 }
 

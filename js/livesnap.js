@@ -1781,7 +1781,7 @@ function levelAddress(ledger) {
     const { dnum, dlevel } = ledgerLevel(ledger), d = game.dungeons[dnum];
     return { levelId: `level:${ledger}`, dungeon: d.dname, depth: d.depth_start + dlevel - 1, ledger };
 }
-const chain = (head) => { const out = []; for (let s = head; s; s = s.next) out.push(s); return out; };
+const chain = (head, link = 'next') => { const out = []; for (let s = head; s; s = s[link]) out.push(s); return out; };
 // C fobj order: newest placement first (mkobj.js fobj() for the live level).
 const fobjOrder = (lev) => lev.objects.map((o, i) => [o.fobj_seq ?? i - lev.objects.length, o, i])
     .sort(newestPlacedFirst).map(([, o]) => o);
@@ -2179,7 +2179,7 @@ function exportStaticOverlays(ledger) {
         else objectDefinitions[objectKey(i)] = { ...def, generationProbability: gems.get(i) ?? o.oc_prob | 0,
             directionBehavior: directionBehavior(i) };
     });
-    return { fruits: chain(game.ffruit).filter((f) => f.fid).map((f) => exportFields(f, FRUIT)),
+    return { fruits: chain(game.ffruit, 'nextf').filter((f) => f.fid).map((f) => exportFields(f, FRUIT)),
         objectDefinitions, appearanceDefinitions };
 }
 
@@ -2674,6 +2674,7 @@ function exportHero(levels) {
     const u = game.u;
     const hero = exportFields(u, HERO, {
         destinationLevel: u.utotype ? levelIdOf(u.utolev) : null,
+        travelTarget: game.context.travel ? [u.tx | 0, u.ty | 0] : null, // FIELDS.md 5.1
         inventory: (game.invent || []).map(objectId),
         equipment: exportFields(game, EQUIPMENT, {}, levels),
         properties: exportProperties(u),
@@ -2691,6 +2692,7 @@ function importHero(rec) {
     const u = game.u;
     importFields(u, HERO, rec);
     u.utolev = CODECS.levelIdOrNull.toEngine(rec.destinationLevel);
+    if (rec.travelTarget) [u.tx, u.ty] = rec.travelTarget;
     game.invent = (rec.inventory ?? []).map((id) => objectsById.get(id));
     game.invent.forEach((o, i) => { o.where = OBJ_INVENT; o.nobj = game.invent[i + 1] ?? null; });
     importFields(game, EQUIPMENT, rec.equipment ?? {});
@@ -2950,7 +2952,7 @@ function exportPlayerIdentity(config) {
     // FIELDS.md 4.5: pl_character, the masculine role name from character
     // creation (role.c:2000) until change_sex() (polyself.c:324-327)
     return exportFields(game, PLAYER_IDENTITY, { gameSeed: String(config.seed), characterCode: game.pl_character ?? game.urole.name.m,
-        gender: GENDER(game.u.Upolyd ? game.u.mfemale : game.flags.female),
+        gender: GENDER(game.flags.female),
         preferredPet: PREFERRED_PETS[game.preferred_pet] ?? null });
 }
 

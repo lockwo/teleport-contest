@@ -14,7 +14,7 @@ import { rn2, rn1, rnd, rnl, d } from './rng.js';
 import { pline, newsym, m_at, show_glyph_cell, update_topl, urgent_topl, topl_more, y_n,
          bot, flush_screen, canseemon_shared, map_invisible, unmap_object, shieldeff,
          impossible, display_nhwindow_message, useDECgraphics, You_hear, You_feel, Deaf_hero,
-         Hallucination_u as Hallucination, nh_delay_output } from './display.js';
+         Hallucination_u as Hallucination, nh_delay_output, symOverrideChar } from './display.js';
 import { newsym_force } from './display.js';
 import { getobj, makeknown, useupall, useup, delobj, GETOBJ_SUGGEST, GETOBJ_EXCLUDE,
          GETOBJ_NOFLAGS, xname, near_capacity, check_capacity, splitobj, delobj_core, obfree,
@@ -90,7 +90,9 @@ const ZAPCOLORS = [CLR_BRIGHT_BLUE, CLR_ORANGE, CLR_WHITE, CLR_BRIGHT_BLUE,
 export function show_beam_cell(x, y, dx, dy, beamtype) {
     const ch = dx === dy ? '\\' : (dx && dy) ? '/' : dx ? '-' : '|';
     const dec = useDECgraphics() && (ch === '-' || ch === '|');
-    show_glyph_cell(x, y, dec ? (ch === '-' ? 'q' : 'x') : ch,
+    /* any other symset or SYMBOLS= entry: IBMgraphics' S_vbeam shows as '3' */
+    const ov = !dec && symOverrideChar(ch === '\\' ? 'S_lslant' : ch === '/' ? 'S_rslant' : ch === '-' ? 'S_hbeam' : 'S_vbeam');
+    show_glyph_cell(x, y, dec ? (ch === '-' ? 'q' : 'x') : (ov || ch),
                     ZAPCOLORS[beamtype] ?? CLR_ORANGE, dec);
 }
 import { DEADMONSTER, set_ustuck, dealloc_monst, replmon,

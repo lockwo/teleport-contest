@@ -2186,7 +2186,7 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._force_box = null;
-        else if (monster_nearby()) {
+        if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
             reset_eat();
         }
@@ -2208,7 +2208,7 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._picklock_box = null;
-        else if (monster_nearby()) {
+        if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
             reset_eat();
         }
@@ -2236,7 +2236,7 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._takeoff_occupation = null;
-        if (busy && monster_nearby()) {
+        if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
             reset_eat();
         }
@@ -2254,7 +2254,7 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._trap_occupation = null;
-        if (busy && monster_nearby()) {
+        if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
             reset_eat();
         }
@@ -2274,7 +2274,7 @@ async function moveloop_core_body() {
         g._pendingTurn = true;
         if (!busy) g._wipe_occupation = null;
         // C ref: allmain.c:501-508 — monster_nearby() interrupts the occupation.
-        if (busy && monster_nearby()) {
+        if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
             reset_eat();
         }
@@ -2303,7 +2303,7 @@ async function moveloop_core_body() {
         // monster_nearby() interrupts the meal when a hostile is adjacent.
         // This is a general occupation rule; the same path is used by every
         // role and food type.
-        if (busy && monster_nearby()) {
+        if (monster_nearby()) {
             // The monster turn has already put its message on the topline;
             // C's You("stop eating ...") appends to it rather than replacing it.
             await (await import('./hack.js')).stop_occupation(true);
@@ -2329,7 +2329,7 @@ async function moveloop_core_body() {
         if (!busy) g._engrave_occupation = null;
         // C ref: allmain.c:501-508 — monster_nearby() interrupts the engraving
         // occupation ("You stop engraving.") like any other.
-        if (busy && monster_nearby()) {
+        if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
             reset_eat();
             g._engrave_occupation = null;
@@ -2351,7 +2351,7 @@ async function moveloop_core_body() {
         if (!busy) g._tin_occupation = null;
         // C ref: allmain.c:501-508 — monster_nearby() interrupts ANY active
         // occupation, tin-opening included; see the _eat_occupation arm above.
-        if (busy && monster_nearby()) {
+        if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
             reset_eat();
             g._tin_occupation = null;
@@ -2379,7 +2379,7 @@ async function moveloop_core_body() {
         // monster's approach was silently ignored and dig() kept being called
         // turn after turn with no interruption message or occupation-clear,
         // desyncing every RNG draw and screen from the point of contact on.
-        if (busy && monster_nearby()) {
+        if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
             reset_eat();
             g._dig_occupation = null;
@@ -2400,7 +2400,7 @@ async function moveloop_core_body() {
         g.context.move = 1;
         g._pendingTurn = true;
         if (!busy) g._study_occupation = null;
-        if (busy && monster_nearby()) {
+        if (monster_nearby()) {
             await (await import('./hack.js')).stop_occupation(true);
             reset_eat();
         }

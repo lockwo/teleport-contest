@@ -1173,15 +1173,15 @@ export function symOverrideRaw(name) {
 }
 
 export function symOverrideChar(name, keepCtl = false) {
-    const ov = rogue_symset() ? game.roguesymoverride : game.symoverride;
-    if (ov && ov[name]) return override_cell(ov[name]);
     const set = String((rogue_symset() ? game.roguesymset : game.symset) || '').toLowerCase();
-    if (set === 'blank') return ' ';
     // C ref: wintty.c tty_print_glyph() — a UTF8-handling set's U+ symbols go
     // out through g_pututf8(), which writes no capture cell (see utf8_marker).
     // !customsymbols leaves glyphmap[].u unset (utf8map.c:211, glyphs.c:737),
     // so tty prints the default ASCII symbol instead.
     if (UTF8_SYMBOLS[set]?.[name] != null && game.flags?.customsymbols !== false) return utf8_marker(name);
+    const ov = rogue_symset() ? game.roguesymoverride : game.symoverride;
+    if (ov && ov[name]) return override_cell(ov[name]);
+    if (set === 'blank') return ' ';
     const byte = SYMBOL_BYTES[set]?.[name];
     // C ref: wintty.c g_putch(), NOMUX_CAPTURE: the recorder strips the
     // meta bit and ignores control bytes, just like the existing DEC path.
@@ -1589,16 +1589,23 @@ function native_terrain_glyph(loc, x, y) {
     }
 }
 
-// C ref: explode.c:427 show_glyph(xx, yy, explosion_to_glyph(expltype, idx)) —
-// draw one blast-symbol cell (idx 0..8 == S_expl_tl..S_expl_br).
+// C ref: explode.c:413,445 — each blast glyph uses its S_expl_* symbol.
+const EXPLOSION_SYMS = [
+    'S_expl_tl', 'S_expl_tc', 'S_expl_tr', 'S_expl_ml', 'S_expl_mc',
+    'S_expl_mr', 'S_expl_bl', 'S_expl_bc', 'S_expl_br',
+];
 export function show_expl_leftover(x, y, expltype, idx) {
-    const chs = ['/', '-', '\\', '|', ' ', '|', '\\', '-', '/'];
-    // dat/symbols DECgraphics: S_expl_tc \xef (meta-o), S_expl_ml/mr \xf8
-    // (meta-x), S_expl_bc \xf3 (meta-s).
-    let ch = chs[idx], dec = false;
-    if (idx === 1 && useDECgraphics('S_expl_tc')) { ch = 'o'; dec = true; }
-    else if ((idx === 3 || idx === 5) && useDECgraphics('S_expl_ml')) { ch = 'x'; dec = true; }
-    else if (idx === 7 && useDECgraphics('S_expl_bc')) { ch = 's'; dec = true; }
+    const sym = EXPLOSION_SYMS[idx];
+    let ch = symOverrideChar(sym);
+    let dec = false;
+    if (!ch) {
+        ch = '/-\\| |\\-/'[idx];
+        const decCh = ' o x x s '[idx];
+        if (decCh !== ' ' && useDECgraphics(sym)) {
+            ch = decCh;
+            dec = true;
+        }
+    }
     show_glyph_cell(x, y, ch,
         game.iflags?.use_color === false ? NO_COLOR : explodecolors[expltype], dec);
 }
@@ -2444,6 +2451,7 @@ export async function swallowed(first) {
                     l.disp_unexplored = true;
                 }
             }
+        blank_terminal_snapshot();
         // C ref: cls() sets disp.botlx; swallowed() then runs bot() before any map
         // glyph is flushed, and (unlike docrt()'s memory loop) marks no cell gnew.
         game._statusDocrt = false;
@@ -2486,7 +2494,9 @@ export function show_swallow_cell(x, y, idx, pm) {
     const s = SWALLOW_SYMS[idx];
     /* defsyms' ASCII '-' '|' unless the DECgraphics symset is active */
     const dec = s.dec && useDECgraphics(idx === 1 ? 'S_sw_tc' : idx === 6 ? 'S_sw_bc' : 'S_sw_ml');
-    show_glyph_cell(x, y, dec ? s.ch : (s.asc ?? s.ch), monster_by_pmidx(pm)?.mcolor ?? NO_COLOR, dec, 0);
+    /* any other symset or SYMBOLS= entry (an Enhanced1 U+ block never reaches the capture) */
+    const ov = !dec && symOverrideChar(['S_sw_tl', 'S_sw_tc', 'S_sw_tr', 'S_sw_ml', 'S_sw_mr', 'S_sw_bl', 'S_sw_bc', 'S_sw_br'][idx]);
+    show_glyph_cell(x, y, dec ? s.ch : (ov || s.asc || s.ch), monster_by_pmidx(pm)?.mcolor ?? NO_COLOR, dec, 0);
     game.level.at(x, y).disp_swallow = pm;
 }
 
@@ -4178,8 +4188,10 @@ function _ttyRenderStatus(c) {
     }
     if (hpbar && active[BL_TITLE] && active[BL_HP] && now[BL_HP].dirty) now[BL_TITLE].dirty = true;
     /* botl.c sends BL_FLUSH only when some field changed (or botlx forced a
-       BL_RESET); with nothing to send the window keeps what it shows. */
-    if (!force && !now.some((f, idx) => active[idx] && f.dirty))
+       BL_RESET); with nothing to send the window keeps what it shows.
+       timebot()'s stat_update_time() always sends it (botl.c:1296), and
+       render_status() still walks every row. */
+    if (!force && !commit?.timeOnly && !now.some((f, idx) => active[idx] && f.dirty))
         return st.win.phys.slice(0, nrows).map((r) => r.slice());
 
     /* check_fields() */
@@ -4217,6 +4229,7 @@ function _ttyRenderStatus(c) {
 
     /* render_status() */
     for (let row = 0; row < nrows; row++) {
+        if (commit) commit.cursor = [0, row];   /* tty_curs(WIN_STATUS, 1, y) */
         const fields = order[row];
         for (let i = 0; fields[i] !== BL_FLUSH; ++i) {
             const idx = fields[i];
@@ -4344,7 +4357,8 @@ function _ttyRenderStatus(c) {
     w.bits = condBits;
     if (commit) {
         st.win = w;
-        // wintty.c:4808,5259: only actual writes move the tty cursor.
+        // wintty.c:5015 render_status() moves the tty cursor to each row's
+        // start; only writes (wintty.c:4808, 5259) move it further.
         if (commit.cursor) {
             const [col, row] = commit.cursor;
             const disp = game.nhDisplay;
@@ -4830,7 +4844,8 @@ export function render_map_row_to_grid(sy, minCol = 0, free = null) {
 // A UTF8 marker cell puts on the grid only what the capture kept there.
 function put_utf8term(display, col, row, loc) {
     const t = loc.disp_utf8term;
-    if (t) display.setCell(col, row, decgfxMapChar(t.ch, t.decgfx), t.color ?? NO_COLOR, t.attr ?? 0);
+    if (t) display.setCell(col, row, decgfxMapChar(t.ch, t.decgfx),
+        t.dark ? CLR_BLACK : (t.color ?? NO_COLOR), t.attr ?? 0);
 }
 
 // C ref: wintty.c docorner(xmin, ymax) — a corner window torn down without
@@ -8157,6 +8172,11 @@ export function reglyph_remembered_darkroom() {
                     const f = terrain_glyph(loc, x, y);
                     loc.remembered_glyph = { ch: f.ch, color: f.color, decgfx: f.dec, wall: false, bars: false, darkroom: true };
                     loc.glyph = cmap_to_glyph(S_darkroom);
+                    continue;
+                }
+                /* display.c:1867: S_darkroom now aliases S_room's symbol */
+                if (rg?.darkroom && rg.ch === ' ') {
+                    loc.remembered_glyph = darkroomCell(x, y, terrain_glyph({ typ: ROOM }, x, y));
                     continue;
                 }
                 if (!rg || rg.darkroom || rg.objotyp != null || rg.pile || rg.bwEngr

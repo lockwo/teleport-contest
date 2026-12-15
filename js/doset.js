@@ -1382,12 +1382,16 @@ async function dosetSimpleLoop() {
         let pick = null;
         let cancelled = false;
         let count = 0;
-        let blankTop = false;
+        // C ref: wintty.c process_menu_window() MENU_SEARCH: the "Search for:"
+        // getlin ends by clearing WIN_MESSAGE (the title row) and a ^P history
+        // window opened from it is erased with docorner(); nothing repaints
+        // the page until it changes.
+        let searchSnap = null;
 
         // select_menu(PICK_ONE): show the current page and read one response.
         for (;;) {
             renderSimpleMenuPage(pages[page], page, npages);
-            if (blankTop) clearRow(disp(), 0, 0);
+            if (searchSnap) searchSnap.forEach((r, y) => r.forEach((cell, x) => Object.assign(disp().grid[y][x], cell)));
             game._modal_screen = 'optmenu';
             let c = await nhgetch();
             delete game._modal_screen;
@@ -1414,20 +1418,21 @@ async function dosetSimpleLoop() {
             if (c === 27) { cancelled = true; break; }    // ESC: cancel
             if (c === 13 || c === 10) break;              // <return>: finish, no pick
             if (ch === ' ') {                             // space: next page, else finish
-                if (page < npages - 1) { page++; blankTop = false; continue; }
+                if (page < npages - 1) { page++; searchSnap = null; continue; }
                 break;
             }
-            if (ch === '>') { if (page < npages - 1) { page++; blankTop = false; } continue; }
-            if (ch === '<') { if (page > 0) { page--; blankTop = false; } continue; }
+            if (ch === '>') { if (page < npages - 1) { page++; searchSnap = null; } continue; }
+            if (ch === '<') { if (page > 0) { page--; searchSnap = null; } continue; }
             // C ref: process_menu_window() MENU_FIRST_PAGE '^' / MENU_LAST_PAGE '|'
-            if (ch === '^') { if (page !== 0) { page = 0; blankTop = false; } continue; }
-            if (ch === '|') { if (page !== npages - 1) { page = npages - 1; blankTop = false; } continue; }
+            if (ch === '^') { if (page !== 0) { page = 0; searchSnap = null; } continue; }
+            if (ch === '|') { if (page !== npages - 1) { page = npages - 1; searchSnap = null; } continue; }
             // C ref: wintty.c:1700-1730 — PICK_ONE searches every menu page
             // and immediately selects the first matching entry.
             if (ch === ':') {
                 const { hooked_tty_getlin, pmatchi } = await import('./extcmd-handlers.js');
                 const reply = await hooked_tty_getlin('Search for:', null);
-                blankTop = true;
+                clearRow(disp(), 0, 0);
+                searchSnap = disp().grid.map((r) => r.map((cell) => ({ ...cell })));
                 if (!reply || reply[0] === '\x1b') continue;
                 pick = items.find(it => it.selectable
                     && pmatchi(`*${reply}*`, `${it.sel} - ${it.body}`));
@@ -1778,6 +1783,8 @@ async function dosetPass(skiphelp) {
 // screens are showexp/time (status line) and autopickup (auto-lift on move).
 export function applyBooleanToggle(name, turnOn) {
     game.flags = game.flags || {};
+    // C ref: options.c:5437 toggling rest_on_space rebinds <space> too.
+    if (name === 'rest_on_space') game._restOnSpaceBound = turnOn;
     switch (name) {
     case 'autopickup': game.flags.pickup = turnOn; break;
     // C ref: js/options.js:1421 set_boolean() — the same two names that

@@ -27,6 +27,7 @@ import { y_n, pline, docrt, getmsghistory } from './display.js';
 import { nhgetch } from './input.js';
 import { nh_terminate } from './panic.js';
 import { apfsCaseFold } from './apfs.js';
+import { change_luck } from './attrib.js';
 
 // Keys on the game object that must NOT travel in the save file.  These are
 // either the runtime environment that the restoring segment sets up fresh (the
@@ -251,16 +252,10 @@ export async function dosave0() {
     return 1;
 }
 
-// C ref: save.c dosave0() — before writing, undo the date-dependent luck
-// adjustments made at game start (moveloop_preamble); the restoring segment
-// re-applies them for its own date.  Screens don't depend on Luck here, but we
-// mirror the bookkeeping faithfully.
+// C ref: save.c:144-148 — remove startup luck with the usual clamping.
 function undo_startup_luck() {
-    const u = game.u;
-    if (!u) return;
-    // FULL_MOON gave +1 at start; friday13 gave -1.  Undo both.
-    if (game.flags?.moonphase === 4 /* FULL_MOON */) u.uluck = (u.uluck || 0) - 1;
-    if (game.flags?.friday13) u.uluck = (u.uluck || 0) + 1;
+    if (game.flags?.moonphase === FULL_MOON) change_luck(-1);
+    if (game.flags?.friday13) change_luck(1);
 }
 
 // C ref: save.c dosave() — the 'S' command.  Clear the message window, confirm
@@ -379,7 +374,7 @@ async function exit_be_seeing_you() {
 
 import {
     COUNTING, WRITING, FREEING, RANGE_GLOBAL, RANGE_LEVEL, REST_GSTATE,
-    TRICKED, VISITED, OBJ_FREE, W_BALL, W_CHAIN, COLNO, ROWNO, PL_NSIZ_PLUS,
+    TRICKED, VISITED, OBJ_FREE, W_BALL, W_CHAIN, COLNO, ROWNO, PL_NSIZ_PLUS, FULL_MOON,
     Has_contents, ONAME, OMONST, MGIVENNAME,
     EGD, EPRI, ESHK, EMIN, EDOG, EBONES, MCORPSENM,
 } from './const.js';

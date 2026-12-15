@@ -275,6 +275,8 @@ async function restore_preamble_messages() {
     // C ref: allmain.c:57-67. Refresh the restoring process's calendar flags,
     // applying each Luck adjustment only after its message finishes paging.
     game.flags = game.flags || {};
+    /* allmain.c:49 moveloop_preamble(): `if (resuming && iflags.deferred_X)` */
+    if (game.iflags.deferred_X) await (await import('./cmd.js')).enter_explore_mode();
     game.flags.moonphase = phase_of_the_moon();
     if (game.flags.moonphase === FULL_MOON) {
         await pline('You are lucky!  Full moon tonight.');
@@ -310,6 +312,7 @@ const UNSAVED_GLOBALS = [
     /* process / option state (rc re-read by the restoring process) */
     'program_state', 'a11y', 'keybind', 'spkeys', 'menu_cmd_alias', 'symset', 'roguesymset',
     'symoverride', 'apelist', 'preferred_pet', 'plnamelen', 'wsettings', 'configfile_path',
+    '_restOnSpaceBound',
     /* options.c gp.plinemsg_types, gm.menu_colorings, status and condition
        hilites and gr.rfilter: rc-file globals that savegamestate() never
        writes (a RegExp also cannot survive the save blob) */
@@ -501,6 +504,8 @@ export async function dorestore() {
     game.mockStorage = keepMock;
     game.coreCtx = keepCoreCtx;
     game.iflags = keepIflags;
+    /* restore.c:596-600: an explore rc over a normal save asks after welcome */
+    game.iflags.deferred_X = !!fresh.flags?.explore && !fresh.flags.debug && !is_discover();
     // See_invisible is a derived C property, exposed by jsmain as a
     // non-enumerable accessor. Replacing u with its saved graph drops it.
     const { See_invisible_hero } = await import('./youprop.js');

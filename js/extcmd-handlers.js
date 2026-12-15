@@ -113,7 +113,7 @@ import { doeat } from './eat.js';
 import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
 import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
-import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked } from './pickup.js';
+import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked, pickup_state } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
 import { mungspaces } from './hacklib.js';
 import { history_command, request_history, undo_enabled } from './undo.js';
@@ -2139,7 +2139,7 @@ function inv_other_than(box) {
 // or the container's contents (take out).  'm' on the class prompt falls back
 // to menu_loot() via menu_on_request.  Returns true iff something was moved.
 async function traditional_loot(box, put_in) {
-    game._pickup = game._pickup || {};
+    pickup_state();
     const saved = game._pickup.current_container;
     game._pickup.current_container = box;
     try {
@@ -2181,7 +2181,7 @@ async function traditional_loot(box, put_in) {
 async function use_container(box, more_containers) {
     let used = 0;
     let inspected = false;
-    game._pickup = game._pickup || {};
+    pickup_state();
     game._pickup.sellobj_first = true; // in_container() should call sellobj_state()
     // C ref: pickup.c use_container() — `if (!u_handsy()) return ECMD_OK;`
     if (!(await (await import('./pickup.js')).u_handsy())) return 0;
@@ -2399,7 +2399,7 @@ async function use_container(box, more_containers) {
         await dismiss_invent_screen();
         const { stash_ok, in_container } = await import('./pickup.js');
         const { GETOBJ_ALLOWCNT, unsplitobj } = await import('./invent.js');
-        game._pickup = game._pickup || {};
+        pickup_state();
         const saved = game._pickup.current_container;
         game._pickup.current_container = box;
         // A declined stash pick is not a cancel: use_container() still returns
@@ -2701,7 +2701,7 @@ async function menu_loot_out(box, retry = 0) {
     game._pending_message = '';
     game._toplin = 0;
     game._pickup_encumbrance = 0;
-    game._pickup = game._pickup || {};
+    pickup_state();
     const saved = game._pickup.current_container;
     game._pickup.current_container = box;
     // C: autopick sums out_container()'s results; the menu path counts picks.
@@ -2783,7 +2783,7 @@ async function menu_loot_in(box, retry = 0) {
     game._pending_message = '';
     game._toplin = 0;
     const { in_container } = await import('./pickup.js');
-    game._pickup = game._pickup || {};
+    pickup_state();
     const saved = game._pickup.current_container;
     game._pickup.current_container = box;
     // C ref: pickup.c:3265 menu_loot() — the autopick arm sums in_container()'s
@@ -2939,7 +2939,7 @@ async function do_loot_one(box, more_containers, ccount = 1) {
         const tmp = rnd(10);
         await losehp(Maybe_Half_Phys(tmp), 'carnivorous bag', KILLED_BY_AN);
         makeknown(BAG_OF_TRICKS_OTYP);
-        game._pickup = game._pickup || {};
+        pickup_state();
         game._pickup.abort_looting = true;
         return 1; // ECMD_TIME
     }
@@ -2988,7 +2988,7 @@ async function doloot() {
 }
 
 async function doloot_core() {
-    game._pickup = game._pickup || {};
+    pickup_state();
     game._pickup.abort_looting = false; // C ref: pickup.c doloot_core():2192
     // C ref: pickup.c doloot_core():2194 — check_capacity((char *) 0) runs
     // FIRST: an Overtaxed hero "can't do that while carrying so much stuff"

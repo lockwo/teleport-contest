@@ -348,6 +348,9 @@ export class NethackGame {
         g.plname = opts.name || '';
         // C ref: optlist.h NHOPTB(sparkle, ..., On, ...) — default On; options.c initoptions_init() flags.sortloot = 'l'.
         g.flags = { verbose: true, invlet_constant: true, dark_room: true, tips: true, sparkle: true, sortloot: 'l', versinfo: 1, ...opts.flags };
+        // C ref: options.c:7390 initoptions_finish() -> update_rest_on_space():
+        // <space> is bound from this rc; a restore's saved flags never rebind it.
+        g._restOnSpaceBound = !!g.flags.rest_on_space;
         // C ref: options.c set_playmode() — when wizard (debug) mode is requested
         // (OPTIONS=playmode:debug) and authorize_wizard_mode() succeeds (the
         // contest sysconf carries WIZARDS=*, so it always does), the player name
