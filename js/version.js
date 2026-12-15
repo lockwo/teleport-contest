@@ -269,7 +269,7 @@ export function insert_rtoption(buf) {
     let i;
 
     // version.c:343: the first long version display caches gl.lua_ver
-    // (nhlua.c get_lua_version()); a save keeps that it happened.
+    // (nhlua.c get_lua_version()); it is not saved (decl.h gl).
     game.lua_ver ||= LUA_VER;
 
     for (i = 0; i < rt_opts.length; ++i) {

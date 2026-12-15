@@ -5629,7 +5629,7 @@ export async function spoteffects(pick) {
            change sets <ux0,uy0> to <ux,uy>, so this check then fails, but C also
            re-runs it while iflags.terrain_typ is unclassified (hack.c:3345) */
         if (terrain_here !== game.level?.at(u.ux0, u.uy0)?.typ
-            || game.iflags?.terrain_typ == null || game.iflags.terrain_typ === 37 /* MAX_TYPE */)
+            || game.iflags?.terrain_typ === MAX_TYPE)
             await switch_terrain();
         if (await pooleffects(true)) return;
 

@@ -3271,37 +3271,6 @@ export async function currentlevel_rewrite() {
 // C ref: dungeon.c:1376 ledger_no(lev).  js/bones.js:69 has the faithful private
 // copy and js/dig.js:924 a reduced one; js/dungeon.js should own the export.
 
-// ── save_currentstate (C ref: do.c:1375) ────────────────────────────────────
-// The INSURANCE checkpoint: write the just-attained level (with pets and
-// everything) plus the non-level state.  INSURANCE is not enabled in the
-// recorder build, which is why nothing calls this.
-export async function save_currentstate() {
-    const S = await import('./save.js');
-
-    game.program_state = game.program_state || {};
-    if (!game.program_state.something_worth_saving
-        || game.program_state.in_self_recover
-        || game.program_state.in_checkpoint)
-        return;
-
-    game.program_state.in_checkpoint = (game.program_state.in_checkpoint | 0) + 1;
-    if (game.flags?.ins_chkpt) {
-        /* write out just-attained level, with pets and everything */
-        const nhfp = await currentlevel_rewrite();
-        if (!nhfp) {
-            game.program_state.in_checkpoint -= 1;
-            return;
-        }
-        /* C: if (nhfp->structlevel) bufon(nhfp->fd); nhfp->mode = WRITING */
-        await S.savelev(ledger_no(game.u?.uz), WRITING);
-        /* C: close_nhfile(nhfp) */
-    }
-
-    /* write out non-level state */
-    await S.savestateinlock();
-    game.program_state.in_checkpoint -= 1;
-}
-
 // ── badspot (C ref: do.c:1400) ──────────────────────────────────────────────
 // COMMENTED OUT in 3.7's do.c (it sits inside a /* */ block right above
 // u_collide_m); ported under its C name for completeness.  A square is "bad"

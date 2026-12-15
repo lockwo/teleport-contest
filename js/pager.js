@@ -1168,6 +1168,10 @@ export function pg_glyph_at(x, y) {
         return { kind: 'object', otyp: p.kind === 'corpse' ? CORPSE : p.kind === 'statue' ? STATUE : p.otyp,
                  corpsenm: p.pm, sym, x, y };
     }
+    /* display.c:1373 swallowed(): an engulfed hero's adjacent spots show S_sw_tl..S_sw_br */
+    const k = game.u?.uswallow ? (y - game.u.uy) * 3 + x - game.u.ux + 4 : 4;
+    if (k !== 4 && pg_next2u(x, y))
+        return { kind: 'cmap', sym: loc.disp_ch ?? ' ', cmap: S_sw_tl + k - (k > 4), dec: !!loc.disp_decgfx, x, y };
     /* C ref: display.c under_water() -- submerged (not on the Plane of Water) the
        display buffer is cls()ed and only pool/lava/ice squares in the 3x3 around the
        hero are redrawn (all of them GLYPH_UNEXPLORED while Blind but the hero's own

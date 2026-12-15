@@ -3,7 +3,7 @@
 // mimics, underwater, blindness, or pit handling.
 // Contestants should port the full vision.c for complete parity.
 
-import { game, hooks } from './gstate.js';
+import { game, hooks, register_process_static } from './gstate.js';
 import { undo_roots } from './undo.js';
 import {
     COLNO, ROWNO, DOOR, SDOOR, POOL, ROOMOFFSET, isok,
@@ -1096,6 +1096,7 @@ export function vision_init() {
     /* Initialize the vision algorithm (currently C). */
     view_init();
 }
+register_process_static(vision_init); // unixmain.c:216
 
 // C ref: vision.c:274 get_unused_cs(&rows, &rmin, &rmax) — "Called from
 // vision_recalc() and at least one light routine.  Get pointers to the unused

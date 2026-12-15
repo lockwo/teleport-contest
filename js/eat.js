@@ -2735,19 +2735,6 @@ export async function eatmupdate() {
     }
 }
 
-// C ref: eat.c:396 food_disappears(obj) — the food rotted away mid-meal.  Null
-// out the victual so eatfood()'s first test triggers do_reset_eat() instead of
-// dereferencing a dead object.
-export async function food_disappears(obj) {
-    const ctx = (game.context = game.context || {});
-    if (ctx.victual && obj === ctx.victual.piece)
-        ctx.victual = { piece: null, o_id: 0 };     /* zero_victual */
-    if (ctx.tin && obj === ctx.tin.tin) /* eat.c:401 (05733d28f) */
-        ctx.tin.tin = null, ctx.tin.o_id = 0;
-    const { obj_stop_timers } = await import('./timeout.js');
-    await obj_stop_timers(obj);
-}
-
 // C ref: eat.c:409 food_substitution(old_obj, new_obj) — #name on the food you
 // are eating (or the tin you are opening) used to restart the occupation from
 // scratch because renaming produced a different object.

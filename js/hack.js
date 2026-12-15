@@ -44,6 +44,7 @@ import { rnd } from './rng.js';
 import { vision_recalc, Blind, couldsee, cansee, Infravision } from './vision.js';
 import { Invis, m_everyturn_effect, can_ooze_hero, passes_bars, bad_rock as bad_rock_mon } from './monmove.js';
 import { Unblind_telepat } from './worn.js';
+import { shk_blocking_door, shk_blocking_entry, blocks_way } from './shk.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { is_safemon, canspotmon } from './uhitm.js';
 import { ARTICLE_NONE, a_monnam, rndmonnam as rndmonnam_dn } from './do_name.js';
@@ -597,7 +598,7 @@ async function run_movement(run) {
             // from the turn's events is on the status line first.
             if (game.multi < 0) {
                 await moveloop_input_redraw();
-                await bot();
+                await moveloop_bot(); // allmain.c:474-483 curs_on_u() flushes the map
             }
             break;
         }
@@ -824,9 +825,8 @@ function test_move_trav(ux, uy, dx, dy, mode) {
                 return false;
             }
         }
-        // block_door() (a shopkeeper on their post while the hero owes money)
-        // needs ESHK state this port does not keep.
-        if (testdiag && dx && dy && !Passes_walls() && !doorless_door(x, y))
+        // hack.c:1140 block_door() plines in every mode; queued until the next message
+        if (testdiag && dx && dy && !Passes_walls() && (!doorless_door(x, y) || shk_blocks(shk_blocking_door(x, y))))
             return false;
     }
 
@@ -861,7 +861,7 @@ function test_move_trav(ux, uy, dx, dy, mode) {
     // No diagonal move OUT of a doorway that still has its door.  (block_entry()
     // is the shopkeeper case again.)
     if (dx && dy && !Passes_walls() && ust && IS_DOOR(ust.typ)
-        && !doorless_door(ux, uy))
+        && (!doorless_door(ux, uy) || shk_blocks(shk_blocking_entry(x, y)))) // hack.c:1209
         return false;
 
     if (boulder_at(x, y) && (Sokoban() || !Passes_walls())) {
@@ -878,6 +878,7 @@ function test_move_trav(ux, uy, dx, dy, mode) {
     }
     return true;
 }
+const shk_blocks = (shkp) => !!shkp && !!(game._noticeQueue ||= []).push({ text: blocks_way(shkp), x: 0, y: 0 });
 
 // C ref: hack.c:1247 — `carrying(PICK_AXE) || carrying(DWARVISH_MATTOCK)
 // || (carrying(WAN_DIGGING) && !oc_name_known)`; is_pick() covers both digging
@@ -1154,6 +1155,7 @@ async function travel_walk(fastPathFailed = false) {
         // this step's u.dx/u.dy.
         if (!findtravelpath(TRAVP_TRAVEL))
             findtravelpath(TRAVP_GUESS);
+        await flush_notice_queue();
         c.travel1 = 0;
         // C prints this from inside findtravelpath(), i.e. BEFORE the step it
         // just chose is taken; the BFS is synchronous here so it only sets a
@@ -3139,7 +3141,8 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
         } else if (gp_iflags().autodescribe && !msgGiven) {
             // C getpos.c:865 auto_describe(cx, cy) at top of loop.
             const msg = describe(cx, cy);
-            if (msg != null) await getpos_render(msg, cx, cy, 'suppress');
+            // getpos.c:657 is_valid_travelpt()'s block_door() lines are plined first
+            if (msg != null) { await flush_notice_queue(); await getpos_render(msg, cx, cy, 'suppress'); }
             else {
                 // auto_describe() printed nothing, so the tty cursor stays where
                 // nxtc's flush_screen(0) left it: at the end of the last status

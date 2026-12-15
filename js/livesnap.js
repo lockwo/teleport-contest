@@ -126,6 +126,7 @@ import { wish_history_list, set_wish_history } from './zap.js';
 import { statics } from './undo.js';
 import { MAXSPELL } from './spell.js';
 import { oracle_offsets } from './rumors.js';
+import { clr2colorname } from './coloratt.js';
 
 // ---------------------------------------------------------------- CODECS
 // (FIELDS.md 1 "Field descriptor conventions"; registry enums in
@@ -1780,7 +1781,7 @@ function levelAddress(ledger) {
     const { dnum, dlevel } = ledgerLevel(ledger), d = game.dungeons[dnum];
     return { levelId: `level:${ledger}`, dungeon: d.dname, depth: d.depth_start + dlevel - 1, ledger };
 }
-const chain = (head) => { const out = []; for (let s = head; s; s = s.next) out.push(s); return out; };
+const chain = (head, link = 'next') => { const out = []; for (let s = head; s; s = s[link]) out.push(s); return out; };
 // C fobj order: newest placement first (mkobj.js fobj() for the live level).
 const fobjOrder = (lev) => lev.objects.map((o, i) => [o.fobj_seq ?? i - lev.objects.length, o, i])
     .sort(newestPlacedFirst).map(([, o]) => o);
@@ -2178,7 +2179,7 @@ function exportStaticOverlays(ledger) {
         else objectDefinitions[objectKey(i)] = { ...def, generationProbability: gems.get(i) ?? o.oc_prob | 0,
             directionBehavior: directionBehavior(i) };
     });
-    return { fruits: chain(game.ffruit).filter((f) => f.fid).map((f) => exportFields(f, FRUIT)),
+    return { fruits: chain(game.ffruit, 'nextf').filter((f) => f.fid).map((f) => exportFields(f, FRUIT)),
         objectDefinitions, appearanceDefinitions };
 }
 
@@ -2673,6 +2674,7 @@ function exportHero(levels) {
     const u = game.u;
     const hero = exportFields(u, HERO, {
         destinationLevel: u.utotype ? levelIdOf(u.utolev) : null,
+        travelTarget: game.context.travel ? [u.tx | 0, u.ty | 0] : null, // FIELDS.md 5.1
         inventory: (game.invent || []).map(objectId),
         equipment: exportFields(game, EQUIPMENT, {}, levels),
         properties: exportProperties(u),
@@ -2690,6 +2692,7 @@ function importHero(rec) {
     const u = game.u;
     importFields(u, HERO, rec);
     u.utolev = CODECS.levelIdOrNull.toEngine(rec.destinationLevel);
+    if (rec.travelTarget) [u.tx, u.ty] = rec.travelTarget;
     game.invent = (rec.inventory ?? []).map((id) => objectsById.get(id));
     game.invent.forEach((o, i) => { o.where = OBJ_INVENT; o.nobj = game.invent[i + 1] ?? null; });
     importFields(game, EQUIPMENT, rec.equipment ?? {});
@@ -2773,8 +2776,6 @@ const monsterRef = (m) => ({ $ref: `${levelPrefix()}#/entities/monsters/${monste
 
 const SESSION_FORMAT = 'mazes-phase2-session-3', BUNDLE_FORMAT = 'nethack-livesnap-bundle-1';
 
-const MS_PER_MINUTE = 60000;
-
 const partReference = (partId, kind) => ({ partId, format: `nethack-livesnap-${kind}-1` });
 
 const gameIdOf = (config) => `game:${config.seed}`;
@@ -2850,16 +2851,16 @@ function importRngState(rng) {
     game._dispCtxSeed = game.currentSeed;
 }
 
-// config.datetime is local time; tzOffset minutes reach UTC
-function exportTimeState(config) {
+// save.c:323, restore.c:629
+function exportTimeState() {
     const moves = String(game.moves);
-    const localTime = Date.parse(config.datetime.replace(/^(....)(..)(..)(..)(..)(..).*/, '$1-$2-$3T$4:$5:$6Z'));
     return { moves, turnSequence: moves, elapsedSimulationSeconds: '0', realTimeSeconds: '0',
-        birthDatetime: new Date(localTime + config.tzOffset * MS_PER_MINUTE).toISOString().replace(/\.\d+/, '') };
+        birthDatetime: new Date(game.ubirthday * 1000).toISOString().replace(/\.\d+/, '') };
 }
 
 function importTimeState(time) {
     game.moves = Number(time.moves);
+    game.ubirthday = Date.parse(time.birthDatetime) / 1000;
 }
 
 function exportIdentityState(config) {
@@ -2918,9 +2919,13 @@ export function bootOptions(record) {
     return opts.length ? `\nOPTIONS=${opts.join(',')}\n` : '';
 }
 
+// coloratt.c clr2colorname(): a description's color is written by the C
+// name of the color it selects, so the alias "purple" is written "magenta".
+const canonicalColorName = (name) => clr2colorname(game.extensions.matchColor(name, true));
 function exportMapDescriptionsExtension(lev) {
     const descriptions = Object.entries(lev.mapDescriptions ?? {}).map(([at, d]) => ({ position: at.split(',').map(Number),
-        ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null)) }))
+        ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null)
+            .map(([k, v]) => [k, k === 'color' ? canonicalColorName(v) : v])) }))
         .sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
     return descriptions.length ? { [MAP_DESCRIPTIONS_EXTENSION]: { descriptions } } : {};
 }
@@ -2947,7 +2952,7 @@ function exportPlayerIdentity(config) {
     // FIELDS.md 4.5: pl_character, the masculine role name from character
     // creation (role.c:2000) until change_sex() (polyself.c:324-327)
     return exportFields(game, PLAYER_IDENTITY, { gameSeed: String(config.seed), characterCode: game.pl_character ?? game.urole.name.m,
-        gender: GENDER(game.u.Upolyd ? game.u.mfemale : game.flags.female),
+        gender: GENDER(game.flags.female),
         preferredPet: PREFERRED_PETS[game.preferred_pet] ?? null });
 }
 
@@ -3093,7 +3098,7 @@ function exportGlobalDocument(config, bundles, levelParts) {
     return {
         ...partReference('global', 'global'), schemaVersion: 1, ruleset: RULESET, extensions: exportModulesExtension(),
         rng: exportRngState(config),
-        time: exportTimeState(config),
+        time: exportTimeState(),
         identity: exportIdentityState(config),
         hero: exportHero(levelParts),
         commandContext: exportCommandContextState(levelParts),

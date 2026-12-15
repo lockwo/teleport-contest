@@ -1628,29 +1628,6 @@ export async function see_engraving(ep) {
     newsym(ep.engr_x, ep.engr_y);
 }
 
-// C ref: engrave.c:1732 feel_engraving(ep) — "like see_engravings() but
-// overrides vision, but only for some types of engravings that can be felt
-// [this isn't actually used anywhere?]".
-export async function feel_engraving(ep) {
-    if (engr_can_be_felt(ep)) {
-        ep.eread = 1;
-        ep.erevealed = 1;
-        const { newsym, engraving_glyph, show_glyph_cell, bg_attr, remember_glyph, engraving_to_glyph }
-            = await import('./display.js');
-        const loc = game.level?.at(ep.engr_x, ep.engr_y);
-        if (loc) {
-            const g = engraving_glyph(loc);
-            if (game.level?.flags?.hero_memory)
-                remember_glyph(loc, { ch: g.ch, color: g.color, decgfx: g.dec, pile: false,
-                                      bwEngr: g.bwEngr }, engraving_to_glyph(ep));
-            show_glyph_cell(ep.engr_x, ep.engr_y, g.ch, g.color, g.dec,
-                            bg_attr(g));
-        }
-        /* in case it's beneath something, redisplay the something */
-        newsym(ep.engr_x, ep.engr_y);
-    }
-}
-
 // C ref: bones.c:198 sanitize_name(namebuf) — "while loading bones, strip out
 // text possibly supplied by old player that might accidentally or maliciously
 // disrupt new player's display".  Also applied to option-supplied pet and
@@ -1788,52 +1765,6 @@ function engr_szeach(ep) {
     const prmem = (ep.pristineText || '').length + 1;
     if (prmem > smem) smem = prmem;
     return smem;
-}
-
-// C ref: engrave.c:1584 rest_engravings(nhfp) — read the chain back until the
-// 0-length terminator.  The `saved` blob is what save_engravings() returned.
-// Two details are load-bearing and easy to lose:
-//   * the leading-blank skip on the actual and remembered text (C advances the
-//     pointer, which is this port's engr_off — see wipe_engr_at());
-//   * engr_time = svm.moves, "mark as finished for bones levels".
-export function rest_engravings(saved) {
-    if (!game.level) return;
-    game.level.engravings = [];   /* head_engr = 0 */
-    const list = saved?.engravings || [];
-
-    for (const rec of list) {
-        const lth = rec.engr_alloc | 0;
-        if (lth === 0) break;     /* C's `if (lth == 0) break` terminator */
-        const src = rec.engr || {};
-        const ep = {
-            engr_x: src.engr_x, engr_y: src.engr_y,
-            engr_szeach: src.engr_szeach | 0,
-            engr_alloc: lth,
-            engr_type: src.engr_type,
-            engr_time: src.engr_time,
-            guardobjects: !!src.guardobjects,
-            nowipeout: !!src.nowipeout,
-            eread: src.eread ? 1 : 0,
-            erevealed: src.erevealed ? 1 : 0,
-            actualText: rec.actual_text || '',
-            rememberedText: rec.remembered_text || '',
-            pristineText: rec.pristine_text || '',
-            engr_off: 0,
-        };
-        /* ep->nxt_engr = head_engr; head_engr = ep; */
-        game.level.engravings.unshift(ep);
-
-        const trimmed = ep.actualText.replace(/^ +/, '');
-        ep.engr_off = ep.actualText.length - trimmed.length;
-        ep.actualText = trimmed;
-        ep.rememberedText = ep.rememberedText.replace(/^ +/, '');
-        /* mark as finished for bones levels -- no problem for normal levels as
-           the player must have finished engraving to be able to move again */
-        ep.engr_time = game.moves | 0;
-    }
-    /* the loop above prepends, reversing saved order; reverse once so
-       the restored chain matches the order that was written */
-    game.level.engravings.reverse();
 }
 
 // C ref: engrave.c:1626 engr_stats(hdrfmt, hdrbuf, count, size) — the '#stats'

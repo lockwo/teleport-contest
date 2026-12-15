@@ -2287,14 +2287,22 @@ export async function tty_text_window(lines, maxcol = null) {
         // maxrow is its line count, which is the --More-- row, so the dismissal
         // sweep reaches rows 0..lines.length, one row less than a menu's
         // `(end)` row convention (status_sweep reaches lastRow + 1).
-        putStatusLines(display, offx, lastRow, lastRow - 1);
-        apply_status_cuts(display, { col: offx, lastRow }, carriedCuts);
+        // The status rows only need repainting after the clearScreen() above;
+        // over a menu they still hold whatever that menu drew there.
+        if (game._prevmsgOverMenu) status_sweep(Math.max(0, offx - 1), lastRow - 1);
+        else {
+            putStatusLines(display, offx, lastRow, lastRow - 1);
+            apply_status_cuts(display, { col: offx, lastRow }, carriedCuts);
+        }
         status_cuts_restore(carriedCuts);
         display.putstr(offx + 1, lastRow, '--More--', NO_COLOR, 0);
         display.setCursor(offx + 1 + '--More--'.length, lastRow);
         game._modal_screen = 'invent';
         await waitquit();
         await dismiss_invent_screen();
+        // The dismissal's docorner() sweep of the status tail stands until a
+        // bot() repaints it; a menu opened next inherits it.
+        game._menuTruncCarry = status_cuts_snapshot();
         return morc;
     }
     game._menuOffx = 0;
@@ -12208,7 +12216,9 @@ export async function display_inventory_interactive(lets = null, force_invmenu =
     }
     const rows = inventoryRows(lets, null, true);
     if (!rows.length) {
-        await renderMessageOnMap(note_topl('Not carrying anything.'));  // pline(): lands in the ^P history
+        /* C ref: invent.c display_pickinv():3182 pline(), which pages a
+           pending topline ("There are no x's here." before a typed 'i'). */
+        await pline('Not carrying anything.');
         return;
     }
     /* C ref: wintty.c tty_display_nhwindow() NHW_MENU — a pending topline
