@@ -2968,15 +2968,11 @@ function importPlayerIdentity(player, presentation) {
 
 // FIELDS.md 4.6 GameplayFlags and 4.5 PlayerIdentity.
 function exportGameplayFlags() {
-    const flags = exportFields(game, GAMEPLAY_FLAGS, { selectedPantheon: CODECS.role.toWire(game.pantheon ?? game.initrole), ...exportRules() });
-    // FIELDS.md 4.6: tutorialEnabled is true "unless negated or declined"
-    if (game._tutorial_declined) flags.tutorialEnabled = false;
-    return flags;
+    return exportFields(game, GAMEPLAY_FLAGS, { selectedPantheon: CODECS.role.toWire(game.pantheon ?? game.initrole), ...exportRules() });
 }
 
 function importGameplayFlags(flags) {
     importFields(game, GAMEPLAY_FLAGS, flags);
-    game._tutorial_declined = false; // the imported flags.tutorial already says it
     game.pantheon = CODECS.role.toEngine(flags.selectedPantheon);
 }
 
