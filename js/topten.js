@@ -250,9 +250,6 @@ export const killed_by_prefix = [
 // '"killed by",&c ["an"] svk.killer.name'.  C fills a caller-supplied buffer;
 // this returns the string instead, but keeps `siz` because the ", while ..."
 // suffix is emitted only if it FITS in what the kname copy left over.
-//
-// js/end.js:329 killer_epitaph() is a three-line reduction of this used for
-// the headstone; it has no prefix table, no article, and no field munging.
 export function formatkiller(siz, how, incl_helpless) {
     let buf = '';
     let kname = String(game.killer?.name ?? '');

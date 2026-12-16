@@ -404,13 +404,12 @@ function next2u(x, y) {
     return (Math.abs(x - u.ux) <= 1 && Math.abs(y - u.uy) <= 1);
 }
 
-// C ref: `Sprintf(svk.killer.name, ...); svk.killer.format = ...`.  end.js
-// formats the death line from game._killer_name, so both are set.
+// C sets the raw killer name and format. Let done() format the death text.
 function set_killer(name, format) {
     game.killer = game.killer || { name: '', format: 0, id: 0, next: null };
     game.killer.name = name;
     game.killer.format = format;
-    game._killer_name = name;
+    game._killer_name = null;
 }
 
 // C ref: hacklib.c upstart(s) — capitalize the first character in place.
@@ -1507,8 +1506,6 @@ export async function wiz_objprobs() {
     const win = [];
     const probsum = new Array(MAXOCLASSES).fill(0);
     let oclass = objects[FIRST_OBJECT].oc_class;
-    /* C: oinit() -> setgemprobs(&u.uz) rewrites the gems' oc_prob per level; js/mkobj.js
-       computes that lazily, so read the effective probability from there */
     const { object_probability } = await import('./mkobj.js');
 
     for (let otyp = FIRST_OBJECT; otyp < objects.length; otyp++)

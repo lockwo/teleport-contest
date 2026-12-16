@@ -75,7 +75,7 @@
 //       encumbrance cache, vision, the status line and the screen (docrt()).
 
 import { game, svc_context_run } from './gstate.js';
-import { WEAPON_CLASS, TOOL_CLASS, FOOD_CLASS, POTION_CLASS, SPBOOK_CLASS, WAND_CLASS, GEM_CLASS, BALL_CLASS, CHAIN_CLASS,
+import { WEAPON_CLASS, TOOL_CLASS, FOOD_CLASS, POTION_CLASS, SPBOOK_CLASS, WAND_CLASS, BALL_CLASS, CHAIN_CLASS,
     objects, obj_timer_list, set_obj_timer_list, continue_fobj_stamps, get_mtraits, newestPlacedFirst } from './mkobj.js';
 import { artilist } from './artifact.js';
 import { near_capacity } from './invent.js';
@@ -93,7 +93,7 @@ import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { def_oc_syms } from './symbols.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, VISITED, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
-    OBJ_INVENT, OBJ_ONBILL, MV_KNOWS_EGG, TIMEOUT, TIMER_OBJECT, MELT_ICE_AWAY, materialnm, CMDQ_KEY, CMDQ_EXTCMD, CMDQ_DIR,
+    OBJ_INVENT, OBJ_ONBILL, MV_KNOWS_EGG, TIMEOUT, FROMOUTSIDE, TIMER_OBJECT, MELT_ICE_AWAY, materialnm, CMDQ_KEY, CMDQ_EXTCMD, CMDQ_DIR,
     CMDQ_USER_INPUT, CMDQ_INT, PREFIXCMD, MCORPSENM, set_mcorpsenm, W_ARM, MON_MIGRATING, MON_LIMBO, MON_DETACH, OBJ_MIGRATING, I_SPECIAL,
     MAXULEV, MTSZ, G_GENOD, G_EXTINCT, CORPSTAT_GENDER, CORPSTAT_HISTORIC, M_AP_TYPMASK, M_AP_F_DKNOWN, MAXNROFROOMS, ROOMOFFSET,
     FILL_LVFLAGS, MIGR_LEFTOVERS, ACH_RNK1, ACH_RNK8, LOST_NONE, LOST_THROWN, LOST_DROPPED, LOST_STOLEN, LOST_EXPLODING,
@@ -108,7 +108,7 @@ import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBA
 import REGISTRY from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import SCHEMA from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import { GameMap } from './game.js';
-import { ledger_no, maxledgerno } from './dungeon.js';
+import { ledger_no } from './dungeon.js';
 import { isaac64_init } from './isaac64.js';
 import { cmdbind_get, extcmdlist, get_changed_key_binds } from './cmd.js';
 import { TIMED_PROPS } from './timeout.js';
@@ -1262,11 +1262,14 @@ const BIT_COLUMNS = [
     ['treeLooted', 'looted', TREE_LOOTED, TREE], ['treeSwarmReleased', 'looted', TREE_SWARM, TREE],
     ['throneLooted', 'looted', T_LOOTED, THRONE], ['graveEmpty', 'emptygrave', 1, GRAVE],
     ['graveDisturbed', 'disturbed', 1, GRAVE], ['altarShrine', 'altarmask', AM_SHRINE, ALTAR],
-    ['altarSanctum', 'altarmask', AM_SANCTUM, ALTAR], ['digDownAllowed', 'candig', 1],
-    ['arborealSecretDoor', 'arboreal_sdoor', 1], ['lit', 'lit', 1], ['wasLit', 'waslit', 1], ['roomEdge', 'edge', 1],
+    ['altarSanctum', 'altarmask', AM_SANCTUM, ALTAR], ['lit', 'lit', 1], ['wasLit', 'waslit', 1], ['roomEdge', 'edge', 1],
 ];
 const ALTAR_MASKS = { unaligned: AM_NONE, chaotic: AM_CHAOTIC, neutral: AM_NEUTRAL, lawful: AM_LAWFUL };
 const onTerrain = (...types) => (l) => types.includes(l.typ);
+// rm.h:224 `#define arboreal_sdoor candig`: C keeps the two facts in one bit,
+// which the engine names arboreal_sdoor on a secret door and candig elsewhere.
+const candigBit = (l) => !!(l.candig || l.arboreal_sdoor);
+const setCandigBit = (l, v) => { if (v) l[l.typ === SDOOR ? 'arboreal_sdoor' : 'candig'] = 1; };
 const isDrawbridge = onTerrain(DRAWBRIDGE_UP, DRAWBRIDGE_DOWN);
 // A column naming the bits `mask` of `member` by `values`, where `on(loc)`.
 const maskColumn = (wire, member, mask, values, on = () => true) => [wire, null,
@@ -1295,6 +1298,8 @@ const MapColumns = [
     maskColumn('altarAlignment', 'altarmask', AM_MASK, ALTAR_MASKS, onTerrain(ALTAR)),
     maskColumn('drawbridgeDirection', 'drawbridgemask', DB_DIR, { north: 0, south: 1, east: 2, west: 3 }, isDrawbridge),
     maskColumn('drawbridgeSubstrate', 'drawbridgemask', DB_UNDER, valued('drawbridgeSubstrate'), isDrawbridge),
+    ['digDownAllowed', false, candigBit, setCandigBit],
+    ['arborealSecretDoor', false, candigBit, setCandigBit],
     ...BIT_COLUMNS.map(([wire, member, bit, typ]) => [wire, false,
         (l) => (typ === undefined || (typ.call ? typ(l) : l.typ === typ)) && !!(l[member] & bit),
         (l, v) => { if (v) l[member] = typeof l[member] === 'boolean' || (l[member] | 0) | bit; }]),
@@ -2030,6 +2035,7 @@ function exportDungeonState(levelIds) {
         mainDungeon: dname(0),
         ...Object.fromEntries(Object.entries(DUNGEON_ROLES).map(([k, v]) => [k, dname(game[v])])),
         levelAnchors: exportFields(game, ANCHORS),
+        invocationPosition: game.inv_pos?.x || game.inv_pos?.y ? [game.inv_pos.x, game.inv_pos.y] : null,
         planeBubbleTraversal: water_statics.up ? 'forward' : 'reverse',
     };
 }
@@ -2046,6 +2052,8 @@ function importDungeonState(d) {
     const specials = linked((d.specialLevelOrder ?? []).map((id) => importFields({ flags: {} }, SPECIAL_LEVEL, d.specialLevels[id])));
     game.sp_levchn = Array.isArray(game.sp_levchn) ? specials : specials[0] ?? null;
     importFields(game, ANCHORS, d.levelAnchors ?? {});
+    const pos = d.invocationPosition;
+    game.inv_pos = pos ? { x: pos[0], y: pos[1] } : null;
     water_statics.up = d.planeBubbleTraversal === 'forward';
     game._full_dungeon = null; // the launch's dungeon model (allmain.js); readers fall back to the members above
 }
@@ -2153,19 +2161,8 @@ function directionBehavior(i) {
         : o.oclass === BALL_CLASS || o.oclass === CHAIN_CLASS ? 4 : 0;
     return STRIKES[strike | 0];
 }
-// C ref: o_init.c setgemprobs(): the gem odds of the newest level made, here
-// the deepest one retained.
-function gemProbabilities(ledger) {
-    const first = objects.findIndex((o, i) => i >= GENERIC_OBJECTS && o.oclass === GEM_CLASS);
-    const last = objects.findIndex((o) => o.name === 'jade'), lev = Math.min(ledger, maxledgerno());
-    const zeroed = first + Math.max(0, 9 - Math.trunc(lev / 3));
-    const probs = new Map();
-    for (let j = first; j <= last; j++)
-        probs.set(j, j < zeroed ? 0 : Math.trunc((171 + j - zeroed) / (last + 1 - zeroed)));
-    return probs;
-}
-function exportStaticOverlays(ledger) {
-    const objectDefinitions = {}, appearanceDefinitions = {}, gems = gemProbabilities(ledger);
+function exportStaticOverlays() {
+    const objectDefinitions = {}, appearanceDefinitions = {};
     objects.forEach((o, i) => {
         if (o.oclass == null) return;
         const generic = i > 0 && i < GENERIC_OBJECTS;
@@ -2176,7 +2173,7 @@ function exportStaticOverlays(ledger) {
         if (descr != null) def.unidentifiedDescription = descr;
         if (o.oc_descr_idx != null && o.oc_descr_idx !== i) def.descriptionSource = objectKey(o.oc_descr_idx);
         if (isAppearance(i)) appearanceDefinitions[objectKey(i)] = def;
-        else objectDefinitions[objectKey(i)] = { ...def, generationProbability: gems.get(i) ?? o.oc_prob | 0,
+        else objectDefinitions[objectKey(i)] = { ...def, generationProbability: o.oc_prob | 0,
             directionBehavior: directionBehavior(i) };
     });
     return { fruits: chain(game.ffruit, 'nextf').filter((f) => f.fid).map((f) => exportFields(f, FRUIT)),
@@ -2489,6 +2486,7 @@ amulet uamul
 leftRing uleft
 rightRing uright
 facewear ublindf
+skin uskin
 showBashingReminder unweapon bool
 `, 'objectRef');
 const SKILL_COUNT = 38;
@@ -2606,8 +2604,10 @@ const ON_HERO = new Set(['EFumbling', 'EWounded_legs', 'HFumbling', 'HHallucinat
 // FROMOUTSIDE blockers).
 const BY_INDEX = { E: 'uprops_extrinsic', B: 'uprops_blocked' }, WORN_BITS = 0xffffff;
 // Blue dragon armor's speed is do_wear.js's u.efastArm (C: EFast |= W_ARM).
+// OPTIONS=blind stores the intrinsic outside source separately from the blindness timer.
 const propWord = (k, i) => (game.u.uprops?.[k] | 0) | (game.u[k] | 0) | (game.u[BY_INDEX[k[0]]]?.[i] | 0)
-    | (k === 'EFast' && game.u.efastArm ? W_ARM : 0);
+    | (k === 'EFast' && game.u.efastArm ? W_ARM : 0)
+    | (k === 'HBlinded' && game.u.permablind ? FROMOUTSIDE : 0);
 function setPropWord(k, i, v) {
     const u = game.u, home = ON_HERO.has(k) ? u : (u.uprops ??= {});
     const indexed = BY_INDEX[k[0]] && home !== u, named = indexed ? v & ~WORN_BITS : v;
@@ -2720,14 +2720,19 @@ function importHero(rec) {
 // equipment its worn masks name.
 const SLOT_BITS = EQUIPMENT.flatMap(({ wire, engine }) => {
     const slot = REGISTRY.bitsets.heroEquipmentSlots[wire];
-    return slot ? [[engine, Number(REGISTRY.bitsets.objectWornMask.flags.find((f) => f.key === slot[0]).value)]] : [];
+    if (!slot) return [];
+    const mask = slot.reduce((bits, key) => bits | Number(REGISTRY.bitsets.objectWornMask.flags.find((f) => f.key === key).value), 0);
+    return [[engine, mask]];
 });
 const cloneData = (v) => (Array.isArray(v) ? Array.from(v, cloneData)
     : v?.constructor === Object ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cloneData(x)])) : v);
 function asSuspended(gg, u, fn) {
     const keys = ['u', 'invent', 'spl_book', 'unweapon', ...SLOT_BITS.map(([m]) => m)], live = keys.map((k) => game[k]);
     Object.assign(game, { u, invent: gg.gmst_invent ?? [], spl_book: gg.gmst_spl_book, unweapon: false });
-    for (const [m, bit] of SLOT_BITS) game[m] = game.invent.find((o) => o.owornmask & bit) ?? null;
+    for (const [m, mask] of SLOT_BITS) {
+        game[m] = game.invent.find((o) => (o.owornmask & mask) === mask
+            && (m !== 'uarm' || !(o.owornmask & I_SPECIAL))) ?? null;
+    }
     try { return fn(); } finally { keys.forEach((k, i) => { game[k] = live[i]; }); }
 }
 function exportTutorialState(levels) {
@@ -3101,8 +3106,7 @@ function exportGlobalDocument(config, bundles, levelParts) {
         dungeon: exportDungeonState(levelIds),
         knowledge: exportKnowledgeState(),
         progress: exportProgressState(),
-        // oinit() sets gem probabilities for the level arrived at (do.c:1731, mklev.c:1268)
-        staticOverlays: exportStaticOverlays(entityNumber(levelIds[0])),
+        staticOverlays: exportStaticOverlays(),
         scheduler: { timerQueue: timers.map((t) => t.id) },
         scriptState: exportScriptState(),
         ordering: { lightSources: lightOrder, migratingMonsters: (game.migrating_mons ?? []).map(monsterId),

@@ -357,6 +357,7 @@ export function init_objects() {
     // The class loop: only the GEM_CLASS branch consumes RNG (via
     // randomize_gem_colors), and it runs exactly once at the gem class.
     // setgemprobs() consumes no RNG.  C ref: init_objects() while-loop.
+    setgemprobs(null);
     randomize_gem_colors();
 
     // shuffle descriptions
@@ -817,8 +818,7 @@ import { strncmpi, strcmpi, upstart } from './hacklib.js';
 function disco_impossible(msg) { game._impossible = msg; }
 // C ref: hacklib.c lowc()/upstart().
 // C ref: dungeon.c ledger_no(dlev)/maxledgerno().  The LEDGER number, not
-// depth(): every Gnomish Mines level sits ~25 ledger entries below its depth
-// (see js/mkobj.js gem_lev(), which is the verified copy of this arithmetic).
+// depth(): every Gnomish Mines level sits ~25 ledger entries below its depth.
 function maxledgerno() {
     const dgns = game.dungeons;
     if (!dgns) return 0;
@@ -860,9 +860,6 @@ export function shuffle_tiles(glyphmap, glyph_obj_off, glyph_obj_piletop_off) {
 // for this depth and re-spread 171 probability points over what is left, then
 // recompute the GEM_CLASS total.  Consumes no RNG.  `dlev` null == C's
 // (d_level *) 0, which init_objects() passes (lev = 0, hardest gems all off).
-//
-// js/mkobj.js gem_probability()/gem_lev() compute the same numbers lazily per
-// draw instead of mutating oc_prob; that is the copy the live path uses.
 export function setgemprobs(dlev) {
     let j, first, lev, sum = 0;
     const bases = getBases();
@@ -1032,9 +1029,7 @@ export function restnames(nhfp) {
     /* shuffle_tiles() -- TILES_IN_GLYPHMAP is not defined for this build */
 }
 
-// sfbase.c Sfo_objclass()/Sfi_objclass(): the mutable half of an objclass row.
-// The immutable columns (name, oclass, oc_prob, ...) come from the object table
-// and are never written; C saves the whole struct only because it is one blob.
+// sfbase.c Sfo_objclass()/Sfi_objclass(): the mutable fields of an objclass row.
 function save_objclass(o) {
     if (!o) return null;
     /* the price-quote memory starts at {minseen: Infinity, maxseen: 0}; JSON has
