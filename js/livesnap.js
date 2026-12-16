@@ -1501,13 +1501,13 @@ function importFakeCorridor({ position: [fx, fy], state }) {
 }
 
 // dog.c migrate_to_level() parks the destination in mux/muy and the arrival
-// code, preferred spot and origin in mtrack[0..2].
+// code, preferred spot and origin in mtrack[0..2]; the export writes those
+// members raw (dog.c:928-935) as well as decoded.
 const ARRIVALS = vocab('migrationArrival');
 function exportMigration(m, rec) {
     const [code, near, from] = m.mtrack;
     Object.assign(rec, {
         placement: m.mstate & MON_LIMBO ? 'limbo' : 'migrating', position: m.mx || m.my ? [m.mx, m.my] : null,
-        believedHeroPosition: [0, 0], track: [],
         destinationLevel: `level:${ledger_no({ dnum: m.mux, dlevel: m.muy })}`, arrivalMode: ARRIVALS[code.x],
         preferredPosition: [near.x, near.y], originLevel: levelAddress(ledger_no({ dnum: from.x, dlevel: from.y })),
         arrivingFromDeeperLevel: !!(code.y & 1), originWasWizardTower: !!(code.y & 2),
@@ -1518,7 +1518,8 @@ function importMigration(m, rec) {
     Object.assign(m, { mstate: m.mstate | MON_MIGRATING | (rec.placement === 'limbo' ? MON_LIMBO : 0),
         mx: rec.position?.[0] ?? 0, my: rec.position?.[1] ?? 0, mux: dest.dnum, muy: dest.dlevel,
         mtrack: [{ x: ARRIVALS.indexOf(rec.arrivalMode), y: +rec.arrivingFromDeeperLevel | (rec.originWasWizardTower ? 2 : 0) },
-            { x: rec.preferredPosition[0], y: rec.preferredPosition[1] }, { x: from.dnum, y: from.dlevel }, { x: 0, y: 0 }] });
+            { x: rec.preferredPosition[0], y: rec.preferredPosition[1] }, { x: from.dnum, y: from.dlevel },
+            { x: rec.track?.[3]?.[0] | 0, y: rec.track?.[3]?.[1] | 0 }] });
 }
 function exportMonster(m) {
     const rec = exportFields(m, MONSTER, {
