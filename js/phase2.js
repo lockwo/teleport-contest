@@ -296,6 +296,7 @@ class Phase2Session {
     // phase2/state/FIELDS.md section 0: the launch settings travel with the save.
     exportLivesnap() {
         if (this._phase !== 'command') throw new Error('exportLivesnap: not at a command boundary');
+        if (game.extensions?.modules.length) throw new Error('exportLivesnap: measurement build');
         return exportLivesnap(buildSessionConfig(this._config), { historyEnabled: game.iflags?.undo !== false });
     }
 
