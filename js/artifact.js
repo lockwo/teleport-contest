@@ -2486,8 +2486,7 @@ export function glow_verb(count, ingsfx) {
 // Grimtooth.  RNG-free; it only decides which message (if any) is given.
 // `warn_obj_cnt` is C's gw.warn_obj_cnt, the OLD count; see_monsters_sync()
 // has already committed the new one, so it passes the old value it saw.
-export async function Sting_effects(orc_count, warn_obj_cnt = game.warn_obj_cnt | 0) {
-    const uwep = game.uwep;
+export async function Sting_effects(orc_count, warn_obj_cnt = game.warn_obj_cnt | 0, uwep = game.uwep) {
     if (!(is_art(uwep, ART_STING) || is_art(uwep, ART_ORCRIST)
           || is_art(uwep, ART_GRIMTOOTH)))
         return;

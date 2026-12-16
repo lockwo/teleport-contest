@@ -850,9 +850,6 @@ async function ask_do_tutorial() {
         // PICK_ANY-only bulk selections: no-ops here.
     }
     game._pending_message = '';
-    // options.c returns the answer in a local and leaves flags.tutorial set;
-    // FIELDS.md 4.6 still exports a declined tutorial as tutorialEnabled false
-    game._tutorial_declined = !game._tutorial_yes;
 }
 
 // C ref: allmain.c maybe_do_tutorial() tutorial-yes branch:

@@ -10919,26 +10919,16 @@ export async function reroll_menu() {
         { str: 'Reroll this character?', ...menuHeadStyle() }, { str: '' },
         { item: items[0] }, { item: items[1] }, { str: '' },
     ];
-    // C ref: u_init.c — starting gear isn't setworn()/setuwep()'d until
-    // ini_inv_use_obj() (called from u_init_skills_discoveries(), AFTER
-    // reroll_menu() returns), so doname()'s owornmask-driven "(being worn)"/
-    // "(weapon in hand)"/"(alternate weapon; not wielded)" suffixes cannot
-    // fire yet — this port sets owornmask earlier, so use the bare name
-    // (doname() minus that suffix) to match what C actually shows here.
-    // C ref: invent.c reroll_menu() `++iflags.override_ID;` — every listed
-    // item shows its REAL type name (e.g. "small shield", not the unidentified
-    // "wooden shield" appearance) even though discover_object() for it hasn't
-    // run yet (that's ini_inv_use_obj(), also after reroll_menu() returns).
+    // C reroll_menu() shows full names without discovering the discarded roll.
     game.iflags = game.iflags || {};
     const savedOverrideID = game.iflags.override_ID;
     game.iflags.override_ID = true;
+    distantname_adjust(1);
     try {
-        for (const obj of inv) {
-            const worn = obj.owornmask;
-            obj.owornmask = 0;
-            try { plan.push({ str: on_doname_base(obj, 0) }); } finally { obj.owornmask = worn; }
-        }
+        for (const obj of inv)
+            plan.push({ str: on_doname_base(obj, 0) });
     } finally {
+        distantname_adjust(-1);
         game.iflags.override_ID = savedOverrideID;
     }
     plan.push({ str: '' });

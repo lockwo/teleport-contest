@@ -5,7 +5,7 @@ import { artifact_exists } from '../artifact.js';
 import { ONAME_LEVEL_DEF, ROOM } from '../const.js';
 import { game } from '../gstate.js';
 import {
-    makemon, mongets_pub, monster_by_pmidx, name_to_pmidx, set_malign,
+    makemon, mongets_pub, monster_by_pmidx, mpickobj, name_to_pmidx, set_malign,
 } from '../makemon.js';
 import { CHEST, mksobj } from '../mkobj.js';
 import { mk_mplayer } from '../mplayer.js';
@@ -31,12 +31,10 @@ import { setONAME } from '../const.js';
 // one first.  quest_create_object() hardcodes artif=true, which is right for
 // every OTHER object this level creates (none of them are named), so
 // Excalibur alone needs this direct call instead of going through it.
-function quest_create_named_weapon(otyp, spe, carryingMon) {
+function quest_create_named_weapon(otyp, spe) {
     bigrm_get_location_dry();               // get_location_coord(DRY) draw
     const otmp = mksobj(otyp, true, false);
     if (spe != null) otmp.spe = spe;
-    if (!carryingMon.minvent) carryingMon.minvent = [];
-    carryingMon.minvent.unshift(otmp);
     return otmp;
 }
 
@@ -143,7 +141,7 @@ export async function makemaz_kni_strt() {
     try {
         const arthur = quest_monster({ name: 'King Arthur', mx: 9, my: 7 });
         quest_drop_default_invent(arthur);
-        const excalibur = quest_create_named_weapon(54 /*LONG_SWORD*/, 4, arthur);
+        const excalibur = quest_create_named_weapon(54 /*LONG_SWORD*/, 4);
         if (excalibur) {
             excalibur.blessed = 1; excalibur.cursed = 0; setONAME(excalibur, 'Excalibur');
             excalibur.oeroded = excalibur.oeroded2 = 0; excalibur.oerodeproof = 0;   // create_object() erosion reset after oname()
@@ -152,6 +150,7 @@ export async function makemaz_kni_strt() {
             // mksobj_init's later `rn2(40 + 10*nartifact_exist())` artif rolls
             // (plate mail, then every other object this level creates) read.
             artifact_exists(excalibur, 'Excalibur', 1, ONAME_LEVEL_DEF);
+            mpickobj(arthur, excalibur);
         }
         quest_create_object(121 /*PLATE_MAIL*/, null, null, 4, arthur);
         quest_end_moninvent(arthur);

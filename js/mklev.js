@@ -33,6 +33,7 @@ import { create_maze, walkfrom, mz, reset_maze_bounds, mkportal, makemaz, mazexy
          check_ransacked, stolen_booty, gr as mm_gr } from './mkmaze.js';
 import { is_pool_or_lava, G_UNIQ, G_EXTINCT, G_GONE } from './const.js';
 import { clear_flags } from './const.js';
+import { setgemprobs } from './o_init.js';
 import {
     selection_new, selection_clone, selection_clear, selection_setpoint,
     selection_getpoint, selection_getbounds, selection_iterate,
@@ -314,9 +315,6 @@ export async function u_on_upstairs() {
     await place_lregion(0, 0, 0, 0, 0, 0, 0, 0, LR_UPTELE, null);
 }
 
-// oinit stub (level-dependent object probability reset)
-function oinit() { /* no-op for contest */ }
-
 // ============================================================
 // Stub functions for monster/trap/engraving creation.
 // Object creation lives in mkobj.js.
@@ -466,7 +464,7 @@ let built_by_load_special = false;
 async function makelevel() {
     const g = game;
     built_by_load_special = true;
-    oinit();
+    setgemprobs(g.u.uz);
     clear_level_structures();
 
     // C ref: mklev.c:1267-1270 — special (named) levels dispatch to makemaz()
@@ -8069,7 +8067,7 @@ export async function mkinvpos(x, y, dist) {
 
     /* fake out saved state */
     lev.seenv = 0;
-    lev.doormask = 0;
+    clear_flags(lev);
     if (dist < 6)
         lev.lit = true;
     lev.waslit = true;

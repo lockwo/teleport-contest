@@ -980,11 +980,6 @@ export function ini_inv(tropList) {
         if (ini_inv_adjust_obj(trop, obj))
             quan = 1;
         addinv(obj);
-        ini_inv_wear_armor(obj);
-        // C ref: u_init.c ini_inv_use_obj — a starting (non-blank) spellbook
-        // is memorized into spl_book with full retention.
-        if (obj.oclass === SPBOOK_CLASS && obj.otyp !== SPE_BLANK_PAPER)
-            initialspell(obj);
         if (obj.oclass === SPBOOK_CLASS && spell_level(obj.otyp) === 1)
             got_sp1 = true;
 
@@ -1381,29 +1376,8 @@ export function u_init_inventory_attrs() {
 // Pw, but the hero already has the minimum power to cast a level-1 spell.
 const SPELL_LEV_PW_1 = 5;
 
-// C ref: u_init.c ini_inv_use_obj() — the start-of-game side effects of each
-// starting inventory item.  Called once per item from u_init_skills_discoveries
-// (C: the gi.invent loop at the top of u_init_skills_discoveries).  The only
-// parity-relevant side effect (RNG-free) is type-discovery:
-//
-//   if (OBJ_DESCR(objects[obj->otyp]) && obj->known)
-//       discover_object(obj->otyp, TRUE, TRUE, FALSE);
-//   if (obj->otyp == OIL_LAMP)
-//       discover_object(POT_OIL, TRUE, TRUE, FALSE);
-//
-// obj->known is 1 for every non-coin starting item: mkobj.c:864 sets
-// obj->known = !oc_uses_known when the object is created, and
-// ini_inv_adjust_obj() sets obj->known = 1 when oc_uses_known IS set — so both
-// cases land on known==1 by the time ini_inv_use_obj runs.  The JS port already
-// sets obj.known = 1 for every non-coin starting item (ini_inv_adjust_obj),
-// matching that end state, so the discovery condition reduces to "this item has
-// a randomized appearance".  That is true exactly when the object is present in
-// DESCR_BY_OTYP (OBJ_DESCR != NoDes); NoDes objects are absent.
-//
-// Net effect: a Valkyrie's small shield ("wooden shield") and a carried oil
-// lamp ("lamp") both become type-known at game start (so a starting scroll of
-// identify reports "already identified the rest of your possessions" instead of
-// stopping to identify them); an oil lamp also pre-discovers POT_OIL.
+// C ref: u_init.c ini_inv_use_obj(): recognize known appearance-bearing items
+// and the oil used in a starting lamp.
 function ini_inv_use_obj_discover(obj) {
     if (!obj) return;
     const otyp = obj.otyp;
@@ -1446,14 +1420,14 @@ function pauper_reinit() {
 
 export function u_init_skills_discoveries() {
     game.u = game.u || {};
-    // C ref: u_init.c u_init_skills_discoveries — `for (otmp = gi.invent; otmp;
-    // otmp = otmp->nobj) ini_inv_use_obj(otmp);` runs before skill_init.  This
-    // pre-type-identifies starting items that carry a randomized appearance and
-    // whose type the hero recognizes at the start (e.g. a Valkyrie's small
-    // shield), so a starting scroll of identify finds them already known.
-    if (Array.isArray(game.invent))
-        for (const obj of game.invent)
-            ini_inv_use_obj_discover(obj);
+    // C ref: u_init.c u_init_skills_discoveries(): use the accepted inventory
+    // once, after rerolling is complete and before initializing skills.
+    for (const obj of game.invent ?? []) {
+        ini_inv_use_obj_discover(obj);
+        ini_inv_wear_armor(obj);
+        if (obj.oclass === SPBOOK_CLASS && obj.otyp !== SPE_BLANK_PAPER)
+            initialspell(obj);
+    }
     skill_init_snapshot();
     // C ref: weapon.c skill_init() — paupers lack advanced access to books.
     if (!game.u.uroleplay?.pauper)

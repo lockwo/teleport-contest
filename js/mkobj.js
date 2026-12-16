@@ -997,34 +997,8 @@ function Inhell() {
     return In_hell(game.u?.uz);
 }
 
-// C ref: o_init.c:53 setgemprobs(dlev), reached from oinit() with &u.uz.  Its
-// `lev` is the LEDGER number (dungeon.c ledger_no: dlevel + the dungeon's
-// ledger_start), capped at maxledgerno() — NOT depth(): every Gnomish Mines
-// level sits ~25 ledger entries below its depth, so a depth-based lev zeroed
-// seven gems C leaves generatable and reweighted the rest (seed0014's mined
-// obsidian came out as agate).
-function gem_lev() {
-    const dgns = game.dungeons, uz = game.u?.uz;
-    if (!dgns || !uz) return 0;
-    const n = game.n_dgns ?? dgns.length;
-    const ledger = (dgns[uz.dnum ?? 0]?.ledger_start ?? 0) + (uz.dlevel ?? 1);
-    const maxledger = n
-        ? (dgns[n - 1]?.ledger_start ?? 0) + (dgns[n - 1]?.num_dunlevs ?? 0) : 0;
-    return Math.min(ledger, maxledger);
-}
-
-function gem_probability(obj) {
-    if (obj.otyp < DILITHIUM_CRYSTAL || obj.otyp > LAST_REAL_GEM)
-        return obj.oc_prob;
-    const lev = Math.max(0, gem_lev());
-    let first = DILITHIUM_CRYSTAL + Math.max(0, 9 - Math.trunc(lev / 3));
-    if (first > LAST_REAL_GEM) first = LAST_REAL_GEM + 1;
-    if (obj.otyp < first) return 0;
-    return Math.trunc((171 + obj.otyp - first) / (LAST_REAL_GEM + 1 - first));
-}
-
 export function object_probability(obj) {
-    return obj.oclass === GEM_CLASS ? gem_probability(obj) : obj.oc_prob;
+    return obj.oc_prob;
 }
 
 function class_probability_total(oclass) {

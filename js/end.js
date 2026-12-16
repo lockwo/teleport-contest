@@ -313,20 +313,15 @@ async function make_hero_corpse_and_grave(how) {
         if (corpse) setONAME(corpse, plname);
         // C: Sprintf(pbuf, "%s, ", plname); formatkiller(...); make_grave().
         const loc = game.level.at(x, y), typ = loc.typ;
-        make_grave(x, y, `${plname}, ${killer_epitaph(how)}`);
+        const { formatkiller } = await import('./topten.js');
+        const prefix = `${plname}, `;
+        make_grave(x, y, prefix + formatkiller(256 - prefix.length, how, true));
         /* a new grave (make_grave() only ever sets GRAVE): "corpse isn't buried" (end.c:1320) */
         if (loc.typ !== typ) loc.emptygrave = 1;
         return corpse;
     } catch {
         return null;   // never break the death sequence over a bones artifact
     }
-}
-
-// C ref: topten.c formatkiller(..., how, TRUE) as used for the headstone text.
-function killer_epitaph(how) {
-    const kn = game._killer_name || '';
-    if (kn) return kn;
-    return DEATHS[how] || 'died';
 }
 
 // C ref: end.c:851 done_object_cleanup() — deal with objects left in an

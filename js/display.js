@@ -2314,7 +2314,7 @@ export function see_monsters_sync() {
     if (new_warn_obj_cnt < 0) return;
     if (new_warn_obj_cnt !== (game.warn_obj_cnt | 0)) {
         (game._pending_sting_effects ||= []).push(
-            { orc_count: new_warn_obj_cnt, old: game.warn_obj_cnt | 0 });
+            { orc_count: new_warn_obj_cnt, old: game.warn_obj_cnt | 0, weapon: game.uwep });
         game.warn_obj_cnt = new_warn_obj_cnt;
     }
     if (!game.u?.usteed) newsym(game.u?.ux, game.u?.uy);
@@ -2325,7 +2325,7 @@ export async function flush_sting_effects() {
     if (!q?.length) return;
     game._pending_sting_effects = null;
     const { Sting_effects } = await import('./artifact.js');
-    for (const { orc_count, old } of q) await Sting_effects(orc_count, old);
+    for (const { orc_count, old, weapon } of q) await Sting_effects(orc_count, old, weapon);
 }
 
 // C ref: display.c see_objects() — newsym() every square whose top floor

@@ -28,6 +28,7 @@ import { game } from './gstate.js';
 import { exercise } from './attrib.js';
 import { A_STR, Unaware, COST_DEGRD, is_pool, is_lava, is_pool_or_lava } from './const.js';
 import { clear_flags } from './const.js';
+import { setgemprobs } from './o_init.js';
 import { rn2, rn1, rnd, rnl, d, rnz } from './rng.js';
 import { print_dungeon, builds_up, In_hell, Is_valley, surface,
          find_hell, dunlevs_in_dungeon, single_level_branch, level_difficulty,
@@ -908,6 +909,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         // back in and run getlev()'s monster catch-up + re-hide pass, the only
         // RNG the reload consumes.
         await getlev_restore(ledger);
+        setgemprobs(u.uz);
     }
 
     // C ref: save_light_sources(RANGE_LEVEL) leaves RANGE_GLOBAL entries (lit
