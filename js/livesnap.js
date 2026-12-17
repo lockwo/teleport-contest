@@ -109,6 +109,7 @@ import REGISTRY from '../phase2/state/nethack-5.0.0.json' with { type: 'json' };
 import SCHEMA from '../phase2/state/livesnap.schema.json' with { type: 'json' };
 import { GameMap } from './game.js';
 import { ledger_no } from './dungeon.js';
+import { levelSolved } from './extension-branch.js';
 import { isaac64_init } from './isaac64.js';
 import { cmdbind_get, extcmdlist, get_changed_key_binds } from './cmd.js';
 import { TIMED_PROPS } from './timeout.js';
@@ -2213,7 +2214,10 @@ function exportKnowledgeState() {
     const overview = {};
     for (const ms of game.mapseenchn ?? []) {
         const id = levelIdOf(ms.lev), key = levelStoreKey(ms.lev), br = game._mapseen?.[key]?.br;
-        overview[id] = exportFields(ms, MAPSEEN, { customName: ms.custom || game._level_annotations?.[key] || null,
+        // API.md "level.completionState": #overview reads a module level's
+        // solved status from its completion state, not the native flag.
+        const flags = { ...ms.flags, sokosolved: levelSolved(ms.lev, ms.flags.sokosolved) };
+        overview[id] = exportFields({ ...ms, flags }, MAPSEEN, { customName: ms.custom || game._level_annotations?.[key] || null,
             knownBranch: br ? `branch:${br.id}` : null,
             rooms: (ms.msrooms ?? []).flatMap((r, n) => (r.seen || r.untended
                 ? [{ room: `room:${n}`, seen: !!r.seen, untended: !!r.untended }] : [])) });
