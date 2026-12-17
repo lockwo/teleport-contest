@@ -1368,7 +1368,7 @@ export async function wiz_migrate_mons() {
             const ptr = await rndmonst();
             mtmp = await makemon(ptr, 0, 0, MM_NOMSG);
         } else {
-            mtmp = monsterList()[0];
+            mtmp = monsterList().at(-1);
         }
         if (mtmp)
             await migrate_to_level(mtmp, ledger_no(tolevel), MIGR_RANDOM, null);

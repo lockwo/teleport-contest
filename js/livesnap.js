@@ -94,7 +94,7 @@ import { def_oc_syms } from './symbols.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, VISITED, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
     OBJ_INVENT, OBJ_ONBILL, MV_KNOWS_EGG, TIMEOUT, FROMOUTSIDE, TIMER_OBJECT, MELT_ICE_AWAY, materialnm, CMDQ_KEY, CMDQ_EXTCMD, CMDQ_DIR,
-    CMDQ_USER_INPUT, CMDQ_INT, PREFIXCMD, MCORPSENM, set_mcorpsenm, W_ARM, MON_MIGRATING, MON_LIMBO, MON_DETACH, OBJ_MIGRATING, I_SPECIAL,
+    CMDQ_USER_INPUT, CMDQ_INT, PREFIXCMD, MCORPSENM, set_mcorpsenm, W_ARM, MON_OFFMAP, MON_MIGRATING, MON_LIMBO, MON_DETACH, OBJ_MIGRATING, I_SPECIAL,
     MAXULEV, MTSZ, G_GENOD, G_EXTINCT, CORPSTAT_GENDER, CORPSTAT_HISTORIC, M_AP_TYPMASK, M_AP_F_DKNOWN, MAXNROFROOMS, ROOMOFFSET,
     FILL_LVFLAGS, MIGR_LEFTOVERS, ACH_RNK1, ACH_RNK8, LOST_NONE, LOST_THROWN, LOST_DROPPED, LOST_STOLEN, LOST_EXPLODING,
     D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED, W_NONDIGGABLE, W_NONPASSWALL, WM_MASK, LA_UP, LA_DOWN,
@@ -1501,13 +1501,13 @@ function importFakeCorridor({ position: [fx, fy], state }) {
 }
 
 // dog.c migrate_to_level() parks the destination in mux/muy and the arrival
-// code, preferred spot and origin in mtrack[0..2]; the export writes those
-// members raw (dog.c:928-935) as well as decoded.
+// code, preferred spot and origin in mtrack[0..2].
 const ARRIVALS = vocab('migrationArrival');
 function exportMigration(m, rec) {
     const [code, near, from] = m.mtrack;
     Object.assign(rec, {
         placement: m.mstate & MON_LIMBO ? 'limbo' : 'migrating', position: m.mx || m.my ? [m.mx, m.my] : null,
+        believedHeroPosition: [0, 0], track: [],
         destinationLevel: `level:${ledger_no({ dnum: m.mux, dlevel: m.muy })}`, arrivalMode: ARRIVALS[code.x],
         preferredPosition: [near.x, near.y], originLevel: levelAddress(ledger_no({ dnum: from.x, dlevel: from.y })),
         arrivingFromDeeperLevel: !!(code.y & 1), originWasWizardTower: !!(code.y & 2),
@@ -1518,8 +1518,7 @@ function importMigration(m, rec) {
     Object.assign(m, { mstate: m.mstate | MON_MIGRATING | (rec.placement === 'limbo' ? MON_LIMBO : 0),
         mx: rec.position?.[0] ?? 0, my: rec.position?.[1] ?? 0, mux: dest.dnum, muy: dest.dlevel,
         mtrack: [{ x: ARRIVALS.indexOf(rec.arrivalMode), y: +rec.arrivingFromDeeperLevel | (rec.originWasWizardTower ? 2 : 0) },
-            { x: rec.preferredPosition[0], y: rec.preferredPosition[1] }, { x: from.dnum, y: from.dlevel },
-            { x: rec.track?.[3]?.[0] | 0, y: rec.track?.[3]?.[1] | 0 }] });
+            { x: rec.preferredPosition[0], y: rec.preferredPosition[1] }, { x: from.dnum, y: from.dlevel }, { x: 0, y: 0 }] });
 }
 function exportMonster(m) {
     const rec = exportFields(m, MONSTER, {
@@ -1533,7 +1532,10 @@ function exportMonster(m) {
         // dog.c migrate_to_level() leaves the tail's segment count in wormno
         if (m.wormno) rec.wormState = { kind: 'detached segments', segmentCount: m.wormno };
     }
-    if (m.mstate & ~0x1ff) rec.unmodeledState = { mstate: m.mstate }; // e.g. a vault guard's MON_PARKED (FIELDS.md 6.1)
+    // FIELDS.md 6.1: the whole native word, with this engine's terrain-fallout bits and
+    // the off-map bit a displaced monster keeps into limbo (mon.c mnearto)
+    const ms = m.mstate | m.terrain_fallout;
+    if (ms & ~0x1ff || ms & MON_OFFMAP && ms & (MON_MIGRATING | MON_LIMBO)) rec.unmodeledState = { mstate: ms };
     // the detail mextra.mcorpsenm holds for the current appearance (makemon.c set_mimic_sym):
     // a mimicked corpse's species, slime mold's fruit, altar's alignment mask
     const { kind, value } = rec.appearance, mc = MCORPSENM(m);
@@ -1562,7 +1564,7 @@ function importMonster(rec) {
     // FIELDS.md 6.1: the native mstate word, after the typed fields; its hack.h terrain-fallout
     // bits (0x30000000) are this engine's terrain_fallout
     const ms = rec.unmodeledState?.mstate;
-    if (ms != null) Object.assign(m, { mstate: ms & ~0x30000000, terrain_fallout: !!(ms & 0x30000000) });
+    if (ms != null) Object.assign(m, { mstate: ms & ~0x30000000, terrain_fallout: ms & 0x30000000 });
     const { objectSpecies, fruit, altarAlignment } = rec.appearance ?? {};
     if (objectSpecies) set_mcorpsenm(m, monsterByKey(objectSpecies));
     if (fruit) set_mcorpsenm(m, entityNumber(fruit));
