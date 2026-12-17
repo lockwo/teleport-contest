@@ -94,7 +94,7 @@ import { def_oc_syms } from './symbols.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, VISITED, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
     OBJ_INVENT, OBJ_ONBILL, MV_KNOWS_EGG, TIMEOUT, FROMOUTSIDE, TIMER_OBJECT, MELT_ICE_AWAY, materialnm, CMDQ_KEY, CMDQ_EXTCMD, CMDQ_DIR,
-    CMDQ_USER_INPUT, CMDQ_INT, PREFIXCMD, MCORPSENM, set_mcorpsenm, W_ARM, MON_MIGRATING, MON_LIMBO, MON_DETACH, OBJ_MIGRATING, I_SPECIAL,
+    CMDQ_USER_INPUT, CMDQ_INT, PREFIXCMD, MCORPSENM, set_mcorpsenm, W_ARM, MON_OFFMAP, MON_MIGRATING, MON_LIMBO, MON_DETACH, OBJ_MIGRATING, I_SPECIAL,
     MAXULEV, MTSZ, G_GENOD, G_EXTINCT, CORPSTAT_GENDER, CORPSTAT_HISTORIC, M_AP_TYPMASK, M_AP_F_DKNOWN, MAXNROFROOMS, ROOMOFFSET,
     FILL_LVFLAGS, MIGR_LEFTOVERS, ACH_RNK1, ACH_RNK8, LOST_NONE, LOST_THROWN, LOST_DROPPED, LOST_STOLEN, LOST_EXPLODING,
     D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED, W_NONDIGGABLE, W_NONPASSWALL, WM_MASK, LA_UP, LA_DOWN,
@@ -1532,7 +1532,10 @@ function exportMonster(m) {
         // dog.c migrate_to_level() leaves the tail's segment count in wormno
         if (m.wormno) rec.wormState = { kind: 'detached segments', segmentCount: m.wormno };
     }
-    if (m.mstate & ~0x1ff) rec.unmodeledState = { mstate: m.mstate }; // e.g. a vault guard's MON_PARKED (FIELDS.md 6.1)
+    // FIELDS.md 6.1: the whole native word, with this engine's terrain-fallout bits and
+    // the off-map bit a displaced monster keeps into limbo (mon.c mnearto)
+    const ms = m.mstate | m.terrain_fallout;
+    if (ms & ~0x1ff || ms & MON_OFFMAP && ms & (MON_MIGRATING | MON_LIMBO)) rec.unmodeledState = { mstate: ms };
     // the detail mextra.mcorpsenm holds for the current appearance (makemon.c set_mimic_sym):
     // a mimicked corpse's species, slime mold's fruit, altar's alignment mask
     const { kind, value } = rec.appearance, mc = MCORPSENM(m);
@@ -1561,7 +1564,7 @@ function importMonster(rec) {
     // FIELDS.md 6.1: the native mstate word, after the typed fields; its hack.h terrain-fallout
     // bits (0x30000000) are this engine's terrain_fallout
     const ms = rec.unmodeledState?.mstate;
-    if (ms != null) Object.assign(m, { mstate: ms & ~0x30000000, terrain_fallout: !!(ms & 0x30000000) });
+    if (ms != null) Object.assign(m, { mstate: ms & ~0x30000000, terrain_fallout: ms & 0x30000000 });
     const { objectSpecies, fruit, altarAlignment } = rec.appearance ?? {};
     if (objectSpecies) set_mcorpsenm(m, monsterByKey(objectSpecies));
     if (fruit) set_mcorpsenm(m, entityNumber(fruit));

@@ -750,7 +750,10 @@ export function maybe_set_terrain_effects(mon, oldmdat) {
     const above_water = (is_flyer_m(data) || is_floater(data)) && !steed_aloft;
     const was_above_water = oldmdat && (is_flyer_m(oldmdat) || is_floater(oldmdat)) && !steed_aloft;
     const can_drown = !cant_drown(mflags1_of(data));
-    if (!above_water || can_drown) game.level.pending_terrain_effects = mon.terrain_fallout = true;
+    if (!above_water || can_drown) { // mon.c:5581-5591, hack.h:732-733 bits
+        mon.terrain_fallout |= (above_water ? 0 : 0x10000000) | (can_drown ? 0x20000000 : 0);
+        game.level.pending_terrain_effects = true;
+    }
     return (!above_water && (!oldmdat || !!was_above_water))
         || (can_drown && (!oldmdat || !!cant_drown(mflags1_of(oldmdat))));
 }

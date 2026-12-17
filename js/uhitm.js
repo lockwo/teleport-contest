@@ -2453,8 +2453,7 @@ function nonliving(mtmp) {
 // C ref: do_name.c Monnam()/x_monnam() — capitalized monster name.  Minimal
 // port sufficient for the starter monsters (no shopkeepers/priests/hallu).
 export function Monnam(mtmp) {
-    const s = mon_nam(mtmp);
-    return s.charAt(0).toUpperCase() + s.slice(1);
+    return upstart(mon_nam(mtmp));
 }
 
 // C ref: do_name.c x_monnam().  Reduced to the cases the starter sessions

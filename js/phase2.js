@@ -239,7 +239,7 @@ class Phase2Session {
 
     // C ref: nh_delay_output() — the recorder captures a frame at each delay.
     _captureFrame() {
-        const term = displayTerminal();
+        const term = game.nhDisplay;
         const undo = term?.grid ? overlay_topline(term) : null;
         this._frames.push(screenNow(displayCursor()));
         undo?.();
