@@ -1,7 +1,8 @@
 // Inventory, item selection, equipment commands and look-here support.
 // C refs: src/invent.c, do_wear.c, wield.c and dothrow.c.
 
-import { game, register_process_static, svc_context_run } from './gstate.js';
+import { game, register_process_static } from './gstate.js';
+import { svc_context_run } from './gstate.js';
 import { undo_vars } from './undo.js';
 import { branchWaterName, dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
@@ -111,7 +112,8 @@ import { strongmonst_flag as strongmonst, throws_rocks_flag, is_were_flag, hates
          mflags1_of, mflags2_of, likes_gems_flag,
          M1_NOHEAD, M1_NOTAKE, M1_NOHANDS, M1_FLY,
          M1_SWIM, M1_AMPHIBIOUS, M1_BREATHLESS,
-         M2_DEMON, M2_UNDEAD, M2_ORC, M2_ELF, hides_under_flag, msound_of } from './monflags_data.js';
+         M2_DEMON, M2_UNDEAD, M2_ORC, M2_ELF, hides_under_flag } from './monflags_data.js';
+import { msound_of } from './monflags_data.js';
 import { tin_variety, SPINACH_TIN, ROTTEN_TIN, HOMEMADE_TIN, tintxts, vegetarian, is_edible, loadEatDeps, paranoid_ynq } from './eat.js';
 import { enlightenment_lines, record_achievement } from './insight.js';
 import { ACH_BELL, ACH_CNDL, ACH_BOOK, ACH_AMUL, ACH_MINE_PRIZE, ACH_SOKO_PRIZE } from './const.js';
@@ -179,7 +181,8 @@ import { xname as on_xname, cxname_singular as on_cxname_singular, doname_base a
          ansimpleoname as on_ansimpleoname, minimal_xname as on_minimal_xname,
          distantname_adjust, distantname_active, The as on_The, the as on_the,
          killer_xname, an, not_fully_identified } from './objnam.js';
-import { y_monnam, name_from_player, some_mon_nam, mhis } from './do_name.js';
+import { y_monnam, name_from_player } from './do_name.js';
+import { some_mon_nam, mhis } from './do_name.js';
 // role.js imports only gstate/rng/const, so this is cycle-safe.
 import { roles, align_gname, align_str } from './role.js';
 // pickup.c lives in js/pickup.js.  The cycle back to this file is fine: both

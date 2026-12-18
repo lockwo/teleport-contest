@@ -490,10 +490,12 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // dungeon is clamped BEFORE anything reads it, so `up`, `newdungeon`, the
     // ledger and mklev() all see the clamped level.  Reachable from a branch
     // stairway into a shorter dungeon and from a hole/trap-door destination.
-    // (guarded on >0: dunlevs_in_dungeon() answers 0 for a dnum the JS ledger
-    // hasn't built, where C always has a real dungeon record.)
+    // (Ludios' return portal before any vault portal was made points at the
+    // bogus dnum n_dgns, a zeroed dungeons[] slot: num_dunlevs 0 clamps the level
+    // to 0, ledger_no() is then 0 and the hero escapes.  Other dnums the JS
+    // ledger hasn't built answer 0 too, so only those past n_dgns clamp.)
     const ndunlevs = dunlevs_in_dungeon(newlevel);
-    if (ndunlevs > 0 && newlevel.dlevel > ndunlevs)
+    if (newlevel.dlevel > ndunlevs && (ndunlevs > 0 || newlevel.dnum >= g.n_dgns))
         newlevel.dlevel = ndunlevs;
 
     let up = depth_of_level(newlevel) < depth_of_level(u.uz);
