@@ -1840,9 +1840,6 @@ function exportLevelDocument(b, ledger) {
             resident: r.resident ? ref('monsters', monsterId(r.resident)) : null });
     });
     const engrId = (e) => `engraving:${e.engr_x}:${e.engr_y}`, stairId = (s) => `stair:${s.sx}:${s.sy}`;
-    // An inactive level has no saved doorindex (restore.c getlev, FIELDS.md 8.1).
-    const last = lev.rooms[lev.nroom - 1];
-    const doorCount = lev === game.level ? lev.doorindex : (last?.fdoor | 0) + (last?.doorct | 0);
     return {
         format: 'nethack-livesnap-level-1', partId: levelId, schemaVersion: 1, ruleset: RULESET, levelId,
         identity: levelAddress(ledger), lastActiveMove: String(moves),
@@ -1850,7 +1847,7 @@ function exportLevelDocument(b, ledger) {
         flags: exportFields(lev.flags, LEVEL_FLAGS),
         arrival: { upDestination: exportFields(b.updest, DESTINATION), downDestination: exportFields(b.dndest, DESTINATION) },
         map: exportMap(lev, b.lastseentyp),
-        doors: (lev.doors ?? []).slice(0, doorCount).map((d) => [d.x, d.y]),
+        doors: (lev.doors ?? []).slice(0, lev.doorindex).map((d) => [d.x, d.y]),
         rooms: Object.fromEntries(rooms.map((r) => [r.id, r])), roomOrder: rooms.map((r) => r.id),
         entities: {
             monsters: entityMap(monsters, monsterId, exportMonster),
