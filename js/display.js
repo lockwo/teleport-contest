@@ -54,7 +54,8 @@ import { engr_at, can_reach_floor } from './engrave.js';
 import { depth as depth_of_level } from './hacklib.js';
 import { visible_region_at, show_region, region_is_poisoncloud } from './region.js';
 import { ACCESSIBLE, IS_ROOM, IS_POOL, IS_LAVA, IS_OBSTRUCTED, IS_DOOR, In_sokoban,
-         Is_knox_level, Is_rogue_level, OBJ_FREE, OBJ_FLOOR, u_at } from './const.js';
+         Is_knox_level, Is_rogue_level, OBJ_FREE, OBJ_FLOOR } from './const.js';
+import { u_at } from './const.js';
 import { In_hell, endgamelevelname } from './dungeon.js';
 import { observe_object } from './o_init.js';
 import { xlev_to_rank } from './exper.js';
