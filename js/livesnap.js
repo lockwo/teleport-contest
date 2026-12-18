@@ -1319,6 +1319,16 @@ function importShopDamage(rec) {
     for (const [w, , , write] of TerrainFlagStateColumns) write(old, rec.originalTerrain[w]);
     return importFields({ typ: old.typ, old }, SHOP_DAMAGE, rec);
 }
+// FIELDS.md 9.8: a bones level's bonesinfo (bones.c savebones()), and the
+// #overview copy dungeon.c recalc_mapseen() makes of it; an array or a list.
+const CEMETERY = fieldTable(`
+who who string
+deathReason how string
+deathDatetime when string
+position frpx,frpy coord
+known bonesknown bool`);
+const graves = (h) => (Array.isArray(h) ? h : chain(h)).map((c) => exportFields(c, CEMETERY));
+const ungraves = (a = []) => a.map((rec) => importFields({}, CEMETERY, rec));
 
 // Squares in cell order: y outer, x inner (FIELDS.md `row-major-yx`).
 function forCells(lev, fn) {
@@ -1830,6 +1840,9 @@ function exportLevelDocument(b, ledger) {
             resident: r.resident ? ref('monsters', monsterId(r.resident)) : null });
     });
     const engrId = (e) => `engraving:${e.engr_x}:${e.engr_y}`, stairId = (s) => `stair:${s.sx}:${s.sy}`;
+    // An inactive level has no saved doorindex (restore.c getlev, FIELDS.md 8.1).
+    const last = lev.rooms[lev.nroom - 1];
+    const doorCount = lev === game.level ? lev.doorindex : (last?.fdoor | 0) + (last?.doorct | 0);
     return {
         format: 'nethack-livesnap-level-1', partId: levelId, schemaVersion: 1, ruleset: RULESET, levelId,
         identity: levelAddress(ledger), lastActiveMove: String(moves),
@@ -1837,7 +1850,7 @@ function exportLevelDocument(b, ledger) {
         flags: exportFields(lev.flags, LEVEL_FLAGS),
         arrival: { upDestination: exportFields(b.updest, DESTINATION), downDestination: exportFields(b.dndest, DESTINATION) },
         map: exportMap(lev, b.lastseentyp),
-        doors: (lev.doors ?? []).slice(0, lev.doorindex).map((d) => [d.x, d.y]),
+        doors: (lev.doors ?? []).slice(0, doorCount).map((d) => [d.x, d.y]),
         rooms: Object.fromEntries(rooms.map((r) => [r.id, r])), roomOrder: rooms.map((r) => r.id),
         entities: {
             monsters: entityMap(monsters, monsterId, exportMonster),
@@ -1849,6 +1862,7 @@ function exportLevelDocument(b, ledger) {
             regions: entityMap(regions, regionId, (r) => exportRegion(r, regionId(r), moves, lev === game.level)),
             worms: entityMap(worms, wormId, (m) => exportLongWorm(lev, m)),
             shopDamage: chain(lev.damagelist).map(exportShopDamage),
+            cemetery: graves(lev.bonesinfo),
         },
         ordering: {
             monsters: monsters.map(monsterId), floorObjects: floor.map(objectId),
@@ -1918,6 +1932,7 @@ function importLevelDocument(part) {
     lev.traps = (ord.traps ?? []).map((id) => importTrap(ent.traps[id])).reverse();
     lev.engravings = (ord.engravings ?? []).map((id) => importEngraving(ent.engravings[id]));
     lev.damagelist = linked((ent.shopDamage ?? []).map(importShopDamage))[0] ?? null;
+    lev.bonesinfo = ungraves(ent.cemetery);
     const t = part.heroTrack, moves = Number(part.lastActiveMove);
     return {
         level: lev, stairs: linked((ord.stairs ?? []).map((id) => importFields({}, STAIRWAY, ent.stairs[id])))[0] ?? null,
@@ -2219,6 +2234,9 @@ function exportKnowledgeState() {
         const flags = { ...ms.flags, sokosolved: levelSolved(ms.lev, ms.flags.sokosolved) };
         overview[id] = exportFields({ ...ms, flags }, MAPSEEN, { customName: ms.custom || game._level_annotations?.[key] || null,
             knownBranch: br ? `branch:${br.id}` : null,
+            // FIELDS.md 11.2: the level's cemetery until recalc_mapseen() copies it,
+            // which goto_level() does before leaving, so only the current level's
+            finalRestingPlaces: graves(ms.final_resting_place ?? (id === levelIdOf(game.u.uz) && game.level.bonesinfo)),
             rooms: (ms.msrooms ?? []).flatMap((r, n) => (r.seen || r.untended
                 ? [{ room: `room:${n}`, seen: !!r.seen, untended: !!r.untended }] : [])) });
     }
@@ -2248,6 +2266,7 @@ function importKnowledgeState(k) {
         if (rec.customName) game._level_annotations[key] = rec.customName;
         if (rec.knownBranch) game._mapseen[key] = { msrooms: {}, br: branchList().find((b) => `branch:${b.id}` === rec.knownBranch) };
         for (const r of rec.rooms ?? []) Object.assign(ms.msrooms[entityNumber(r.room)], { seen: +r.seen, untended: +r.untended });
+        ms.final_resting_place = linked(ungraves(rec.finalRestingPlaces))[0] ?? null;
         return ms;
     }).sort((a, b) => a.lev.dnum - b.lev.dnum || a.lev.dlevel - b.lev.dlevel));
     mvitalsOf(null, k.eggKnowledge, game.mvitals);
