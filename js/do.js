@@ -1451,12 +1451,12 @@ async function getlev_restore(ledger) {
     // shift.  stasis_until nets zero: rest_adjust_levelflags() subtracts the
     // elapsed turns relative_time_to_moves() added back (restore.c:1398-1399);
     // so does hungrytime, which getlev() takes back for the time away (:1289).
-    if (elapsed !== 0) {
-        for (const mtmp of g.level.monsters) {
-            const edog = mtmp.edog;
-            if (!edog || mtmp === g.u?.usteed) continue;
-            edog.droptime = (edog.droptime | 0) + elapsed;
-        }
+    // restore.c:359 also floors a zeroed apport (a figurine's untamed edog) at 1.
+    for (const mtmp of g.level.monsters) {
+        const edog = mtmp.edog;
+        if (!edog || mtmp === g.u?.usteed) continue;
+        edog.droptime = (edog.droptime | 0) + elapsed;
+        if (edog.apport <= 0) edog.apport = 1;
     }
 
     // C ref: restore.c:1181-1220 monster loop.  No monster is skipped (this is

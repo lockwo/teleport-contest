@@ -15,6 +15,7 @@ import { rn1, rn2, rnd, rnl, d } from './rng.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { docrt, flush_screen, newsym, see_monsters, set_mimic_blocking, map_object, pline, putStatusRow, StatusRows, status_sweep, status_cuts_snapshot, status_sweep_reached, status_cuts_restore, status_sweep_botlx, apply_status_cuts, blank_status_rows, render_map_to_grid, commit_stale_glyph_buffer, y_n, topl_more, topl_more_ext, update_topl, bot, bot_snapshot, status_hold, m_at, display_nhwindow_message, obj_to_glyph, youmonst_menu_glyph, object_glyph, flash_obj_glyph, menu_glyph_sym, remember_topl, yn_prompt_history, key2txt, note_topl, putmsghistory, wrap_topl, show_glyph_cell, tmp_at_flash, map_invisible, verbalize, pline_vision_flush, queue_impossible, flush_impossibles } from './display.js';
 import { render_map_row_to_grid, nh_delay_output } from './display.js';
+import { set_topl_cursor } from './display.js';
 import { Hallucination_u, page_topline_before_window, textwin_line, utf8_symhandling, apply_utf8_forget, note_corner_window } from './display.js';
 import { hooks } from './gstate.js';
 import { livelog_printf, LL_CONDUCT, LL_ARTIFACT } from './livelog.js';
@@ -2869,9 +2870,12 @@ export async function attr_window_advance(key) {
     return true;
 }
 
-function renderMessageOnMap(msg) {
+/* C pline() runs flush_screen(1) before it prints, so the cursor is left at the
+   end of the message rather than on the hero. */
+async function renderMessageOnMap(msg) {
     game._pending_message = msg;
-    return flush_screen(1);
+    await flush_screen(1);
+    set_topl_cursor(msg);
 }
 
 export async function dismiss_invent_screen(textWindow = false) {
@@ -3482,27 +3486,30 @@ export function addinv_core2(obj) {
         && obj.otyp !== SCR_BLANK_PAPER && !Blind_for_wear()
         && !objects[obj.otyp]?.oc_name_known) {
         observe_object(obj);
-        /* name it BEFORE makeknown(), while it is still "scroll labeled FOO" */
-        const msg = `You decipher the label on ${yname(obj)}.`;
-        makeknown(obj.otyp);
-        if (game.u) {
-            const uc = game.u.uconduct || (game.u.uconduct = {});
-            if (!(uc.literate || 0))
-                livelog_printf(LL_CONDUCT,
-                    'became literate by deciphering a scroll label');
-            uc.literate = (uc.literate || 0) + 1;
-        }
-        (game._addinv_plines ||= []).push(msg);
+        (game._addinv_plines ||= []).push(obj);
     }
 }
 
-// Flush the messages addinv_core2() queued; call from the async caller right
-// after the addinv*() that may have produced them.
+// invent.c:1040: pline may page the previous message before makeknown
+// identifies the scroll and exercises Wisdom.
+async function decipher_scroll(obj) {
+    const msg = `You decipher the label on ${yname(obj)}.`;
+    await pline(msg);
+    makeknown(obj.otyp);
+    if (game.u) {
+        const uc = game.u.uconduct || (game.u.uconduct = {});
+        if (!(uc.literate || 0))
+            livelog_printf(LL_CONDUCT,
+                'became literate by deciphering a scroll label');
+        uc.literate = (uc.literate || 0) + 1;
+    }
+}
+
 export async function flush_addinv_plines() {
     const q = game._addinv_plines;
     if (!q || !q.length) return;
     game._addinv_plines = [];
-    for (const m of q) await pline(m);
+    for (const obj of q) await decipher_scroll(obj);
 }
 
 export function addinv_core0(obj, other_obj = null, update_perm_invent = true) {
@@ -10367,9 +10374,9 @@ export async function pick_one_obj(obj, count = 0) {
         remote_rob = !!obj.unpaid && !(saveushops || []).includes(fakeshop);
     }
     const held = addinv(obj);
-    if (remote_rob) await (await import('./shk.js')).remote_burglary(pick_ox, pick_oy);
     const deciphered = !!game._addinv_plines?.length;
     await flush_artitouch();
+    if (remote_rob) await (await import('./shk.js')).remote_burglary(pick_ox, pick_oy);
     // C ref: pickup.c pickup_prinv(held, count, "lifting") — only announce an
     // encumbrance-level change since the last check this pickup() call (reset
     // to 0 by pickup() before lifting anything).

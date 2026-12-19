@@ -478,7 +478,9 @@ async function expire_sleepy() {
 // is already 0, so it sets no disp.botl and the status keeps showing Slip.
 async function expire_glib() {
     const { make_glib } = await import('./potion.js');
-    if (!game.botl && !game.botlx) status_hold('glib', true);
+    const { condtests, bl_slippery } = await import('./botl.js');
+    /* Slip is opt_in: a status that never showed it has nothing to keep */
+    if (!game.botl && !game.botlx && condtests[bl_slippery].enabled) status_hold('glib', true);
     await make_glib(0);
 }
 

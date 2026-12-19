@@ -178,7 +178,7 @@ class Phase2Session {
             await warmupBotlStatusFns();
             const { seed, datetime, nethackrc, tzOffset = 0, configfile_path, jsModules } = this._config;
             const nhGame = new NethackGame({ seed, datetime, tzOffset, nethackrc: nethackrc + (this._bootRc ?? ''),
-                configfile_path, jsModules, storage: this._storage });
+                configfile_path, jsModules, storage: this._bootRecord ? null : this._storage });
             if (this._bootRecord) nhGame._loadModules = () => loadRecordModules(this._bootRecord);
             nhGame._installCaptureHook = () => {
                 game._preNhgetchHook = () => this._capture();
@@ -309,6 +309,7 @@ class Phase2Session {
         for (let i = 0; obs.phase === 'prompt' && i < 50; i++) obs = await this.step('\r');
         if (obs.phase !== 'command') throw new Error('importLivesnap: the launch never reached a command prompt');
         await applyLivesnap(record);
+        game.storage = this._storage; // the launch must not restore or delete a save file
         // UNDO.md "Moves": the undo option comes from the save, and the
         // restored boundary starts a fresh history.
         game.iflags.undo = record.settings.historyEnabled;

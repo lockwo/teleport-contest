@@ -60,7 +60,7 @@ import { COLNO, ROWNO, STONE, DOOR, D_CLOSED, D_LOCKED,
          D_ISOPEN, D_BROKEN, D_NODOOR, D_TRAPPED,
          SDOOR, SCORR, CORR, IS_WALL, IS_OBSTRUCTED, IS_ROCK, isok, IS_DOOR,
          IS_STWALL, IS_FURNITURE,
-         TREE, IRONBARS, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL, ROOM, IS_POOL, IS_LAVA,
+         TREE, IRONBARS, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL, ROOM,
          DRAWBRIDGE_UP, DB_UNDER, DB_MOAT, DB_LAVA, DB_ICE, DB_FLOOR,
          DBWALL, DRAWBRIDGE_DOWN, STAIRS, LADDER, LA_DOWN,
          FOUNTAIN, SINK, THRONE, GRAVE, ALTAR, AIR, CLOUD,
@@ -855,10 +855,13 @@ const LARGEST_INT = 32767;
 
 async function get_count(inkey) {
     let cnt = 0;
-    let key = inkey;
+    let key = inkey ?? await nhgetch();
     let backspaced = false, showzero = true;
     let echoed = false;
     for (;;) {
+        // C readchar() sees commandInp even for the first key after 'n'.
+        if (key === 27 && game.iflags?.altmeta)
+            key = altmeta_key(await nhgetch());
         const ch = String.fromCharCode(key);
         if (ch >= '0' && ch <= '9') {
             const dgt = key - 48;
@@ -903,12 +906,6 @@ async function get_count(inkey) {
                 disp.setCursor(Math.min(game._pending_message.length, 79), 0);
         }
         key = await nhgetch();
-        // C ref: cmd.c readchar_core() ALTMETA arm — get_count() restores
-        // input_state = commandInp before each readchar(), so with `altmeta`
-        // on a bare ESC combines with the NEXT key into one M-<c> keystroke.
-        if (key === 27 && game.iflags?.altmeta) {
-            key = altmeta_key(await nhgetch());
-        }
     }
     // C parse(): clear the count echo from the top line once a command key
     // arrives, then hand the count to the move loop via gm.multi.
@@ -1098,7 +1095,7 @@ export async function rhack(key) {
         if (replay) {
             // queued command: no count handling
         } else if (startsCount && !game._modal_screen) {
-            key = await get_count(npCmd.num_pad ? await nhgetch() : key);
+            key = await get_count(npCmd.num_pad ? undefined : key);
             // ESC after a count cancels it (C: clears WIN_MESSAGE, multi 0).
             if (key === 27) {
                 game._pending_message = '';
@@ -5969,10 +5966,10 @@ export async function pickup_after_move(x, y) {
     // unobscured dungeon feature under the hero is announced ("There is a
     // broken door here.") before objects are looked at/picked up. A move
     // landing the hero IN a pool/lava is short-circuited by pooleffects(TRUE)
-    // before pickup() runs (spoteffects goto spotdone), so those aren't
-    // announced. mention_decor is set only by the tutorial (whose hero always
-    // sinks, so the pool/lava skip matches C — a hero held above liquid by
-    // Lev/Fly/Wwalk is out of scope here), so this is inert elsewhere.
+    // before pickup() runs (spoteffects goto spotdone); a hero held above the
+    // liquid by Lev/Fly/Wwalk reaches pickup() and hears about it ("There is
+    // molten lava here.").  mention_decor is set only by the tutorial, so this
+    // is inert elsewhere.
     // C ref: pickup.c check_here() — describe_decor()'s return value becomes
     // LOOKHERE_SKIP_DFEATURE, telling look_here() not to re-announce the same
     // feature. Outside the tutorial, describe_decor() never runs, so
@@ -5982,11 +5979,7 @@ export async function pickup_after_move(x, y) {
     // follows any "You have a little trouble lifting ..." message.
     let decorAnnounced = false;
     const mentionDecor = !!game.flags?.mention_decor;
-    const decor = async () => {
-        const loc = game.level?.at?.(x, y);
-        const inLiquid = !!loc && (IS_POOL(loc.typ) || IS_LAVA(loc.typ));
-        if (!inLiquid) decorAnnounced = await describe_decor();
-    };
+    const decor = async () => { decorAnnounced = await describe_decor(); };
     const objAt = (game.level?.objects || []).some(
         (o) => o.where === OBJ_FLOOR && o.ox === x && o.oy === y);
     // C ref: pickup.c pickup():701 — `if (autopickup && (svc.context.nopick
@@ -7179,7 +7172,8 @@ export async function doprev_message() {
     // A look-at line in the ring starts with putmixed()'s raw symbol byte(s); a
     // menu/text window writes them with no SO shift, which the recorded terminal
     // shows as blank cells (process_text_window() under H_UTF8: see textwin_line()).
-    const keepLead = utf8_symhandling() ? /^([\xc0-\xf7][\x80-\xbf]*)?/ : /^/;
+    const utf8 = utf8_symhandling();
+    const keepLead = utf8 ? /^([\xc0-\xf7][\x80-\xbf]*)?/ : /^/;
     // Returns { lines, maxcol }: cw->maxcol is raised by each line's unbroken
     // strlen()+1, which decides the window's offx in tty_display_nhwindow.
     const putstr_wrapped = (lines) => {
@@ -7190,6 +7184,8 @@ export async function doprev_message() {
         // one instead of being dropped as leading blanks.
         for (const ln of lines) maxcol = Math.max(maxcol, tty_putstr_text(out, ln));
         return { lines: out.map((t) => {
+            // H_UTF8 draws the first byte one cell right; a dropped second byte leaves it.
+            if (utf8 && /^[\x00-\x7f][\x80-\xff]/.test(t)) t = ` ${t[0]}${t.slice(2)}`;
             const lead = keepLead.exec(t)[0];
             return lead + t.slice(lead.length).replace(/[\x80-\xff]/g, ' ');
         }), maxcol };
@@ -9881,11 +9877,7 @@ export async function parse() {
            it back to commandInp so get_count() supports 'altmeta' */
         cmd_set_input_state('commandInp');
 
-        // C: get_count((char *) 0, '\0', LARGEST_INT, &gc.command_count,
-        // GC_NOFLAGS).  This file's get_count() takes the FIRST key as its
-        // argument rather than reading it itself, and writes gc.command_count
-        // and gm.multi on the way out, so the read moves to the call site.
-        foo = await get_count(await nhgetch());
+        foo = await get_count();
     }
     game.last_command_count = game.command_count;
 

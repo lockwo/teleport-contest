@@ -295,6 +295,7 @@ export async function show_map_spot(x, y, cnf) {
                 };
             }
             show_glyph_cell(x, y, oldcell.ch, oldcell.color, oldcell.dec, oldcell.attr, false, false, !!oldcell.pile);
+            if (glyph_is_object(oldglyph)) lev.disp_objglyph = oldnum;
         }
     }
     // C ref: detect.c:1416 — "possibly update #overview".  Magic mapping learns

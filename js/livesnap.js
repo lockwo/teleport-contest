@@ -75,21 +75,24 @@
 //       encumbrance cache, vision, the status line and the screen (docrt()).
 
 import { game, svc_context_run } from './gstate.js';
-import { WEAPON_CLASS, TOOL_CLASS, FOOD_CLASS, POTION_CLASS, SPBOOK_CLASS, WAND_CLASS, BALL_CLASS, CHAIN_CLASS,
+import { WEAPON_CLASS, TOOL_CLASS, FOOD_CLASS, GEM_CLASS, POTION_CLASS, SPBOOK_CLASS, WAND_CLASS, BALL_CLASS, CHAIN_CLASS,
     objects, obj_timer_list, set_obj_timer_list, continue_fobj_stamps, get_mtraits, newestPlacedFirst } from './mkobj.js';
 import { artilist } from './artifact.js';
 import { near_capacity } from './invent.js';
+import { money_cnt_invent } from './shk.js';
 import { menu_style, pickup_burden } from './pickup.js';
 import { update_rank } from './exper.js';
+import { notice_mon_off, notice_mon_on } from './hack.js';
 import { set_uasmon } from './polyself.js';
 import { OBJ_DESCR, disco_view, disco_commit, getBases } from './o_init.js';
 import { QUEST_ROLE_DATA, quest_text_loaded, set_quest_text_loaded } from './questpgr.js';
 import { align_gtitle, roles, races, aligns } from './role.js';
 import { WEAPON_ODIR } from './monmove.js';
-import { monster_by_pmidx } from './makemon.js';
-import { cls, docrt, flush_screen, msghist, remembered_cell, glyph_parts, glyph_from_parts, m_at, Hallucination_u, paintReflectionGlyph,
-    canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, show_swallow_cell, bg_attr, status_restored_init, has_color_or_default } from './display.js';
+import { adj_erinys, monster_by_pmidx } from './makemon.js';
+import { cls, docrt, flush_screen, bot_snapshot, status_hold, msghist, remembered_cell, glyph_parts, glyph_from_parts, m_at, Hallucination_u, paintReflectionGlyph,
+    canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, show_swallow_cell, draw_remembered_cell, status_restored_init, has_color_or_default, override_cell } from './display.js';
 import { NO_COLOR, ATR_INVERSE } from './terminal.js';
+import { tempHL } from './botl.js';
 import { def_oc_syms } from './symbols.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, VISITED, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
@@ -112,6 +115,7 @@ import { ledger_no } from './dungeon.js';
 import { levelSolved } from './extension-branch.js';
 import { isaac64_init } from './isaac64.js';
 import { cmdbind_get, extcmdlist, get_changed_key_binds } from './cmd.js';
+import { txt2key } from './options.js';
 import { TIMED_PROPS } from './timeout.js';
 import { HERO as YOU, LS_OBJECT, LS_MONSTER } from './light.js';
 import { p_skill_of, p_max_skill_of, p_advance_of, P_NAME } from './enhance.js';
@@ -127,7 +131,6 @@ import { wish_history_list, set_wish_history } from './zap.js';
 import { statics } from './undo.js';
 import { MAXSPELL } from './spell.js';
 import { oracle_offsets } from './rumors.js';
-import { clr2colorname } from './coloratt.js';
 
 // ---------------------------------------------------------------- CODECS
 // (FIELDS.md 1 "Field descriptor conventions"; registry enums in
@@ -186,7 +189,9 @@ const CODECS = {
     // an unsigned long (mstrategy's STRAT_APPEARMSG is bit 31)
     unsignedInt64: codec((v) => String(v >>> 0), Number),
     bool: codec((v) => !!v, (v) => v),
+    bit: singleBit(1),
     negatedBool: codec((v) => !v, (v) => !v),
+    locationFilter: enumOf(choices('mapWindowPresentation', 'locationFilter')),
     string: codec((v) => (typeof v === 'string' ? v : ''), (v) => v),
     nullable: codec((v) => v ?? null, (v) => v),
     coord: codec((v) => v, (v) => v ?? [0, 0]),
@@ -247,9 +252,8 @@ const CODECS = {
     // iflags.num_pad, num_pad_mode (options.c optfn_number_pad()): two vi layouts, then the keypads
     directionKeyLayout: codec(([pad, mode]) => choices('gameplayFlags', 'directionKeyLayout')[pad * 2 + mode],
         (k) => { const i = choices('gameplayFlags', 'directionKeyLayout').indexOf(k); return [i > 1, i - 2 * (i > 1)]; }),
-    // flags.menustyle and flags.pickup_burden keep the option's text until the
-    // 'O' menu stores a number; pickup.js reads either
-    menuStyle: codec(() => MENU_STYLES[menu_style()], (k) => MENU_STYLES.indexOf(k)),
+    // doset.js and options.js read the first letter of the style, not its index.
+    menuStyle: codec(() => MENU_STYLES[menu_style()], (k) => k),
     pickupBurden: codec(() => BURDENS[pickup_burden()], (k) => BURDENS.indexOf(k)),
     lastMessageKind: enumOf(choices('historyState', 'lastMessageKind')),
     killerFormat: enumOf(choices('immediateKiller', 'format')),
@@ -572,14 +576,14 @@ intrinsicallyInvisible perminvis
 cancelled mcan
 buried mburied
 undetected mundetected
-canSee mcansee
+canSee mcansee bit
 revived mrevived
 cloned mcloned
 vengeful mavenge
 fleeing mflee
 sleeping msleeping
 stunned mstun
-canMove mcanmove
+canMove mcanmove bit
 confused mconf
 peaceful mpeaceful
 trapped mtrapped
@@ -607,7 +611,7 @@ previousGoal ogoal.x,ogoal.y coord
 abuse
 revivals
 maximumHpPenalty mhpmax_penalty
-heroTriedToKill killed_by_u bool
+heroTriedToKill killed_by_u bit
 `);
 
 // FIELDS.md 4.5 PlayerIdentity, from the game's selections.
@@ -721,8 +725,8 @@ menuInvertBehavior menuinvertmode menuInvertMode ifUnset=1
 directionKeyLayout num_pad,num_pad_mode directionKeyLayout`, 'bool')}
 announceMonsterMovement a11y.mon_movement bool
 `);
-// The rc file's BIND=, MSGTYPE= and AUTOPICKUP_EXCEPTION= rules (FIELDS.md
-// 4.6); the importer reads them from the rc file again.  C keeps the last two
+// FIELDS.md 4.6: command bindings can also change during play.
+// C keeps MSGTYPE= and AUTOPICKUP_EXCEPTION= rules from the rc file
 // newest first, the order they are tested in.  get_changed_key_binds() writes
 // its "BIND=<key>:<command>" lines into sbuf before its first await.
 const MSGTYPE_ACTIONS = words('show|suppress repeats|hide|stop for acknowledgement'); // hack.h MSGTYP_*
@@ -851,6 +855,7 @@ castlePrize castle_prize_oid
 minetownReached minetn_reached bool`, 'objectId')}
 warningTarget.objectTraits warntype.obj migrationTraits
 warningTarget.polymorphedTraits warntype.polyd migrationTraits
+warningTarget.species warntype.speciesidx species ifUnset=-1
 tribute.enabled tribute.enabled bool ifUnset=true
 `);
 
@@ -987,7 +992,7 @@ const STATE_FIELDS = {
     fruit: fieldTable('fruit spe fruitId'),
     towel: fieldTable('wetness spe'),
     candelabrum: fieldTable('attachedCandles spe'),
-    'magic lamp': fieldTable('djinniPresent spe bool'),
+    'magic lamp': fieldTable('djinniPresent spe bit'),
     leash: fieldTable('leashedMonster leashmon monsterRef'),
     'potion origin': fieldTable('fromSink fromsink bool'),
     'spellbook study': fieldTable('studyCount spestudied'),
@@ -1205,6 +1210,7 @@ function importObject(rec) {
     const otyp = objectByKey(rec.type);
     const o = importFields({ otyp, oclass: objects[otyp].oclass, corpsenm: NON_PM, spe: 0,
         ox: 0, oy: 0, where: OBJ_FREE, ocarry: null, ocontainer: null }, OBJECT, rec);
+    if (o.oclass === GEM_CLASS) o.corpsenm = 0; // mkobj.c:977, loadstone count
     importFields(o, STATE_FIELDS[stateKind(otyp)] ?? [], rec);
     if (rec.historic) o.spe |= CORPSTAT_HISTORIC; // hack.h CORPSTAT_HISTORIC
     if (rec.laidByHero || rec.royalJellyUpgraded) o.spe = rec.laidByHero ? 1 : 2;
@@ -1742,7 +1748,8 @@ function importRegion(rec, moves, lev) {
     return importFields(Object.assign(r, { herosFault: false, attach2u: rec.attachment.kind === 'hero',
         attach2m: monsterIn(lev, rec.attachment.monster) ?? null,
         ttl: rec.expirationMove == null ? -1 : Number(rec.expirationMove) - moves,
-        monsters: (rec.monstersInside ?? []).map((id) => monsterIn(lev, id)),
+        // region.c saves IDs even for monsters that left. run_regions prunes them on the next turn.
+        monsters: (rec.monstersInside ?? []).map((id) => monsterIn(lev, id) ?? { m_id: entityNumber(id) }),
         max_monst: rec.monsterRosterCapacity ?? rec.monstersInside?.length ?? 0 }), REGION, rec);
 }
 
@@ -2395,7 +2402,19 @@ function drawnGlyph(x, y, l) {
 // The status line's T: while it lags behind moves (botl.c timebot() skipped
 // after a run's last step), else null.
 const shownTime = () => (game.flags.time && (game._shownMoves ?? game.moves) !== game.moves ? String(game._shownMoves) : null);
+const TTY_STATE = 'org.nethack.tty-session-state';
 function exportPresentation() {
+    const tty = {};
+    // cmd.c dotravel_target leaves getpos travel hints on after "already here".
+    if (game.iflags.getloc_travelmode) tty.travelMode = true;
+    if (game._dismissMore) tty.dismissMore = game._dismissMore;
+    const h = game._statusHold, gold = h?.gold;
+    if (h?.glib) tty.glib = true;
+    if (gold != null && gold !== money_cnt_invent()) tty.statusGold = gold;
+    // wintty.c shrink_enc(0) can leave one blank even after the line fits.
+    if (game._ttyStatus?.capVal === ' ' && !game._ttyStatus.enc_shrinklvl) tty.capSpace = true;
+    const hl = tempHL();
+    if (hl?.length) tty.hilites = hl;
     const drawnGlyphs = [], shown = game._pending_message || '';
     forCells(game.level, (l, x, y) => { const d = x && drawnGlyph(x, y, l); if (d) drawnGlyphs.push(d); });
     const messageWindow = { stagedMessages: game._toplines ? [game._toplines] : [] };
@@ -2404,13 +2423,17 @@ function exportPresentation() {
         // TOPLINE_NEED_MORE: a ^P recall (_toplin) or the line pline() left (_toplinSoft)
         messageWindow.requiresAcknowledgement = game._toplin === 1 || game._toplinSoft === shown;
     }
+    const displayOptions = game.symset ? { primarySymbolSet: game.symset } : {};
+    if (game.flags.customcolors === false) displayOptions.customColors = false;
     return exportFields(game, VIEW_OPTIONS, { format: 'nethack-livesnap-presentation-1', partId: 'presentation', schemaVersion: 1,
+        ...(Object.keys(tty).length && { extensions: { [TTY_STATE]: tty } }),
         terminal: { columns: 80, rows: 24 }, messageWindow, drawnGlyphs, statusTimeShown: shownTime(),
-        displayOptions: game.symset ? { primarySymbolSet: game.symset } : {} });
+        displayOptions });
 }
 // FIELDS.md section 14 DisplayOptionsPresentation / MapWindowPresentation:
 // options the 'O' menu can change after the rc file set them.
 const VIEW_OPTIONS = fieldTable(`
+displayOptions.useColor iflags.use_color bool ifUnset=true
 displayOptions.useInverse flags.use_inverse bool ifUnset=true
 displayOptions.hitPointBar flags.hitpointbar bool
 displayOptions.persistentInventory iflags.perm_invent bool
@@ -2418,6 +2441,9 @@ displayOptions.useMenuColor flags.menucolors bool
 displayOptions.topScoresWindow flags.toptenwin bool
 mapWindow.highlightPets flags.hilite_pet bool
 mapWindow.highlightObjectPiles flags.hilite_pile bool
+mapWindow.useLocationMenus iflags.getloc_usemenu bool
+mapWindow.locationFilter iflags.getloc_filter locationFilter
+mapWindow.skipSimilarTerrain iflags.getloc_moveskip bool
 `);
 // After docrt(): squares whose memory docrt() rewrote (what the hero feels
 // underfoot, a hallucinated object) get the record's memory back, also on
@@ -2433,7 +2459,7 @@ function importPresentation(p, glyphs) {
         if (!x || (l.glyph === glyphs[i] && !clearMirror && !((l.disp_region || l.disp_warning) && notDrawn))) return;
         l.glyph = glyphs[i];
         const rg = l.remembered_glyph = l.glyph == null ? undefined : remembered_cell(l.glyph, x, y);
-        if (rg && notDrawn) show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg), false, !!rg.darkroom);
+        if (rg && notDrawn) draw_remembered_cell(x, y, rg);
         else if (clearMirror) show_glyph_cell(x, y, ' ');
     });
     for (const { x, y, glyph } of p?.drawnGlyphs ?? []) {
@@ -2565,7 +2591,6 @@ function exportCommandContextState(levels) {
     const ctx = exportFields(statics, CONTEXT_STATICS, exportFields(c, COMMAND_CONTEXT_STATE, exportFields(game, GAME_CONTEXT), levels));
     ctx.runMode = CODECS.runMode.toWire(svc_context_run());
     ctx.repeatCommand = exportRepeat();
-    ctx.warningTarget.species = c.warntype?.speciesidx >= 0 ? monsterKey(c.warntype.speciesidx) : null;
     ctx.polearm = { lastTarget: c.polearm?.hitmon ? monsterRef(c.polearm.hitmon) : null };
     exportAchievementPrizes(c, ctx);
     ctx.lockAttempt = exportLockAttempt(game.xlock, levels);
@@ -2579,6 +2604,9 @@ function exportAchievementPrizes(c, ctx) {
 // FIELDS.md 12.1 CommandContextState.
 function importCommandContextState(ctx) {
     importFields(game.context, COMMAND_CONTEXT_STATE, ctx);
+    // FIELDS.md 12.1, restore.c:569: relink the species selected by polysense().
+    const wt = game.context.warntype;
+    wt.species = wt.speciesidx >= 0 ? monster_by_pmidx(wt.speciesidx) : null;
     (game.context.polearm ??= {}).hitmon = monsterIn(game.level, ctx.polearm?.lastTarget) ?? null;
     importAchievementPrizes(ctx);
     importRunMode();
@@ -2633,10 +2661,10 @@ const propWord = (k, i) => (game.u.uprops?.[k] | 0) | (game.u[k] | 0) | (game.u[
     | (k === 'HBlinded' && game.u.permablind ? FROMOUTSIDE : 0);
 function setPropWord(k, i, v) {
     const u = game.u, home = ON_HERO.has(k) ? u : (u.uprops ??= {});
-    const indexed = BY_INDEX[k[0]] && home !== u, named = indexed ? v & ~WORN_BITS : v;
+    if (k === 'EFast') { u.efastArm = !!(v & W_ARM); v &= ~W_ARM; }
+    const indexed = BY_INDEX[k[0]] && home !== u, named = indexed && k !== 'EHalluc_resistance' ? v & ~WORN_BITS : v;
     if (named || home[k] != null) home[k] = named;
-    if (indexed) (u[BY_INDEX[k[0]]] ??= {})[i] = v & WORN_BITS;
-    if (k === 'EFast') u.efastArm = !!(v & W_ARM);
+    if (indexed || k === 'EFumbling') (u[BY_INDEX[k[0]]] ??= {})[i] = v & WORN_BITS;
 }
 
 // FIELDS.md 5.1 `properties`: each u.uprops[] slot's intrinsic (with its
@@ -2653,13 +2681,14 @@ function importProperties(u, properties) {
     PROPERTIES.forEach(([key, n], i) => {
         const p = properties?.[key];
         const intrinsic = Number(p?.intrinsic ?? 0) & ~FROMFORM;
-        // the timeout lives where timeout.js counts it down; the source bits
-        // in the H<name> word
-        setPropWord(`H${n}`, 0, intrinsic & ~TIMEOUT);
+        // do.js and timeout.js test the source bits on the timer word itself.
+        setPropWord(n === 'Levitation' || n === 'Sleepy' ? n : `H${n}`, 0, intrinsic & ~TIMEOUT);
         TIMED_PROPS[i].set(u, intrinsic & TIMEOUT);
         setPropWord(`E${n}`, i + 1, Number(p?.extrinsic ?? 0));
         setPropWord(`B${n}`, i + 1, Number(p?.blocked ?? 0));
     });
+    // make_hallucinated_state checks this alias when resistance ends.
+    u.uprops.HHallucination = u.uprops.Hallucination;
 }
 
 const exportSpells = () => (game.spl_book || []).filter((sp) => sp && sp.sp_id > 0)
@@ -2939,7 +2968,7 @@ function importModuleState(extensions) {
 // file leaves out are added: naming a compound option twice is an
 // options-file error.
 export function bootOptions(record) {
-    const g = record.game.parts.global, p = g.player, rc = record.config.nethackrc;
+    const g = record.game.parts.global, p = g.player, rc = record.config.nethackrc.replace(/^[ \t]*#.*$/gm, '');
     const mods = (g.extensions?.[MODULES_EXTENSION]?.modules ?? []).map((m) => m.id).join('+') || 'none';
     const opts = [['name', p.name], ['role', p.role], ['race', p.race], ['gender', p.initialGender], ['align', p.alignment], ['mods', mods]]
         .filter(([k]) => !new RegExp(`\\b${k}\\s*:`, 'i').test(rc)).map(([k, v]) => `${k}:${v}`);
@@ -2947,13 +2976,11 @@ export function bootOptions(record) {
     return opts.length ? `\nOPTIONS=${opts.join(',')}\n` : '';
 }
 
-// coloratt.c clr2colorname(): a description's color is written by the C
-// name of the color it selects, so the alias "purple" is written "magenta".
-const canonicalColorName = (name) => clr2colorname(game.extensions.matchColor(name, true));
+// FIELDS.md 4.1.1: a description's color is the color-option name the module
+// gave, aliases such as "purple" included.
 function exportMapDescriptionsExtension(lev) {
     const descriptions = Object.entries(lev.mapDescriptions ?? {}).map(([at, d]) => ({ position: at.split(',').map(Number),
-        ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null)
-            .map(([k, v]) => [k, k === 'color' ? canonicalColorName(v) : v])) }))
+        ...Object.fromEntries(Object.entries(d).filter(([, v]) => v != null)) }))
         .sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
     return descriptions.length ? { [MAP_DESCRIPTIONS_EXTENSION]: { descriptions } } : {};
 }
@@ -2980,7 +3007,7 @@ function exportPlayerIdentity(config) {
     // FIELDS.md 4.5: pl_character, the masculine role name from character
     // creation (role.c:2000) until change_sex() (polyself.c:324-327)
     return exportFields(game, PLAYER_IDENTITY, { gameSeed: String(config.seed), characterCode: game.pl_character ?? game.urole.name.m,
-        gender: GENDER(game.flags.female),
+        gender: GENDER(game.u.Upolyd ? game.u.mfemale : game.flags.female),
         preferredPet: PREFERRED_PETS[game.preferred_pet] ?? null });
 }
 
@@ -3001,6 +3028,16 @@ function exportGameplayFlags() {
 
 function importGameplayFlags(flags) {
     importFields(game, GAMEPLAY_FLAGS, flags);
+    // cmd_binds_signature reads the dispatch layout, not just the option fields.
+    const { num_pad, num_pad_mode } = game.iflags;
+    game.flags.number_pad = num_pad ? num_pad_mode + 1 : -num_pad_mode;
+    game._restOnSpaceBound = game.flags.rest_on_space;
+    // cmdbind_add prepends newly bound keys. Replay in reverse list order.
+    game.keybind = {};
+    for (let i = flags.commandBindings?.length ?? 0; i--;) {
+        const { key, command } = flags.commandBindings[i];
+        game.keybind[txt2key(key)] = command;
+    }
     game.pantheon = CODECS.role.toEngine(flags.selectedPantheon);
 }
 
@@ -3042,10 +3079,11 @@ function importMessageHistoryRing(h) {
     const move = (m) => (m?.move == null ? null : Number(m.move));
     ring.data = []; ring.moves = [];
     messages.forEach((m, i) => {
-        const slot = h.oldestAtNextWrite && i ? ring.rows - n + i : i;
+        // the write cursor at 1, not 0: topl.c's combination ^P tests maxcol == maxrow - 1 unwrapped
+        const slot = (h.oldestAtNextWrite ? (i && ring.rows - n + i) + 1 : i) % ring.rows;
         [ring.data[slot], ring.moves[slot]] = [m.text, move(m)];
     });
-    ring.maxrow = h.oldestAtNextWrite ? 0 : n % ring.rows;
+    ring.maxrow = h.oldestAtNextWrite ? 1 : n % ring.rows;
     ring.maxcol = (ring.maxrow - (h.messageRecallOffset ?? 0) + ring.rows) % ring.rows;
     game._toplines = h.pendingMessage?.text ?? '';
     game._toplines_move = move(h.pendingMessage);
@@ -3096,6 +3134,7 @@ function importGlobalEntities(record, globalPart, bundles) {
     importBillObjects(ordering, entities, bundles);
     importTutorialState(globalPart.tutorial);
     importHero(globalPart.hero);
+    adj_erinys(game.u.ualign.abuse);
     restoreExtensionReflections();
     importTimers(globalPart, bundles);
     importLightSources(record, bundles);
@@ -3161,7 +3200,9 @@ async function redrawRestoredScreen(globalPart, presentation) {
     game.vision_full_recalc = 1;
     game._pending_message = '';
     game.iflags.terrain_typ = MAX_TYPE; // reclassify on the next bot(), as u_on_newpos() leaves it
-    importFields(game, VIEW_OPTIONS, presentation ?? {});
+    const tty = presentation?.extensions?.[TTY_STATE];
+    if (tty?.travelMode) game.iflags.getloc_travelmode = true;
+    game._dismissMore = tty?.dismissMore ?? 0;
     status_restored_init();
     game.botl = game.botlx = true;
     // FIELDS.md 14 statusTimeShown: the status line is drawn (and its time
@@ -3172,6 +3213,8 @@ async function redrawRestoredScreen(globalPart, presentation) {
     const glyphs = [], seen = game.lastseentyp.map((column) => [...column]);
     forCells(game.level, (l) => glyphs.push(l.glyph));
     await docrt();
+    // feel_location() during redraw must not change what the hero had felt.
+    game.u.bc_felt = globalPart.hero.punishment.feltMask;
     // docrt() remembers the terrain it sees (display.c remember_topology());
     // the record's lastSeenTerrain stands (FIELDS.md 8.2)
     seen.forEach((column, x) => column.forEach((typ, y) => { game.lastseentyp[x][y] = typ; }));
@@ -3180,11 +3223,20 @@ async function redrawRestoredScreen(globalPart, presentation) {
     // A supplied drawnGlyphs list already contains the mirror images.
     importPresentation(presentation, glyphs);
     await flush_screen(1, presentation?.drawnGlyphs == null);
+    if (tty?.statusGold != null) status_hold('gold', tty.statusGold);
+    if (tty?.glib) status_hold('glib', true);
+    if (tty?.capSpace) game._ttyStatus.capVal = ' ';
+    if (tty?.hilites) tempHL(tty.hilites, moves);
+    if (tty?.statusGold != null || tty?.capSpace || tty?.glib || tty?.hilites) bot_snapshot();
     // After the flush, which would re-wrap a pending topline: the rows as written (FIELDS.md 14),
     // without a row's trailing blanks.
     const text = (presentation?.messageWindow?.currentMessages ?? []).join('\n').replace(/ +$/gm, '');
     if (text) {
         text.split('\n').forEach((row, i) => game.nhDisplay.putstr(0, i, row, NO_COLOR));
+        // topl.c redotoplin: a mixed look description starts with a graphics byte.
+        if (/^[\x80-\xff] {8}/.test(text)) {
+            game.nhDisplay.setCell(0, 0, override_cell(text[0], false), NO_COLOR);
+        }
         game._pending_message = text;
         game._toplin = presentation.messageWindow.requiresAcknowledgement ? 1 : 0;
     }
@@ -3224,16 +3276,27 @@ export function exportLivesnap(config, settings) {
 export async function applyLivesnap(record) {
     monsterIndex = objectIndex = null;
     objectsById = new Map();
-    const { manifest, parts } = record.game, globalPart = parts.global;
+    const { manifest, parts } = record.game, globalPart = parts.global, p = parts.presentation;
     importGlobalScalars(globalPart);
     importObjects(globalPart.entities?.objects);
     const bundles = importLevelParts(manifest, parts);
     importGlobalEntities(record, globalPart, bundles);
-    importPlayerIdentity(globalPart.player, parts.presentation);
+    importPlayerIdentity(globalPart.player, p);
     importGameplayFlags(globalPart.gameplayFlags);
     importCommandContextState(globalPart.commandContext);
     importHistoryState(globalPart.history ?? {});
     importKnowledgeState(globalPart.knowledge);
+    if (p) {
+        game.symset = game.flags.symset_name = p.displayOptions?.primarySymbolSet ?? '';
+        game.flags.customcolors = p.displayOptions?.customColors ?? true;
+    }
+    importFields(game, VIEW_OPTIONS, p ?? {});
+    game.flags.color = game.iflags.use_color;
     renderLevelMemories(bundles);
-    await redrawRestoredScreen(globalPart, parts.presentation);
+    // Redrawing the saved map must not announce monsters again.
+    notice_mon_off();
+    await redrawRestoredScreen(globalPart, p);
+    notice_mon_on();
+    // see_monsters() treats even an unseen holder as recognized during docrt().
+    for (const m of game.fmon) m.meverseen = parts[manifest.currentLevel].entities.monsters[monsterId(m)].statuses.everSeen;
 }

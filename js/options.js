@@ -399,7 +399,7 @@ function escapes(cp) {
 const KEY_M = (c) => String.fromCharCode((c.charCodeAt(0) | 0x80) & 0xff);
 const KEY_C = (c) => String.fromCharCode(c.charCodeAt(0) & 0x1f);
 
-function txt2key(txtIn) {
+export function txt2key(txtIn) {
     let txt = trimspaces(txtIn);
     if (!txt) return '';
     if (txt.length === 1) return txt;
