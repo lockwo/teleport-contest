@@ -189,7 +189,7 @@ async function importTree(record) {
         if (path !== MANIFEST_FILE) files.set(cleanModulePath(path), source);
     }
     function resolve(from, spec) {
-        if (typeof spec !== 'string' || !/^\.\.?\//.test(spec)) fail(`external import ${spec}`);
+        if (!/^\.\.?\//.test(spec)) fail(`external import ${spec}`);
         const parts = from.split('/');
         parts.pop();
         for (const part of spec.split('/')) {
@@ -278,7 +278,7 @@ function installPhaseApi(api, fail) {
                     fail(phase.playing ? 'on() is only available during install' : `${name}() is unavailable during install`);
                 return value(...args);
             }];
-            return [key, value && typeof value === 'object' ? guarded(value, name + '.') : value];
+            return [key, guarded(value, name + '.')];
         }));
     }
     return { api: guarded(api), phase };

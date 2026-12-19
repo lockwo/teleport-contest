@@ -19,17 +19,15 @@
 // restoring segment's own runtime environment (display handle, capture hook,
 // wall-clock datetime) untouched.
 
-import { ledger_no } from './dungeon.js';
 import { game } from './gstate.js';
 import { configureExtensions, loadExtensions, restoreExtensionReflections } from './extensions.js';
 import { checkExtensionState, isRecord, extensionError, canonicalJSON } from './extension-validate.js';
 import { GameMap } from './game.js';
 import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
-import { monster_by_pmidx, name_to_pmidx, propagate, set_malign, adj_erinys,
-         peace_minded_bigrm } from './makemon.js';
+import { monster_by_pmidx, name_to_pmidx, propagate, adj_erinys } from './makemon.js';
 import { docrt, bot, cls, flush_screen, pline, topl_more, y_n, see_monsters,
-         impossible, stairway_at, display_nhwindow_message, Hallucination_u,
+         impossible, display_nhwindow_message, Hallucination_u,
          note_topl, putmsghistory, reglyph_remembered_darkroom, reglyph_remembered_terrain,
          status_restored_init } from './display.js';
 import { init_vision_globals, vision_reset, vision_recalc } from './vision.js';
@@ -39,22 +37,20 @@ import { saveFileKey, savelev, store_plname_in_file, SAVE_KEY_PREFIX } from './s
 import { l_nhcore_init } from './mklev.js';
 import { rn2 } from './rng.js';
 import { quest_nemgend_or_null } from './questpgr.js';
-import { S_UNICORN } from './symbols.js';
 import { check_special_room } from './shkroom.js';
 import { restore_doorindex, restore_level_chains } from './mkroom.js';
 import { encumber_msg, xname, useup, uwep_unweapon } from './invent.js';
 import { change_luck } from './attrib.js';
-import { panic } from './panic.js';
 import { read_engr_at } from './engrave.js';
 import { save_engravings } from './engrave.js';
 import { run_object_timers, requeue_level_timers, requeue_global_timers, place_object, next_ident, newoextra, newomonst,
          newomid, new_omailcmd, OMID, has_omid, has_omonst, free_omid,
          SLIME_MOLD, ICE_BOX, age_is_relative, clear_no_charge_on_getlev } from './mkobj.js';
 import {
-    COLNO, ROWNO, OBJ_FREE, W_BALL, W_CHAIN, W_WEP, FREEING, WRITING, READING,
-    RANGE_GLOBAL, RANGE_LEVEL, REST_GSTATE, REST_LEVELS, REST_CURRENT_LEVEL,
-    NHF_SAVEFILE, NHF_BONESFILE, DEFUNCT_MONSTER, NON_PM, TRICKED,
-    MAGIC_PORTAL, BR_STAIR, BR_NO_END1, BR_NO_END2, BR_PORTAL, PL_NSIZ_PLUS,
+    OBJ_FREE, W_BALL, W_CHAIN, W_WEP, FREEING, WRITING, READING,
+    RANGE_GLOBAL, REST_CURRENT_LEVEL,
+    NHF_SAVEFILE, NHF_BONESFILE, DEFUNCT_MONSTER, NON_PM,
+    PL_NSIZ_PLUS,
     ROGUESET, Is_rogue_level, Is_airlevel, Is_waterlevel, Upolyd, Has_contents, OMONST,
     EGD, EPRI, ESHK, EMIN, EDOG, EBONES,
 } from './const.js';
@@ -956,12 +952,6 @@ function create_levelfile_rst(_lev, _whynot) { return null; }
    from it is the line that follows the call there. */
 function setuwep_rst(obj) { game.uwep = obj || null; }
 
-/* levl[c][r] */
-function levl_rst(c, r) {
-    const lev = game.level || (game.level = new GameMap());
-    return lev.locations?.[c]?.[r] ?? null;
-}
-
 /* ======================= restore.c:70 find_lev_obj ======================== */
 
 /* Recalculate svl.level.objects[x][y], since this info was not saved. */
@@ -1686,53 +1676,6 @@ export async function restlevelfile(ltmp) {
     return 2;
 }
 
-/* ======================== restore.c:955 rest_stairs ====================== */
-
-export function rest_stairs(nhfp) {
-    let buflen = 0;
-    let stway = {};                     /* stairway stway = UNDEFINED_VALUES */
-    let newst;
-    const cur = len_chain(nhfp, 'stairs', 'stairs-staircount');
-
-    game.stairs = null;                 /* stairway_free_all() (stairs.c) */
-    while (1) {
-        buflen = cur.len();
-        if (buflen === -1)
-            break;
-
-        const rec = cur.next();
-        stway = {};
-        Sfi_into(stway, rec?.stairway);                 /* Sfi_stairway() */
-        stway.tolev = { ...(rec?.tolev ?? rec?.stairway?.tolev ?? {}) };
-        if (game.program_state?.restoring !== REST_GSTATE
-            && stway.tolev.dnum === game.u?.uz?.dnum) {
-            /* stairway dlevel is relative, make it absolute */
-            stway.tolev.dlevel = (stway.tolev.dlevel | 0) + (game.u.uz.dlevel | 0);
-        }
-        /* stairway_add() is js/mklev.js:149 and module-private; the fix is to
-           export that one rather than keep a second copy, so this builds the
-           node it builds, field for field. */
-        game.stairs = {
-            sx: stway.sx, sy: stway.sy, up: stway.up, isladder: stway.isladder,
-            tolev: { ...stway.tolev }, next: game.stairs,
-        };
-        newst = stairway_at(stway.sx, stway.sy);
-        if (newst)
-            newst.u_traversed = stway.u_traversed;
-    }
-    /* stairway_add() prepends; reverse once so the rebuilt chain
-       keeps the order that was saved */
-    {
-        let sprev = null, scur = game.stairs, snxt;
-
-        while (scur) {
-            snxt = scur.next, scur.next = sprev;
-            sprev = scur, scur = snxt;
-        }
-        game.stairs = sprev;
-    }
-}
-
 /* ======================== restore.c:988 restcemetery ===================== */
 
 /* C's out-param is `struct cemetery **cemeteryaddr`; the (holder, key) pair is
@@ -1764,323 +1707,6 @@ export function restcemetery(nhfp, holder, key) {
        conversion modes have no analogue in this port. */
 }
 
-/* ========================= restore.c:1021 rest_levl ====================== */
-
-export function rest_levl(nhfp) {
-    let c, r;
-
-    for (c = 0; c < COLNO; ++c) {
-        for (r = 0; r < ROWNO; ++r) {
-            /* js/save.js savelevl() writes the grid flat, x outer / y inner */
-            Sfi_into(levl_rst(c, r), Sfi_at(nhfp, 'location-rm', c * ROWNO + r, null));
-        }
-    }
-}
-
-/* ========================= restore.c:1035 trickery ======================= */
-
-export async function trickery(reason) {
-    await pline('Strange, this map is not as I remember it.');
-    await pline('Somebody is trying some trickery here...');
-    await pline('This game is void.');
-    if (!game.killer) game.killer = { name: '', format: 0 };
-    game.killer.name = reason ? reason : '';
-    const { done } = await import('./end.js');
-    await done(TRICKED);
-}
-
-/* ========================== restore.c:1046 getlev ======================== */
-
-export async function getlev(nhfp, pid, lev) {
-    let trap;
-    let mtmp;
-    let br;
-    let x, y;
-    let elapsed = 0;
-    let hpid = 0;
-    let dlvl = 0;
-    let i, c, r;
-    const ghostly = (nhfp?.ftype === NHF_BONESFILE);
-    let tmpc = 0;
-
-    if (game.program_state) game.program_state.in_getlev = true;
-
-    if (ghostly)
-        clear_id_mapping();
-
-    /* Load the old fruit info.  We have to do it first, so the
-     * information is available when restoring the objects.
-     */
-    if (ghostly)
-        game.oldfruit = loadfruitchn(nhfp_sub(nhfp, 'oldfruit'));
-
-    /* First some sanity checks */
-    hpid = Sfi(nhfp, 'gamestate-hackpid', 0) | 0;
-    /* CHECK:  This may prevent restoration */
-    dlvl = Sfi(nhfp, 'gamestate-dlvl', 0) | 0;
-    if ((pid && pid !== hpid) || (lev && dlvl !== lev)) {
-        let trickbuf;
-
-        if (pid && pid !== hpid)
-            trickbuf = `PID (${hpid}) doesn't match saved PID (${pid})!`;
-        else
-            trickbuf = `This is level ${dlvl}, not ${lev}!`;
-        if (is_wizard())
-            await pline(trickbuf);                  /* pline1(trickbuf) */
-        await trickery(trickbuf);
-    }
-    const level = game.level || (game.level = new GameMap());
-    restcemetery(nhfp_sub(nhfp, 'bonesinfo'), level, 'bonesinfo');
-    rest_levl(nhfp_sub(nhfp, 'levl'));
-
-    if (!game.lastseentyp) game.lastseentyp = [];
-    for (c = 0; c < COLNO; ++c) {
-        if (!game.lastseentyp[c]) game.lastseentyp[c] = [];
-        for (r = 0; r < ROWNO; ++r) {
-            game.lastseentyp[c][r] = Sfi_at(nhfp, 'lastseentyp', c * ROWNO + r, 0) | 0;
-        }
-    }
-    game.omoves = Sfi(nhfp, 'lev-timestmp', 0) | 0;   /* svo.omoves */
-    elapsed = (game.moves | 0) - (game.omoves | 0);
-
-    rest_stairs(nhfp_sub(nhfp, 'stairs'));
-    game.updest = Sfi(nhfp, 'lev-updest', game.updest ?? null);
-    game.dndest = Sfi(nhfp, 'lev-dndest', game.dndest ?? null);
-    Sfi_into(level.flags, Sfi(nhfp, 'lev-level_flags', null));
-    rest_adjust_levelflags(elapsed);
-    if (level.doors) {
-        level.doors = null;                         /* free(svd.doors) */
-    }
-
-    game.doors_alloc = Sfi(nhfp, 'lev-doors_alloc', 0) | 0;
-    if (game.doors_alloc) { /* avoid pointless alloc(0) */
-        level.doors = new Array(game.doors_alloc);
-        tmpc = 0;                                   /* tmpc = svd.doors */
-        for (i = 0; i < game.doors_alloc; ++i) {
-            level.doors[tmpc] = { ...(Sfi_at(nhfp, 'lev-doors', i, null) ?? { x: 0, y: 0 }) };
-            tmpc++;
-        }
-    }
-    /* UNPORTED: rest_rooms() (mkroom.c).  No joke :-) */
-    if (level.nroom) {
-        const lastr = level.rooms?.[level.nroom - 1];
-        level.doorindex = ((lastr?.fdoor | 0) + (lastr?.doorct | 0));
-    } else {
-        level.doorindex = 0;
-    }
-
-    {
-        const { restore_timers } = await import('./timeout.js');
-        restore_timers(nhfp_sub(nhfp, 'timers_level').recs, RANGE_LEVEL, elapsed);
-    }
-    {
-        const { restore_light_sources } = await import('./light.js');
-        restore_light_sources(Sfi(nhfp, 'light_sources_level', null));
-    }
-    level.monsters = await restmonchn(nhfp_sub(nhfp, 'fmon'));   /* fmon = ... */
-    game.fmon = level.monsters;
-    {
-        const { rest_worm } = await import('./worm.js');
-        rest_worm(Sfi(nhfp, 'worm', null));         /* restore worm information */
-    }
-
-    level.traps = [];                               /* gf.ftrap = 0 */
-    {
-        const tfp = nhfp_sub(nhfp, 'ftrap');
-        const tcur = struct_chain(tfp, 'traps', { tx: 0 });
-        for (;;) {
-            trap = {};                              /* newtrap() */
-            const rec = tcur.next();
-            Sfi_into(trap, rec?.trap ?? rec);       /* Sfi_trap(..., "trap") */
-            if (rec?.dst) trap.dst = { ...rec.dst };
-            if (trap.tx !== 0) {
-                if (game.program_state?.restoring !== REST_GSTATE
-                    && trap.dst?.dnum === game.u?.uz?.dnum) {
-                    /* convert relative destination to absolute */
-                    trap.dst.dlevel = (trap.dst.dlevel | 0) + (game.u.uz.dlevel | 0);
-                }
-                trap.ntrap = level.traps[0] ?? null;
-                level.traps.unshift(trap);          /* gf.ftrap = trap */
-            } else
-                break;
-        }
-        /* dealloc_trap(trap) */
-    }
-    /* the loop above prepends, reversing saved order; reverse once so
-       the restored chain matches the order that was written */
-    level.traps.reverse();
-    level.traps.forEach((t, k) => { t.ntrap = level.traps[k + 1] ?? null; });
-
-    level.objects = await restobjchn(nhfp_sub(nhfp, 'fobj'), false);  /* fobj */
-    find_lev_obj();
-    /* restobjchn()'s `frozen' argument probably ought to be a callback
-       routine so that we can check for objects being buried under ice */
-    level.buriedobjlist = await restobjchn(nhfp_sub(nhfp, 'buriedobjlist'), false);
-    game.billobjs = await restobjchn(nhfp_sub(nhfp, 'billobjs'), false);
-    /* UNPORTED: rest_engravings() (engrave.c) */
-
-    /* reset level.monsters for new level.  C zeroes svl.level.monsters[x][y];
-       this port keeps no per-square monster grid (m_at() scans the array), so
-       the loop has no analogue — place_monster() below is a coordinate write
-       plus list membership (js/vault.js:207). */
-    {
-        const { set_residency } = await import('./shk.js');
-        const { set_ustuck, restore_cham, hide_monst } = await import('./mon.js');
-        const { hides_under_pm, hideunder } = await import('./monmove.js');
-        const { place_wsegs } = await import('./worm.js');
-        const { mon_catchup_elapsed_time } = await import('./dogmove.js');
-        const { rnd } = await import('./rng.js');
-
-        /* snapshot: place_monster()'s port equivalent is a push onto this very
-           array, so C's `for (mtmp = fmon; ...)` needs a stable list here */
-        for (mtmp of [...level.monsters]) {
-            if (mtmp.isshk)
-                set_residency(mtmp, false);
-            if (mtmp.m_id === game.u?.usteed_mid) {
-                /* steed is kept on fmon list but off the map */
-                game.u.usteed = mtmp;
-                game.u.usteed_mid = 0;
-            } else {
-                if (mtmp.m_id === game.u?.ustuck_mid) {
-                    set_ustuck(mtmp); /* set_ustuck clears u.ustuck_mid */
-                }
-                /* place_monster(mtmp, mtmp.mx, mtmp.my) */
-                if (!level.monsters.includes(mtmp)) level.monsters.push(mtmp);
-                if (mtmp.wormno)
-                    place_wsegs(mtmp, null);
-                if (hides_under_pm(mtmp.data) && mtmp.mundetected)
-                    await hideunder(mtmp);
-            }
-
-            /* regenerate monsters while on another level */
-            if (!game.u?.uz?.dlevel
-                || game.program_state?.restoring === REST_LEVELS)
-                continue;
-            if (ghostly) {
-                /* reset peaceful/malign relative to new character;
-                   shopkeepers will reset based on name */
-                if (!mtmp.isshk) {
-                    /* is_unicorn(ptr) is `ptr->mlet == S_UNICORN &&
-                       likes_gems(ptr)`; js/bones.js:xxx makes the same
-                       substitution — the only S_UNICORN members that are not
-                       unicorns are ponies/horses, whose maligntyp is 0, so the
-                       sign test excludes them. */
-                    const ptr = mtmp.data;
-                    const uni = ptr?.mcls === S_UNICORN && Math.sign(ptr.maligntyp ?? 0) !== 0;
-                    mtmp.mpeaceful = (uni
-                        && Math.sign(game.u?.ualign?.type ?? 0)
-                           === Math.sign(ptr.maligntyp ?? 0)) ? 1
-                        : (peace_minded_bigrm(ptr) ? 1 : 0);
-                }
-                set_malign(mtmp);
-            } else if (elapsed > 0) {
-                await mon_catchup_elapsed_time(mtmp, elapsed);
-            }
-            /* update shape-changers in case protection against
-               them is different now than when the level was saved */
-            await restore_cham(mtmp);
-            /* give hiders a chance to hide before their next move */
-            if (ghostly || (elapsed > 0 && elapsed > rnd(10)))
-                await hide_monst(mtmp);
-        }
-    }
-
-    restdamage(nhfp_sub(nhfp, 'damage'));
-    /* UNPORTED: rest_regions() (region.c) */
-    rest_bubbles(nhfp_sub(nhfp, 'bubbles')); /* water and air; empty marker elsewhere */
-    /* UNPORTED: load_exclusions() (nhlua.c) */
-    {
-        const { rest_track } = await import('./track.js');
-        rest_track(Sfi(nhfp, 'track', null));
-    }
-
-    if (ghostly) {
-        let stway = game.stairs;
-        while (stway) {
-            if (!stway.isladder && !stway.up
-                && stway.tolev?.dnum === game.u?.uz?.dnum)
-                break;
-            stway = stway.next;
-        }
-
-        /* Now get rid of all the temp fruits... */
-        freefruitchn(game.oldfruit); game.oldfruit = null;
-
-        if (lev > ledger_no(game.medusa_level)
-            && lev < ledger_no(game.stronghold_level) && !stway) {
-            /* UNPORTED: mazexy() (mkmaze.c) — without it there is no coordinate
-               to place the rescue downstair on, so this whole arm (a bones file
-               from a mazy level with no down staircase) is left as the seam. */
-        }
-
-        br = Is_branchlev_rst(game.u?.uz);
-        if (br && game.u?.uz?.dlevel === 1) {
-            const ltmp2 = {};                       /* d_level ltmp */
-
-            if (on_level_rst(game.u.uz, br.end1))
-                assign_level_rst(ltmp2, br.end2);
-            else
-                assign_level_rst(ltmp2, br.end1);
-
-            switch (br.type) {
-            case BR_STAIR:
-            case BR_NO_END1:
-            case BR_NO_END2:
-                stway = game.stairs;
-                while (stway) {
-                    if (stway.tolev?.dnum !== game.u.uz.dnum)
-                        break;
-                    stway = stway.next;
-                }
-                if (stway)
-                    assign_level_rst(stway.tolev, ltmp2);
-                break;
-            case BR_PORTAL: /* max of 1 portal per level */
-                trap = null;
-                for (const t of level.traps)
-                    if (t.ttyp === MAGIC_PORTAL) { trap = t; break; }
-                if (!trap)
-                    await impossible('getlev: need portal but none found');
-                else
-                    assign_level_rst(trap.dst, ltmp2);
-                break;
-            default:
-                break;
-            }
-        } else if (!br) {
-            const { deltrap } = await import('./trap.js');
-
-            /* Remove any dangling portals. */
-            for (const t of [...level.traps])
-                if (t.ttyp === MAGIC_PORTAL)
-                    deltrap(t);
-        }
-    }
-    /* must come after all mons & objs are restored */
-    {
-        const { relink_timers } = await import('./timeout.js');
-        await relink_timers(ghostly);
-    }
-    {
-        const { relink_light_sources } = await import('./light.js');
-        relink_light_sources(ghostly);
-    }
-    reset_oattached_mids(ghostly);
-
-    if (ghostly)
-        clear_id_mapping();
-    if (game.program_state) game.program_state.in_getlev = false;
-}
-
-/* =================== restore.c:1314 rest_adjust_levelflags =============== */
-
-export function rest_adjust_levelflags(elapsed) {
-    /* adjust timestamps */
-    relative_time_to_moves(game.level?.flags, 'stasis_until');
-    if (typeof game.level?.flags?.stasis_until === 'number')
-        game.level.flags.stasis_until -= elapsed;
-}
-
 /* =================== restore.c:1320 moves_to_relative_time =============== */
 
 /* C takes `long *timestamp`; the (holder, key) pair is this port's analogue of
@@ -2100,67 +1726,6 @@ export function relative_time_to_moves(holder, key) {
     const prevts = holder[key];
 
     holder[key] = (game.moves | 0) + prevts;
-}
-
-/* =================== restore.c:1338 get_plname_from_file ================= */
-
-/* "name-role-race-gend-algn" occurs very early in a save file; sometimes we
-   want the whole thing, other times just "name" (for svp.plname[]).
-   `outbuf` is a { s } box standing in for C's char buffer. */
-export function get_plname_from_file(nhfp, outbuf, bufsz, name_only) {
-    let plbuf;                                      /* char[PL_NSIZ_PLUS] */
-    let pltmpsiz = 0;
-
-    plbuf = '';
-
-    if (bufsz !== PL_NSIZ_PLUS)
-        return -1;
-    pltmpsiz = Sfi(nhfp, 'plname-size', 0) | 0;
-    /* pltmpsiz should now be PL_NSIZ_PLUS; verify */
-    if (pltmpsiz > PL_NSIZ_PLUS || pltmpsiz <= 0)
-        return -2;
-    plbuf = String(Sfi(nhfp, 'plname', '') ?? '').slice(0, pltmpsiz).padEnd(PL_NSIZ_PLUS, '\0');
-    /* plbuf[PL_NSIZ_PLUS-2] should be '\0';
-       plbuf[PL_NSIZ_PLUS-1] should be '-' or 'X' or 'D' */
-    plbuf = plbuf.slice(0, PL_NSIZ_PLUS - 2) + '\0' + plbuf.slice(PL_NSIZ_PLUS - 1);
-    const cp = plbuf[PL_NSIZ_PLUS - 1];
-    if (!(cp === '-' || cp === 'X' || cp === 'D'))
-        return -3;
-    /* "-race-role-gend-algn" is already present except that it has been
-       hidden by replacing the initial dash with NUL; if we want that
-       information, replace the NUL with a dash */
-    if (!name_only) {
-        const cp = plbuf.indexOf('\0');             /* cp = eos(plbuf) */
-        if (cp === PL_NSIZ_PLUS - 2)
-            return -4;
-        plbuf = plbuf.slice(0, cp) + '-' + plbuf.slice(cp + 1);
-    }
-    /* not simple strcpy(); playmode is in the last slot and could (probably
-       will) be preceded by NULs */
-    if (outbuf) outbuf.s = plbuf.slice(0, pltmpsiz);
-    return 0;
-}
-
-/* restore.c plnabort(errcode) -- ATTRNORETURN */
-export function plnabort(errcode) {
-    const plfunc = "get_plname_from_file()";
-
-    switch (errcode) {
-    case -1:
-        panic(`${plfunc} caller failed to provide PL_NSIZ_PLUS buffer`);
-        break;
-    case -2:
-        panic(`${plfunc} invalid plname size read`);
-        break;
-    case -3:
-        panic(`${plfunc} unexpected trailing plname indicator read`);
-        break;
-    case -4:
-        panic(`${plfunc} badly-formed plname read`);
-        break;
-    }
-    /* this should never happen */
-    panic("unspecified error to plnabort");
 }
 
 /* ======================= restore.c:1369 rest_bubbles ===================== */
@@ -2311,21 +1876,7 @@ export function reset_oattached_mids(ghostly) {
  * This port: dosave0() (js/save.js:113) writes ONE blob — the live `game`
  * object graph, reference-preserving JSON — under a plname-keyed storage key,
  * and dorestore() (above) reads it back and Object.assign()s it over `game`.
- * There are no level files, no ledger numbers, no per-record byte layout, and
- * the entire "other levels" loop does not exist: every level travels inside the
- * one graph.  That is why the functions above are inert — they read the record
- * shapes js/save.js's savegamestate()/savelev_core() PRODUCE, but nothing calls
- * those two either (dosave0() bypasses them).
- *
- * So the gap worth closing next is on the WRITER side, not here: dosave0()
- * needs to emit the container restore.c:775 documents ({ plname_size, plname,
- * currentlevel, gamestate, otherlevels }) by calling store_plname_in_file(),
- * savelev() and savegamestate(), at which point dorecover() above reads it.
- * Until then five reads have no writer at all — 'killers', 'timers_global',
- * 'timers_level', 'luadata' and 'dungeon' are `{ unported: ... }` placeholders
- * in save.js — and restnames() / restore_dungeon() / restore_oracles() /
- * rest_rooms() / rest_engravings() / rest_regions() / load_exclusions() /
- * restore_waterlevel() / init_oclass_probs() / reglyph_darkroom() / mazexy() /
- * restpriest() have no JS port on either side.
+ * Levels travel inside that graph. The remaining field-at-a-time routines
+ * are not the traditional save path.
  * -------------------------------------------------------------------------- */
 export { rest_engravings_fixup };

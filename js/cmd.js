@@ -932,7 +932,6 @@ export async function rhack(key) {
     // A nonzero key is moveloop_core's count repeat of the previous command.
     const countRepeat = key !== 0;
     const repeatingCommand = !!game.in_doagain;
-    const hadForcefight = !!game.context?.forcefight;
     // A #travel/#retravel that picked a destination returned ECMD_TIME in C, so rhack() runs no
     // reset_cmd_vars() (forcefight survives) even when its first step was refused ("Pardon me").
     let travelTimed = false;
@@ -1151,6 +1150,8 @@ export async function rhack(key) {
     // C ref: cmd.c:3690 — "handle most movement commands" clears travel state
     // after the key is read; set_move_cmd()/reset_cmd_vars() clear it again.
     game.context.travel = game.context.travel1 = 0;
+    // A Livesnap import can replace the command context during nhgetch().
+    const hadForcefight = game.context.forcefight;
 
     // Entries getobj()/getdir() append to CQ_REPEAT while this command runs
     // sit behind this index; C queues the command first, so they are moved

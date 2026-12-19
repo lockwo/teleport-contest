@@ -4430,24 +4430,26 @@ async function doddrop_extcmd() {
 // wizmondiff_extcmd) takes dx/dy directly — mirrors the raw isMovementKey
 // branch (js/cmd.js ~1688) exactly, nopick/menu_requested reset included.
 async function domove_extcmd(dx, dy) {
+    // cmd.c set_move_cmd(): a queued direction keeps the preceding g/G run mode.
+    if (game.context.run_prefix) return runrush_extcmd(dx, dy);
     const { domove } = await import('./cmd.js');
     game.context.nopick = game.iflags?.menu_requested ? 1 : 0;
     if (game.iflags) game.iflags.menu_requested = false;
     await domove(dx, dy);
+    game.context.forcefight = 0; // cmd.c rhack(), DOMOVE_WALK
     return game.context.move === 1 ? 1 : 0;
 }
 
-// C ref: cmd.c rhack():3792-3799 — the RUSH/RUN half of the same dead-end;
-// mirrors the raw isRunKey/CTRL_RUSH_DIR branches (js/cmd.js ~1620/1636),
-// which already drive the whole multi-turn run/rush inline via hack.js's
-// do_run()/do_run_prefixed() and leave context.move=0 (every elapsed turn was
-// already taken via the moveloop calls inside run_movement()).
+// cmd.c rhack(): DOMOVE_WALK wins over DOMOVE_RUSH. A normal run spends
+// its turns inline, but an F-prefixed step leaves its turn to moveloop.
 async function runrush_extcmd(dx, dy, rush) {
     game.context.nopick = game.iflags?.menu_requested ? 1 : 0;
     if (game.iflags) game.iflags.menu_requested = false;
-    if (rush) await do_run_prefixed(dx, dy, 3);
+    const prefix = game.context.run_prefix;
+    game.context.run_prefix = 0;
+    if (prefix || rush) await do_run_prefixed(dx, dy, prefix || 3, !!prefix);
     else await do_run(dx, dy);
-    return 0;
+    return +game.context.move;
 }
 
 // C ref: wizcmds.c:1790 wiz_mon_diff() — was fully implemented in wizcmds.js

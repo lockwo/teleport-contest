@@ -875,26 +875,6 @@ export function simple_typename(otyp) {
     return bufp;
 }
 
-// safe_typename(): typename for debugging feedback where the data might be
-// suspect.  C ref: objnam.c:312.
-export function safe_typename(otyp) {
-    let res;
-
-    if (otyp < STRANGE_OBJECT || otyp >= objects.length
-        || !OBJ_NAME(objects[otyp])) {
-        const ob = nextobuf();
-        res = setobuf(ob, `glorkum[${otyp}]`);
-        impossible(`safe_typename: ${res}`);
-    } else {
-        /* force it to be treated as fully discovered */
-        const save_nameknown = objects[otyp].oc_name_known;
-        objects[otyp].oc_name_known = 1;
-        res = simple_typename(otyp);
-        objects[otyp].oc_name_known = save_nameknown;
-    }
-    return res;
-}
-
 // mimic_obj_name(): what a mimicking monster looks like.
 // C ref: objnam.c:5606.
 export function mimic_obj_name(mtmp) {

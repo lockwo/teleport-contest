@@ -122,15 +122,10 @@ export function decodeScreenCells(text) {
     return lastCells = cells;
 }
 
-function displayTerminal() {
-    const disp = game.nhDisplay;
-    return disp?.terminal || disp;
-}
-
 function screenNow(cursor) {
-    const term = displayTerminal();
+    const display = game.nhDisplay, term = display?.terminal || display;
     return {
-        cells: term ? decodeScreenCells(serializeGrid(term)) : decodeScreenCells(''),
+        cells: decodeScreenCells(term ? serializeGrid(term) : ''),
         cursor: { row: cursor.row, col: cursor.col, visible: true },
     };
 }
@@ -202,16 +197,9 @@ class Phase2Session {
 
     _takeRng() {
         const log = getRngLog();
-        if (!log) return [];
         const calls = log.filter((call) => RNG_CALL.test(call));
         log.length = 0;
         return calls;
-    }
-
-    _takeFrames() {
-        const frames = this._frames;
-        this._frames = [];
-        return frames;
     }
 
     // jsmain.js capture hook: every key read passes here first.  A hook call
@@ -228,13 +216,15 @@ class Phase2Session {
     }
 
     _observe(phase, cursor) {
-        return {
+        const observation = {
             phase,
             turn: Math.max(0, game.moves | 0),
             screen: screenNow(cursor),
             rng: this._takeRng(),
-            animationFrames: this._takeFrames(),
+            animationFrames: this._frames,
         };
+        this._frames = [];
+        return observation;
     }
 
     // C ref: nh_delay_output() — the recorder captures a frame at each delay.
@@ -296,7 +286,7 @@ class Phase2Session {
     // phase2/state/FIELDS.md section 0: the launch settings travel with the save.
     exportLivesnap() {
         if (this._phase !== 'command') throw new Error('exportLivesnap: not at a command boundary');
-        return exportLivesnap(buildSessionConfig(this._config), { historyEnabled: game.iflags?.undo !== false });
+        return exportLivesnap(buildSessionConfig(this._config), { historyEnabled: undo_enabled() });
     }
 
     // Play the launch to its first command prompt, then install the record

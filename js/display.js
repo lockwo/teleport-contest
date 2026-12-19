@@ -7000,8 +7000,7 @@ function engraving_to_defsym(ep) {
 }
 function engraving_to_glyph(ep) { return cmap_to_glyph(engraving_to_defsym(ep)); }
 export { trap_to_glyph, engraving_to_glyph };
-// C ref: display.h:640..659 objnum_to_glyph / *num_to_glyph(mnum, gnd).
-function objnum_to_glyph(onum) { return (objects[onum]?.mod_like ?? onum) + GLYPH_OBJ_OFF; }
+// C ref: display.h:640..659 *num_to_glyph(mnum, gnd).
 function monnum_to_glyph(mnum, gnd) {
     return mnum + ((gnd === MALE_D) ? GLYPH_MON_MALE_OFF : GLYPH_MON_FEM_OFF);
 }

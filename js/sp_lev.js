@@ -247,7 +247,6 @@ export function mapfrag_fromstr(str) {
     for (let i = 0; i < lines.length; i++)
         lines[i] = lines[i].padEnd(wid, ' ');
     return {
-        data: lines.join('\n'),
         lines,
         wid,
         hei: lines.length,

@@ -7,7 +7,7 @@ import {
     ROOM, CORR, ICE, SDOOR, ROOMOFFSET,
     IS_DOOR, IS_FURNITURE, IS_POOL, IS_WALL,
     isok, LAVAPOOL, LAVAWALL, POOL, MOAT, WATER,
-    is_pool, is_lava, ANY_TYPE, ANY_SHOP, SHOPBASE, OROOM, MAXNROFROOMS
+    is_pool, is_lava, ANY_TYPE, ANY_SHOP, SHOPBASE, OROOM
 } from './const.js';
 
 // C ref: trap.c:6502 t_at — return the trap at (x,y), or null.
@@ -263,35 +263,6 @@ export function save_rooms(nhfp) {
     nhfp.int(nroom, 'room-nroom');
     for (let i = 0; i < nroom.value; i++)
         save_room(nhfp, rooms[i]);
-}
-
-// C ref: mkroom.c:874 rest_room(nhfp, r).  `subrooms` is C's gs.subrooms[]
-// array and `cursor` its gn.nsubroom count (a single shared counter across the
-// whole recursion).
-export async function rest_room(nhfp, r, subrooms, cursor) {
-    nhfp.mkroom(r, 'room-mkroom');
-
-    for (let i = 0; i < (r.nsubrooms | 0); i++) {
-        const tmproom = {};
-        let sidx;
-
-        /* Put each subroom back into the slot it was created in.
-           levl[][].roomno refers to a subroom by its slot, but
-           save_room() writes subrooms in parent-room order, and after
-           sort_rooms() that need not be the order they were made in;
-           restoring them into consecutive slots would leave the map
-           pointing at the wrong subrooms. */
-        await rest_room(nhfp, tmproom, subrooms, cursor);
-        sidx = tmproom.roomnoidx - (MAXNROFROOMS + 1);
-        if (sidx < 0 || sidx >= MAXNROFROOMS) {
-            await (await import('./display.js')).impossible(`rest_room: bad subroom index ${sidx}`);
-            sidx = cursor.value;
-        }
-        subrooms[sidx] = tmproom;
-        subrooms[sidx].resident = null;
-        r.sbrooms[i] = subrooms[sidx];
-        cursor.value++;
-    }
 }
 
 // C ref: restore.c getlev():1133-1141 — doorindex is not saved, so every level
