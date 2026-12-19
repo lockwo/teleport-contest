@@ -514,6 +514,8 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     let leaving_tutorial = false;
     if (newdungeon && !In_endgame(newlevel) && g.tutorial_dnum != null) {
         if (newlevel.dnum === g.tutorial_dnum) {
+            // Immediate level teleports bypass schedule_goto, but nh.gamestate saves its target.
+            if (!u.utotype) schedule_goto(newlevel, UTOTYPE_NONE);
             await (await import('./nhlua.js')).tutorial(true);
         } else if (u.uz.dnum === g.tutorial_dnum) {
             await (await import('./nhlua.js')).tutorial(false);
@@ -803,6 +805,8 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // C ref: do.c goto_level():1661-1664 — "mark #overview data for all dungeon
     // branches as uninteresting" when the levels are discarded.
     if (cant_go_back) {
+        const { free_luathemes, tut_themes, most_themes } = await import('./mklev.js');
+        free_luathemes(leaving_tutorial ? tut_themes : most_themes);
         const { remdun_mapseen } = await import('./dungeon.js');
         for (let l_idx = 0; l_idx < (g.n_dgns | 0); ++l_idx)
             if (!leaving_tutorial || l_idx === g.tutorial_dnum)
@@ -1452,9 +1456,27 @@ async function getlev_restore(ledger) {
     // elapsed turns relative_time_to_moves() added back (restore.c:1398-1399);
     // so does hungrytime, which getlev() takes back for the time away (:1289).
     // restore.c:359 also floors a zeroed apport (a figurine's untamed edog) at 1.
+    // restobj() -> restmon() does the same to a corpse's or statue's stored pet,
+    // whose hungrytime getlev() does not take back.
+    const om = (list) => {
+        for (const o of list || []) {
+            const e = o.oextra?.omonst?.edog;
+            if (e) {
+                e.droptime += elapsed;
+                e.hungrytime += elapsed;
+                if (e.apport <= 0) e.apport = 1;
+            }
+            om(o.cobj);
+        }
+    };
+    om(g.level.objects);
+    om(g.level.buriedobjlist);
+    om(g.billobjs);
     for (const mtmp of g.level.monsters) {
         const edog = mtmp.edog;
-        if (!edog || mtmp === g.u?.usteed) continue;
+        if (mtmp === g.u?.usteed) continue;
+        om(mtmp.minvent);
+        if (!edog) continue;
         edog.droptime = (edog.droptime | 0) + elapsed;
         if (edog.apport <= 0) edog.apport = 1;
     }

@@ -1074,7 +1074,7 @@ function importTimers(g, bundles) {
 // A light is named for what it is attached to.
 const isMigrating = (m) => (game.migrating_mons ?? []).includes(m);
 const objIsLocal = (o) => (o.where === OBJ_CONTAINED ? objIsLocal(o.ocontainer)
-    : o.where === OBJ_MINVENT ? !isMigrating(o.ocarry) : o.where !== OBJ_INVENT && o.where !== OBJ_MIGRATING);
+    : o.where === OBJ_MINVENT ? !isMigrating(o.ocarry) : o.where === OBJ_FLOOR || o.where === OBJ_BURIED);
 const lightIsGlobal = (ls) => ls.id === YOU || (ls.type === LS_OBJECT ? !objIsLocal(ls.id) : isMigrating(ls.id));
 function exportLightSources(bundles, levelParts, globalEntities) {
     const order = [];
@@ -2826,6 +2826,8 @@ function objectRef(o, levels) {
     if (!o?.o_id) return null;
     const id = objectId(o);
     const part = o.where !== OBJ_INVENT && levels.find(l => l.entities.objects[id]);
+    // saveobjchn detaches the activity target. No ID can relink it on a discarded level.
+    if (!part && objIsLocal(o)) return null;
     return { $ref: `${part?.levelId ?? ''}#/entities/objects/${id}` };
 }
 
