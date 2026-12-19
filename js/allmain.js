@@ -43,7 +43,7 @@ import { Unaware,
          ROLE_MALE, ROLE_FEMALE, NORMAL_SPEED, A_STR, A_WIS, A_INT, A_DEX, A_CON,
     SLT_ENCUMBER, MOD_ENCUMBER, HVY_ENCUMBER, EXT_ENCUMBER,
     A_ORIGINAL, A_CURRENT, Upolyd,
-    Is_waterlevel, Is_airlevel, ismnum, POLY_NOFLAGS, TT_LAVA, In_endgame, TIMEOUT, INTRINSIC, WRITING,
+    Is_waterlevel, Is_airlevel, ismnum, POLY_NOFLAGS, TT_LAVA, In_endgame, TIMEOUT, INTRINSIC,
     is_pool } from './const.js';
 import { near_capacity, reroll_menu, setnotworn, freeinv, clear_splitobjs, worn_extrinsic, Slow_digestion, paintMenuLine, Breathless_hero } from './invent.js';
 import { describe_decor } from './invent.js';
@@ -375,12 +375,8 @@ async function newgame_real(rc) {
         await com_pager_legacy();
     }
 
-    // C ref: allmain.c newgame():837-838 save_currentstate() under INSURANCE.
-    // savelev(WRITING) purges detached monsters before writing the chain and
-    // resets each engraving's text pointer to its buffer start.
-    mark_level_saved(true);
-    if (game.iflags?.purge_monsters) await (await import('./mon.js')).dmonsfree();
-    await (await import('./engrave.js')).save_engravings(WRITING);
+    g.program_state.something_worth_saving = 1;
+    await (await import('./do.js')).save_currentstate();
 
     // C ref: allmain.c:914 and pline.c:239-274. The greeting's pline owns
     // the flush. A hidden greeting must leave the published pre-AC status

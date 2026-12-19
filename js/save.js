@@ -21,9 +21,10 @@ import { game } from './gstate.js';
 import { GameMap } from './game.js';
 import { monster_by_pmidx } from './makemon.js';
 import { forget_temple_entry } from './priest.js';
+import { DEADMONSTER } from './mon.js';
 import { restore_level_chains } from './mkroom.js';
 import { NO_COLOR } from './terminal.js';
-import { y_n, pline, docrt, getmsghistory } from './display.js';
+import { y_n, pline, docrt, getmsghistory, queue_impossible } from './display.js';
 import { nhgetch } from './input.js';
 import { nh_terminate } from './panic.js';
 import { apfsCaseFold } from './apfs.js';
@@ -710,10 +711,13 @@ export function savemonchn(mtmp_list, mode) {
     const chain = as_chain(mtmp_list, 'nmon');
     const recs = [];
     for (const mtmp of chain) {
-        if (update_file(mode)) {
+        if (update_file(mode) && !(game.program_state?.in_idlecheckpoint && DEADMONSTER(mtmp))) {
             /* UNPORTED: monsndx() (mon.c).  Monsters in this port carry the
                index on mon.data.pmidx, which is what monsndx() computes. */
             mtmp.mnum = mtmp.data?.pmidx ?? mtmp.mnum;
+            const hasInvent = mtmp.minvent && mtmp.minvent.length !== 0;
+            if (DEADMONSTER(mtmp) && hasInvent)
+                queue_impossible('Dead monster still has minvent');
             if (mtmp.ispriest) {
                 // C ref: save.c:893-894 savemonchn() — `if (mtmp->ispriest)
                 // forget_temple_entry(mtmp);` right before savemon().  Resets
@@ -728,10 +732,10 @@ export function savemonchn(mtmp_list, mode) {
                 forget_temple_entry(mtmp);
             }
             recs.push(savemon(mtmp));
-        }
-        if (mtmp.minvent) {
-            const sub = saveobjchn(mtmp, 'minvent', mode);
-            if (sub) recs.push({ minvent: sub });
+            if (hasInvent) {
+                const sub = saveobjchn(mtmp, 'minvent', mode);
+                recs.push({ minvent: sub });
+            }
         }
         if (release_data(mode)) {
             const ctx = game.context || {}, u = game.u || {};

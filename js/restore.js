@@ -42,7 +42,6 @@ import { restore_doorindex, restore_level_chains } from './mkroom.js';
 import { encumber_msg, xname, useup, uwep_unweapon } from './invent.js';
 import { change_luck } from './attrib.js';
 import { read_engr_at } from './engrave.js';
-import { save_engravings } from './engrave.js';
 import { run_object_timers, requeue_level_timers, requeue_global_timers, place_object, next_ident, newoextra, newomonst,
          newomid, new_omailcmd, OMID, has_omid, has_omonst, free_omid,
          SLIME_MOLD, ICE_BOX, age_is_relative, clear_no_charge_on_getlev } from './mkobj.js';
@@ -149,7 +148,9 @@ export function get_saved_games() {
             continue;                   /* unreadable file: not listed */
         }
         const eos = hdr.indexOf('\0');
-        if (eos >= 0) hdr = hdr.slice(0, eos) + '-' + hdr.slice(eos + 1);
+        // get_plname_from_file(): the last NUL must remain before the mode byte.
+        if (eos < 0 || eos >= PL_NSIZ_PLUS - 2) continue;
+        hdr = hdr.slice(0, eos) + '-' + hdr.slice(eos + 1);
         const mode = hdr[PL_NSIZ_PLUS - 1];
         const nul = hdr.indexOf('\0');
         result.push({ text: hdr.slice(0, nul >= 0 ? nul : PL_NSIZ_PLUS - 1), mode });
@@ -700,14 +701,14 @@ export async function dorestore() {
     requeue_global_timers(); // restgamestate() restores RANGE_GLOBAL first ...
     requeue_level_timers();  // ... then getlev() the level, whose ties land ahead of them
 
+    game.program_state.something_worth_saving = 1;
     // C ref: restore.c dorecover() — run_timers(), "expire all timers that have
     // gone off while away", between vision_reset() and docrt().  The blob
     // restores svm.moves unchanged, so nothing is normally due; it still matters
     // for a floor corpse whose rot timer came due on a turn the port's own
     // nh_timeout did not reap.
     await run_object_timers();
-    // restore.c:965 checkpoints the current level, resetting engraving text offsets.
-    if (game.flags.checkpoint !== false) await save_engravings(WRITING);
+    await (await import('./do.js')).save_currentstate();
 
     // C ref: restore.c:933-942. Preserve early raw output before docrt erases it.
     if (game.early_raw_messages && !game.program_state?.beyond_savefile_load) {
@@ -1611,6 +1612,9 @@ export async function restgamestate(nhfp) {
     }
     /* UNPORTED: restore_oracles() (oracles.c) */
     game.pl_character = Sfi(nhfp, 'gamestate-pl_character', game.pl_character);
+    /* previous versions clobbered pl_character on restore; fill it in */
+    if (!game.pl_character)
+        game.pl_character = (Upolyd(game.u) ? game.u.mfemale : game.flags.female) && game.urole.name.f || game.urole.name.m;
     if (game.flags)
         game.flags.pl_fruit = Sfi(nhfp, 'gamestate-pl_fruit', game.flags.pl_fruit);
     freefruitchn(game.ffruit); /* clean up fruit(s) made by initoptions() */

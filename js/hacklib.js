@@ -33,6 +33,7 @@ export function distmin(x1, y1, x2, y2) {
 export function dist2(x1, y1, x2, y2) {
     return (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2);
 }
+export const is_in_usignarr = (value, arr) => !!arr?.includes(value);
 
 // C ref: hacklib.c letter() -- '@' counts as a letter ('@' through 'Z', a-z).
 export function letter(c) {

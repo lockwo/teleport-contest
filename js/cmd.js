@@ -7869,7 +7869,7 @@ export async function makemap_prepost(pre, wiztower) {
         await flush_screen(1);
         await deliver_splev_message();   /* level entry */
         await check_special_room(false); /* room entry */
-        await (await import('./do.js')).insurance_checkpoint(); /* cmd.c:1069-1071 save_currentstate() */
+        await (await import('./do.js')).save_currentstate();
     }
 }
 function cmd_on_level(a, b) {

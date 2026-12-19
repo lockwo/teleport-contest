@@ -67,7 +67,7 @@ import { COLNO, ROWNO, ROOM, CORR, AIR, LR_DOWNTELE, LR_UPTELE, STRAT_WAITFORU,
          UTOTYPE_RMPORTAL, DIED, KILLED_BY_AN, KILLED_BY, NO_KILLER_PREFIX,
          MIGR_EXACT_XY, DISMOUNT_FELL, I_SPECIAL, TIMEOUT, INTRINSIC, W_ARTI, LEVITATION, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, TT_BURIEDBALL } from './const.js';
 import { docrt, flush_screen, pline, You_hear, update_topl, urgent_topl, topl_more, y_n, newsym,
-         display_nhwindow_message, checkpoint_msghistory,
+         display_nhwindow_message, remember_topl,
          see_nearby_objects, reglyph_remembered_darkroom, map_location, m_at,
          capture_screen_for_level_change, note_departing_glyph_writes, freeze_screen_for_level_change,
          thaw_screen_for_level_change, Deaf_hero, Hallucination_u, You_feel, You_see, stairway_at } from './display.js';
@@ -474,11 +474,20 @@ function on_qstart_level_do() {
 // state: savelev(WRITING) purges detached monsters and resets each engraving's
 // text pointer to its buffer start; savestateinlock() copies the top line into
 // the ^P ring.
-export async function insurance_checkpoint() {
-    mark_level_saved(true);
-    if (game.iflags?.purge_monsters) await (await import('./mon.js')).dmonsfree();
-    await (await import('./engrave.js')).save_engravings(WRITING);
-    checkpoint_msghistory();
+export async function save_currentstate() {
+    const ps = game.program_state;
+    if (!ps?.something_worth_saving || ps.in_self_recover || ps.in_checkpoint
+        || !(game.flags.ins_chkpt ?? game.flags.checkpoint ?? true)) return;
+    ps.in_checkpoint = 1;
+    try {
+        mark_level_saved();
+        if (!ps.in_idlecheckpoint && game.iflags?.purge_monsters)
+            await (await import('./mon.js')).dmonsfree();
+        await (await import('./engrave.js')).save_engravings(WRITING);
+        remember_topl();
+    } finally {
+        ps.in_checkpoint = 0;
+    }
 }
 
 export async function goto_level(newlevel, at_stairs, falling, portal) {
@@ -1305,7 +1314,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // C ref: do.c:1967 — the arrival-only portal guard ends here.
     u.uz0 = { dnum: u.uz.dnum, dlevel: u.uz.dlevel };
     // C ref: do.c:1969 `#ifdef INSURANCE save_currentstate();` (config.h defines INSURANCE).
-    await insurance_checkpoint();
+    await save_currentstate();
     notice_mon_on();
     await notice_all_mons(true);
 

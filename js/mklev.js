@@ -390,6 +390,7 @@ function clear_level_structures() {
     const g = game;
     g.fmon = null;
     g.level = new GameMap();
+    g.level.shkready = false;
     g.level.nroom = 0;
     g.level.nsubroom = 0;
     g.level.subrooms = [];
@@ -7008,6 +7009,7 @@ export async function makelevel_fill_and_mineralize() {
         } finally {
             game._full_mon_gen = was_full;
         }
+        game.level.shkready = true;
         // C ref: mklev.c:1420 themerooms_post_level_generate() — run the
         // queued themeroom postprocess handlers (e.g. Teleportation hub's
         // deferred teleport traps) after the per-room fill loops.

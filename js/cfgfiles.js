@@ -716,7 +716,7 @@ export function disregard_this_config_statement(statement_idx) {
 }
 
 // C ref: cfgfiles.c:1994..2005.
-export function clear_ignore_errors_on_unmatched() {
+export function clear_ignore_errors_on_unmatch() {
     ignore_errors_on_unmatched = false;
 }
 
@@ -1064,7 +1064,7 @@ export function rcfile_interface_options(result) {
     unported('options.c heed_all_options()');
     unported('options.c disregard_this_option(opt_windowtype)');
     unported('options.c disregard_this_option(opt_soundlib)');
-    clear_ignore_errors_on_unmatched();
+    clear_ignore_errors_on_unmatch();
     ignore_statement_errors = false;
 }
 

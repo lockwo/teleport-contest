@@ -13,7 +13,7 @@ import { level_difficulty } from './dungeon.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { sokoName } from './extension-branch.js';
 import { cant_squeeze_thru_hero, set_msg_xy } from './hack.js';
-import { s_suffix, upstart } from './hacklib.js';
+import { s_suffix, upstart, is_in_usignarr } from './hacklib.js';
 import { rn2, rnl, rn1, rnd, d } from './rng.js';
 import { newsym, pline, m_at, update_topl, urgent_topl, topl_more, impossible, canseemon_shared, Hallucination_u,
          feel_location, feel_newsym, docrt, under_water, You_feel, You_see, You_hear, set_msg_mon, have_warning, update_lastseentyp, hold_botl_hp,
@@ -5144,10 +5144,6 @@ function lava_burnable(obj) {
         || obj?.oclass === POTION_CLASS;
 }
 
-function lava_protected(oid, protect_oid) {
-    return protect_oid?.includes(oid);
-}
-
 async function mark_lava_inventory() {
     const protect_oid = [];
     for (const obj of inventoryArray()) {
@@ -5220,7 +5216,7 @@ export async function lava_effects() {
         game._in_lava_effects = true; // (see below)
         try {
             await Boots_off();
-            if (!lava_protected(armf.o_id, protect_oid)) useup(armf);
+            if (!is_in_usignarr(armf.o_id, protect_oid)) useup(armf);
         } finally {
             if (oldInLava === undefined) delete game._in_lava_effects;
             else game._in_lava_effects = oldInLava;
@@ -5259,7 +5255,7 @@ export async function lava_effects() {
             let list = [...inventoryArray()];
             for (let i = 0; i < list.length; i++) {
                 const obj = list[i];
-                if (lava_protected(obj.o_id, protect_oid)) {
+                if (is_in_usignarr(obj.o_id, protect_oid)) {
                     obj.in_use = 1;
                     continue;
                 }

@@ -1186,7 +1186,7 @@ legacy||B|n
 lit_corridor||B|n
 lootabc||B|n
 mail||B|n
-map_mode||C|nv
+map_mode||C|nvd
 mention_decor||B|n
 mention_map||B|n
 mention_walls||B|n

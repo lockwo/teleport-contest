@@ -5558,20 +5558,6 @@ export function remember_topl() {
     h.maxcol = h.maxrow = (h.maxrow + 1) % h.rows;
 }
 
-// C ref: do.c:1386 save_currentstate() (INSURANCE) -> savestateinlock() ->
-// savegamestate() -> save_msghistory() -> getmsghistory(TRUE) ->
-// msghistory_snapshot() -> remember_topl() with program_state.in_checkpoint.
-// Of the checkpoint's file writes, only that copy of the top line into the
-// ^P ring is game state.  savestateinlock() saves the game state only when
-// flags.ins_chkpt is on (save.c:440).
-export function checkpoint_msghistory() {
-    const ps = (game.program_state ??= {});
-    if (ps.in_checkpoint || !(game.flags?.ins_chkpt ?? true)) return;
-    ps.in_checkpoint = 1;
-    remember_topl();
-    ps.in_checkpoint = 0;
-}
-
 // C ref: topl.c:553 `static char **snapshot_mesgs` and msghistory_snapshot() —
 // copy the ring into a sequential oldest-first array.  A passive snapshot
 // (save) locks the ring so later remember_topl() calls cannot clobber what the

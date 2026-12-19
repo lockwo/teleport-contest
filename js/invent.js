@@ -7,7 +7,7 @@ import { undo_vars } from './undo.js';
 import { branchWaterName, dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
 import { panic } from './panic.js';
-import { ONAME, has_oname, setONAME } from './const.js';
+import { ONAME, has_oname, setONAME, BUFSZ } from './const.js';
 
 import { s_suffix, plur, letter } from './hacklib.js';
 import { find_mac as worn_find_mac, clear_bypasses, bypass_obj } from './worn.js';
@@ -6451,7 +6451,9 @@ function will_weld(obj) { return will_weld_dw(obj); }
 export function aobjnam(obj, verb) {
     let bp = cxname(obj);
     if ((obj.quan || 1) !== 1) bp = `${obj.quan} ${bp}`;
-    return verb ? `${bp} ${otense(obj, verb)}` : bp;
+    if (!verb) return bp;
+    const vt = otense(obj, verb);
+    return `${bp.slice(0, BUFSZ - 2 - vt.length)} ${vt}`;
 }
 export function yobjnam(obj, verb) {
     const s = aobjnam(obj, verb);
