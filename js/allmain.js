@@ -589,6 +589,8 @@ async function enter_tutorial_level() {
     // tutorial_enter() -> nh.gamestate() BEFORE the level is made and before the
     // Tourist's new-level more_experienced(): the saved copy of `u` (restored
     // verbatim on tutorial exit) must not include the tutorial's XP.
+    // C saves the hero while the tutorial transfer is still pending.
+    (await import('./do.js')).schedule_goto(g._tutorial_dest, 0);
     await sequester_inventory_for_tutorial();
     // C ref: do.c:1637,1642 goto_level() vision_recalc(2) and update_mlstmv() before savelev() of the
     // level being left (whose lastseentyp genTutorialLevel() already set aside): the hero's starting
@@ -623,6 +625,7 @@ async function enter_tutorial_level() {
     // Now u.uz officially becomes the tutorial level (status -> "Tutorial:1").
     const dest = g._tutorial_dest || { dnum: g.tutorial_dnum, dlevel: 1 };
     g.u.uz = { dnum: dest.dnum, dlevel: dest.dlevel };
+    g.u.utotype = 0;
     // C ref: do.c:1697 goto_level() — the deepest level reached in this dungeon.
     const dng = g.dungeons?.[dest.dnum];
     if (dng && dest.dlevel > (dng.dunlev_ureached | 0)) dng.dunlev_ureached = dest.dlevel;

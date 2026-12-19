@@ -1903,6 +1903,20 @@ export function bl_idx_to_fldname(idx) {
 function has_hilite(i) { return !!gb.blstats[0][i]?.thresholds; }
 function Is_Temp_Hilite(rule) { return !!rule && rule.behavior === BL_TH_UPDOWN; }
 
+export function tempHL(saved, moves) {
+    const [b] = gb.blstats;
+    if (!saved) return game.iflags.hilite_delta && b.flatMap(({hilite_rule: r, time, chg}, i) =>
+        Is_Temp_Hilite(r) && r.fldname ? [[i, r.rel, time, chg]] : []);
+    // The launch rc has already rebuilt the rule lists. Last matching rule wins.
+    gb.bl_hilite_moves = moves;
+    for (const [i, rel, time, chg] of saved)
+        for (let r = b[i].thresholds; r; r = r.next)
+            if (Is_Temp_Hilite(r) && r.rel === rel) {
+                for (const s of gb.blstats) Object.assign(s[i], {hilite_rule: r, time, chg});
+                tty_hl_update(i, null, 0, tty_hl.hpbar_percent, r.coloridx, null);
+            }
+}
+
 /* C ref: botl.c threshold_value[] / is_out_of_range[] format fragments */
 const threshold_value = 'hilite_status threshold ',
       is_out_of_range = ' is out of range';

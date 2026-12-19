@@ -1538,6 +1538,7 @@ export async function build_overview_lines(final = 0, how = 0) {
     for (const k of Object.keys(game._level_store || {})) ledgers.add(k);
     for (const k of Object.keys(game._level_annotations || {})) ledgers.add(k);
     for (const k of Object.keys(game._mapseen || {})) ledgers.add(k);
+    if (final) for (const { lev } of mapseenchn()) ledgers.add(`${lev.dnum}:${lev.dlevel}`);
     // C ref: allmain.c maybe_do_tutorial() -> goto_level(): a lua-scripted
     // level entry (the tutorial redirect) assigns u.ucamefrom the level the
     // hero is leaving, exactly as goto_level() would, but our tutorial-enter

@@ -518,7 +518,7 @@ export async function Helmet_on() {
         /* the Archeologist's starting fedora is worn by u_init, so C's
            set_wear() at allmain.c:73 gives that role +1 Luck for the whole game
            (rnl() then draws an extra rn2(37+|Luck|) on every call). */
-        if (Role_if(PM_ARCHEOLOGIST)) { change_luck(1); uarmh._luck_from_don = 1; }
+        if (Role_if(PM_ARCHEOLOGIST)) change_luck(1);
         break;
     case HELMET: case DENTED_POT: case ELVEN_LEATHER_HELM:
     case DWARVISH_IRON_HELM: case ORCISH_HELM: case HELM_OF_TELEPATHY:
@@ -582,14 +582,7 @@ export async function Helmet_off() {
     takeoff_mask_clear(WA_ARMH);
     switch (uarmh.otyp) {
     case FEDORA:
-        /* the -1 only balances a +1 this hero actually received: until
-           allmain.js calls set_wear(), a fedora worn since turn 0 never ran
-           Helmet_on, and subtracting here would drive Luck negative (measured:
-           -53 screens on seed0361).  Drop the guard when set_wear() is wired. */
-        if (Role_if(PM_ARCHEOLOGIST) && uarmh._luck_from_don) {
-            change_luck(-1);
-            uarmh._luck_from_don = 0;
-        }
+        if (Role_if(PM_ARCHEOLOGIST)) change_luck(-1);
         break;
     case HELMET: case DENTED_POT: case ELVEN_LEATHER_HELM:
     case DWARVISH_IRON_HELM: case ORCISH_HELM:

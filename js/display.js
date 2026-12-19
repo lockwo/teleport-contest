@@ -1159,11 +1159,11 @@ function g_putch_cell(byte, handling, keepCtl) {
 // any symset byte, so \m. or \xNN meta bytes and ^X control bytes get the
 // same capture treatment.  A control byte leaves the terminal cell as it was,
 // so an override always yields NUL_CELL for it.
-function override_cell(val) {
+export function override_cell(val, keepCtl = true) {
     const set = String((rogue_symset() ? game.roguesymset : game.symset) || '').toLowerCase();
     const handling = SYMSET_META[set]?.handling ?? H_UNK;
     if (handling === H_UTF8) return val;
-    return g_putch_cell(val.charCodeAt(0) & 0xff, handling, true);
+    return g_putch_cell(val.charCodeAt(0) & 0xff, handling, keepCtl);
 }
 
 // The status line prints the gold symbol through putstr(), not g_putch(), so
@@ -3396,7 +3396,7 @@ async function docrt_live() {
         for (let y = 0; y < ROWNO; y++) {
             const loc = game.level.at(x, y);
             const rg = loc?.remembered_glyph;
-            if (rg) show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg), false, darkroomIsDark(x, y, rg));
+            if (rg) draw_remembered_cell(x, y, rg);
             else show_glyph_cell(x, y, unexplored_ch(), NO_COLOR, false, 0);
             // C ref: display.c:1747-1754: cls() resets gbuf to unexplored.
             // Reposting a remembered S_stone is a write even though both
@@ -6505,7 +6505,7 @@ export async function urgent_topl(bp) {
 // physical cursor position right after printing a string that is an exact
 // multiple of the screen width.  redotoplin()/more() always reset curx/cury
 // to (0,0) before printing a fresh topline, so callers start there.
-function set_topl_cursor(text) {
+export function set_topl_cursor(text) {
     game.nhDisplay?.setCursor(...topl_cursor_after(text));
 }
 
@@ -7842,7 +7842,7 @@ function darkroomIsDark(x, y, rg) {
     return desc ? (!desc.color && !!game.flags?.dark_room) : true;
 }
 
-function draw_remembered_cell(x, y, rg) {
+export function draw_remembered_cell(x, y, rg) {
     show_glyph_cell(x, y, rg.ch, rg.color, rg.decgfx, bg_attr(rg), false, darkroomIsDark(x, y, rg), !!rg.pile);
 }
 
