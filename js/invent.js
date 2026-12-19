@@ -12667,6 +12667,8 @@ export async function dounpaid(count, floorcount, buriedcount) {
         }
     }
 
+    // C's unpaid_cost() reports a missing bill while building the rows.
+    await flush_impossibles();
     if (count > 0) await tty_text_window(lines);
 }
 

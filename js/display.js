@@ -6323,7 +6323,7 @@ async function update_topl_core(bp, ctx) {
     // `notdied` is only ASSIGNED when all three conditions ahead of the strncmp
     // hold, so every "You die" special case is gated on the same three.
     const dieTestReached = (game._toplin === TOPLIN_NEED_MORE || game._winStop)
-        && wrap_topl(hiddenCur).length === 1
+        && hiddenCur && wrap_topl(hiddenCur).length === 1
         && n0 + hiddenCur.length + 3 < CO - 8;
     const isDeathMsg = dieTestReached && bp.startsWith('You die');
     const deathClearsStop = game._winStop && isDeathMsg;
@@ -6355,8 +6355,10 @@ async function update_topl_core(bp, ctx) {
     }
     // A line put there by pline() is equally unacknowledged (toplin ==
     // TOPLINE_NEED_MORE in C); see pline() for why that is tracked by text.
+    // topl.c update_topl(): show_topl() draws no-history text without
+    // setting gt.toplines. Page that text instead of appending to it.
     const softPending = !!cur && game._toplinSoft === cur;
-    if ((game._toplin === TOPLIN_NEED_MORE || softPending)
+    if ((game._toplin === TOPLIN_NEED_MORE || softPending) && hiddenCur
         && n0 + cur.length + 3 < CO - 8
         && !bp.startsWith('You die')) {
         note_topl_cells(cur + '  ' + bp, cur.length + 2);
@@ -6377,7 +6379,7 @@ async function update_topl_core(bp, ctx) {
     // C ref: topl.c update_topl():273 — `notdied` is ASSIGNED INSIDE the append
     // test above, so it stays non-zero whenever an earlier term short-circuits;
     // only a "You die" line that reached the strncmp makes it 0.
-    const notdied = !((game._toplin === TOPLIN_NEED_MORE || softPending)
+    const notdied = !((game._toplin === TOPLIN_NEED_MORE || softPending) && hiddenCur
                       && n0 + cur.length + 3 < CO - 8
                       && bp.startsWith('You die'));
     // A soft pline is just as unacknowledged as a hard topline in C.  The

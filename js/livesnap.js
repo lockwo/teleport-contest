@@ -1539,6 +1539,8 @@ function exportMonster(m) {
         inventory: (m.minvent || []).map(objectId), wielded: m.mw ? ref('objects', objectId(m.mw)) : null,
         extra: { givenName: m.mextra?.mgivenname || null }, gearRecheckPending: !!(m.misc_worn_check & I_SPECIAL),
     });
+    // a bones remnant keeps m_id 0 (restore.c reset_oattached_mids); FIELDS.md 3 allows monster:0 there
+    rec.id = monsterId(m);
     if (m.mstate & MON_MIGRATING) {
         exportMigration(m, rec);
         // dog.c migrate_to_level() leaves the tail's segment count in wormno

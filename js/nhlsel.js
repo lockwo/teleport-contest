@@ -255,19 +255,10 @@ export function l_selection_new() {
     return l_selection_push_new();
 }
 
-/* nhlsel.c:135 — replace the topmost selection in the stack with a clone of it.
-   The new selection is pushed first and then overwritten field by field, so the
-   result carries the SOURCE's wid/hei/bounds/bounds_dirty, not a fresh set. */
+/* nhlsel.c:135 — copy the complete bitmap and cached bounds, including zero
+   bytes encoding points whose value is -1. */
 export function l_selection_clone(...args) {
-    const sel = l_selection_check(args, 1);
-    const tmp = l_selection_new();
-
-    tmp.wid = sel.wid;
-    tmp.hei = sel.hei;
-    tmp.bounds = { ...sel.bounds };
-    tmp.bounds_dirty = sel.bounds_dirty;
-    tmp.map = Uint8Array.from(sel.map);         /* dupstr(sel->map) */
-    return tmp;
+    return selection_clone(l_selection_check(args, 1));
 }
 
 /* nhlsel.c:158 — selection.set(sel, x, y[, value]) / selection.set(x, y).

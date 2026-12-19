@@ -4885,10 +4885,6 @@ async function look_engrs(nearby) {
                 full = full.replace('(engraving with ', '');
                 full = full.replace('(engraving ', 'engraving ');
             }
-            // C: putmixed() -> decode_mixed() drops a lone backslash of the
-            // engraved text (the obscuring glyph appended below is decoded
-            // separately, by encglyph's own escape).
-            full = decode_mixed(full);
             // Determine whether the engraving glyph is what is actually shown,
             // or something covers it.  The hero (drawn as an overlay, not in the
             // map memory) covers when standing on the cell; otherwise the map
@@ -4921,12 +4917,11 @@ async function look_engrs(nearby) {
                                   : 'Seen or remembered engravings on this level:');
                 lines.push('    '); // Qt fixed-width separator (renders blank)
             }
-            const prefix2 = `${look_coord_prefix(x, y, look_cmode(), false)}${symCh} `;
-            /* C's cut uses its buffer lengths: "%8s  " (10) + encglyph (10,
-               a 10-character "\G........" escape) + ' ' (1), plus the 24 of
-               ", obscured by \G........" when covered */
-            const keep = Math.max(0, BUFSZ - 1 - 21 - (obsc ? 24 : 0));
-            lines.push(prefix2 + full.slice(0, keep) + obsc);
+            // pager.c look_engrs() clips before putmixed() decodes escapes.
+            // Reserve encglyph plus a space (11) and any ", obscured by " + encglyph (24).
+            const coords = look_coord_prefix(x, y, look_cmode(), false);
+            const keep = BUFSZ - 1 - coords.length - 11 - (obsc ? 24 : 0);
+            lines.push(coords + symCh + ' ' + decode_mixed(full.slice(0, keep) + obsc));
         }
     }
     if (count)
