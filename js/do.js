@@ -514,8 +514,6 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     let leaving_tutorial = false;
     if (newdungeon && !In_endgame(newlevel) && g.tutorial_dnum != null) {
         if (newlevel.dnum === g.tutorial_dnum) {
-            // Immediate level teleports bypass schedule_goto, but nh.gamestate saves its target.
-            if (!u.utotype) schedule_goto(newlevel, UTOTYPE_NONE);
             await (await import('./nhlua.js')).tutorial(true);
         } else if (u.uz.dnum === g.tutorial_dnum) {
             await (await import('./nhlua.js')).tutorial(false);

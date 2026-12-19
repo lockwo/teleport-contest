@@ -31,8 +31,7 @@ import { mflags1_of, M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE }
     from './monflags_data.js';
 import { dosounds } from './sounds.js';
 import { age_spells } from './spell.js';
-import { newuhs, paranoid_query } from './eat.js';
-import { sysopt } from './cfgfiles.js';
+import { newuhs } from './eat.js';
 import { reset_eat } from './eat.js';
 import { adj_erinys } from './makemon.js';
 import { find_ac, u_init_skills_discoveries, moveloop_preamble_startup,
@@ -355,32 +354,8 @@ async function newgame_real(rc) {
     status_hold('bareh', true);
     bot_snapshot(true);
 
-    // C ref: allmain.c:817-823 — the OPTIONS=reroll confirm-or-reroll menu,
-    // right after the first post-mklev bot() and before u_init_skills_
-    // discoveries()/the legend pager below.  u_init_inventory_attrs() is
-    // already a full, faithful port of C's own reroll body (init_attr(75) +
-    // vary_init_attr() re-rolls St/Dx/Co/In/Wi/Ch, u_init_role()/u_init_race()
-    // clears and regenerates starting inventory), so re-running it here is
-    // the whole reroll, matching C exactly.
-    let last_reroll_time = Math.floor(Date.now() / 1000), cur_reroll_time;
-    let rerolls_this_second = 0;
-    reroll: while (g.u.uroleplay?.reroll && await reroll_menu()) {
-        if (sysopt.maxrerollrate > 0) {
-            for (;;) {
-                cur_reroll_time = Math.floor(Date.now() / 1000);
-                if (last_reroll_time !== cur_reroll_time) {
-                    last_reroll_time = cur_reroll_time;
-                    rerolls_this_second = 1;
-                    break;
-                }
-                if (rerolls_this_second < sysopt.maxrerollrate) {
-                    ++rerolls_this_second;
-                    break;
-                }
-                if (!await paranoid_query(true, 'Continue rerolling?'))
-                    break reroll;
-            }
-        }
+    // allmain.c:817-823: reroll attributes and inventory before initializing skills.
+    while (g.u.uroleplay?.reroll && await reroll_menu()) {
         g.u.uroleplay.numrerolls = (g.u.uroleplay.numrerolls | 0) + 1;
         u_init_inventory_attrs();
         await bot();
@@ -589,8 +564,6 @@ async function enter_tutorial_level() {
     // tutorial_enter() -> nh.gamestate() BEFORE the level is made and before the
     // Tourist's new-level more_experienced(): the saved copy of `u` (restored
     // verbatim on tutorial exit) must not include the tutorial's XP.
-    // C saves the hero while the tutorial transfer is still pending.
-    (await import('./do.js')).schedule_goto(g._tutorial_dest, 0);
     await sequester_inventory_for_tutorial();
     // C ref: do.c:1637,1642 goto_level() vision_recalc(2) and update_mlstmv() before savelev() of the
     // level being left (whose lastseentyp genTutorialLevel() already set aside): the hero's starting
@@ -625,7 +598,6 @@ async function enter_tutorial_level() {
     // Now u.uz officially becomes the tutorial level (status -> "Tutorial:1").
     const dest = g._tutorial_dest || { dnum: g.tutorial_dnum, dlevel: 1 };
     g.u.uz = { dnum: dest.dnum, dlevel: dest.dlevel };
-    g.u.utotype = 0;
     // C ref: do.c:1697 goto_level() — the deepest level reached in this dungeon.
     const dng = g.dungeons?.[dest.dnum];
     if (dng && dest.dlevel > (dng.dunlev_ureached | 0)) dng.dunlev_ureached = dest.dlevel;

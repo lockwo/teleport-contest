@@ -167,7 +167,6 @@ export const sysopt = {
     dumplogfile: null,          /* #ifdef DUMPLOG — off (config.h:669) */
     env_dbgfl: 0,
     maxplayers: 0,
-    maxrerollrate: 0,
     seduce: 1,                  /* compiled in, so default on */
     check_save_uid: 1,
     check_plname: 0,
