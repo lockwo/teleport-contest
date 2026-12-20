@@ -581,7 +581,7 @@ export async function uleftvault(grd) {
 // C ref: vault.c find_guard_dest(guard, rx, ry) — the nearest corridor square
 // (expanding square rings around the hero) the guard can escort to.  `out` is
 // C's <*rx,*ry> pair.  No RNG on the success path.
-export async function find_guard_dest(guard, out) {
+async function find_guard_dest(guard, out) {
     const u = game.u;
     for (let dd = 2; (dd < ROWNO || dd < COLNO); dd++) {
         let incr_radius = false;

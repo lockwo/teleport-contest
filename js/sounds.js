@@ -14,7 +14,7 @@ import { roomAt } from './roomat.js';
 import { rn2 } from './rng.js';
 import { phase_of_the_moon, night, FULL_MOON } from './calendar.js';
 import { VAULT, ROOMOFFSET, SHOPBASE, MAXNROFROOMS,
-         TEMPLE as TEMPLE_SND, Is_astralevel, mon_offmap } from './const.js';
+         Is_astralevel, mon_offmap } from './const.js';
 import { GOLD_PIECE, objects, WEAPON_CLASS } from './mkobj.js';
 import { DEADMONSTER, fmonOrder, wake_nearto_core, genus, is_vampshifter } from './mon.js';
 import { inhishop } from './shk.js';

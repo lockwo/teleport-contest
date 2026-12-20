@@ -2564,6 +2564,7 @@ export async function handler_compound_getlin(name) {
        overrides; the port's parse result is applied here once the line parsed. */
     Object.assign(game.flags = game.flags || {}, result.flags);
     Object.assign(game.iflags = game.iflags || {}, result.iflags);
+    if (name === 'statushilites') (await import('./botl.js')).reset_status_hilites();
     if (result.symoverride && result.symoverride.S_boulder !== undefined) {
         game.symoverride = Object.assign(game.symoverride || {}, result.symoverride);
         opt_need_redraw = true;
@@ -7193,7 +7194,7 @@ const FOOD_CLASS = 7; /* objclass.h */
 // of them publishes it (as game.svb.bases), this reads the real value and the
 // post-init_objects behaviour follows with no other change.
 function svb_bases_food() {
-    return (game.svb && game.svb.bases && game.svb.bases[FOOD_CLASS]) || 0;
+    return game.u?.ux ? objects.findIndex((o, i) => i >= MAXOCLASSES && o.oc_class === FOOD_CLASS) : 0;
 }
 
 // C ref: options.c optfn_fruit() do_set, the !go.opt_initial half: the value a

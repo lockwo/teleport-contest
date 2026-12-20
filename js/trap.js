@@ -77,7 +77,7 @@ import {
 } from './const.js';
 import {
     objects, mksobj, weight, place_object, BOULDER, STATUE as STATUE_OTYP, CORPSE,
-    LARGE_BOX, CHEST,
+    is_lockbox_otyp as Is_box_otyp, /* obj.h Is_box() */
     mkcorpstat, add_to_container, ROCK, ARROW,
     WEAPON_CLASS, ARMOR_CLASS, SCROLL_CLASS, POTION_CLASS, SPBOOK_CLASS,
     POT_WATER, POT_OIL, COIN_CLASS, GEM_CLASS, LOADSTONE, LEASH, uncurse, blessorcurse,
@@ -3088,8 +3088,6 @@ async function trapeffect_fire_trap(trap, _trflags) {
 
 // C ref: hack.h MAXULEV — the highest experience level.
 const MAXULEV = 30;
-// C ref: obj.h Is_box(otmp).
-function Is_box_otyp(otyp) { return otyp === LARGE_BOX || otyp === CHEST || !!objects[otyp]?.mod_box; }
 // C ref: mondata.h mindless(ptr).
 function mindless_pm(ptr) { return mindless_flag(ptr); }
 // C ref: mon.h helpless(mon) — can't act this turn.
