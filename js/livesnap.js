@@ -31,9 +31,9 @@
 //   importFields(engineObject, TABLE, record) decodes each wire field present
 //   and writes the engine path.  A codec in CODECS is { toWire, toEngine }:
 //   int64 decimal strings, booleans, enums by name, bitmasks as name lists or
-//   flag objects, entity ids, $refs, level ids.  Vocabularies come from the
-//   kit's ruleset registry (vocab(), valued()) and schema enums (choices()),
-//   so names follow C's numbering.
+//   flag objects, entity ids, $refs, level ids.  Short vocabularies are
+//   written out in C's numbering; the long ones (terrain, map symbols,
+//   objects, monsters, ...) come from the kit's ruleset registry (vocab()).
 //
 // Export walk (exportLivesnap, "SESSION RECORD" section)
 //   levelBundles(): the current level (live members of game,
@@ -76,7 +76,7 @@
 
 import { game, svc_context_run } from './gstate.js';
 import { WEAPON_CLASS, TOOL_CLASS, FOOD_CLASS, GEM_CLASS, POTION_CLASS, SPBOOK_CLASS, WAND_CLASS, BALL_CLASS, CHAIN_CLASS,
-    objects, obj_timer_list, set_obj_timer_list, continue_fobj_stamps, get_mtraits, newestPlacedFirst } from './mkobj.js';
+    objects, obj_timer_list, set_obj_timer_list, continue_fobj_stamps, get_mtraits, newestPlacedFirst, Is_pudding, GLOB_OF_GRAY_OOZE } from './mkobj.js';
 import { artilist } from './artifact.js';
 import { near_capacity } from './invent.js';
 import { money_cnt_invent } from './shk.js';
@@ -102,7 +102,8 @@ import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBA
     FILL_LVFLAGS, MIGR_LEFTOVERS, ACH_RNK1, ACH_RNK8, LOST_NONE, LOST_THROWN, LOST_DROPPED, LOST_STOLEN, LOST_EXPLODING,
     D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED, W_NONDIGGABLE, W_NONPASSWALL, WM_MASK, LA_UP, LA_DOWN,
     F_LOOTED, F_WARNED, S_LPUDDING, S_LDWASHER, S_LRING, TREE_LOOTED, TREE_SWARM, T_LOOTED,
-    AM_NONE, AM_CHAOTIC, AM_NEUTRAL, AM_LAWFUL, AM_MASK, AM_SHRINE, AM_SANCTUM, DB_DIR, DB_UNDER,
+    AM_NONE, AM_CHAOTIC, AM_NEUTRAL, AM_LAWFUL, AM_MASK, AM_SHRINE, AM_SANCTUM, DB_DIR, DB_UNDER, DB_MOAT, DB_LAVA, DB_ICE, DB_FLOOR,
+    ICED_POOL, ICED_MOAT, SHARED, SHARED_PLUS,
     MAX_NUM_WORMS, MAX_TYPE, UTOTYPE_ATSTAIRS, UTOTYPE_FALLING, UTOTYPE_PORTAL, UTOTYPE_RMPORTAL, UTOTYPE_DEFERRED } from './const.js';
 // The kit's ruleset registry (phase2/state/nethack-5.0.0.json, FIELDS.md
 // "Registry"): the record's vocabularies (terrain, map symbols, traps, room
@@ -139,18 +140,16 @@ const entityNumber = (id) => Number(String(id).split(':').pop());
 // Vocabularies in neither the registry nor the schema are written "a|b|c", in
 // the engine's numbering.
 const words = (text) => text.split('|');
-// A registry enum's keys, each at its C index (cIndex), else in listed order;
-// and an enum whose entries carry C values (cValue) as { key: value }.
+// A registry enum's keys, each at its C index (cIndex), else in listed order.
 const vocab = (name) => REGISTRY.enums[name].reduce((list, e, i) => { list[e.cIndex ?? i] = e.key; return list; }, []);
-const valued = (name) => Object.fromEntries(REGISTRY.enums[name].map((e) => [e.key, e.cValue]));
-// The schema's enum for property `prop` of $defs[def], listed in C's numbering.
-const choices = (def, prop) => SCHEMA.$defs[def].properties[prop].enum;
+const HUNGER_CATEGORIES = words('satiated|not hungry|hungry|weak|fainting|fainted|starved');
+const DIRECTION_KEY_LAYOUTS = words('vi|vi with y-z swap|numeric keypad|numeric keypad with pc compatibility|phone keypad|phone keypad with pc compatibility');
 // trap.c trapname() order, then the remembered trapped door and chest.
 const TRAPS = vocab('trap');
 const OBJECT_CLASSES = vocab('objectClass');
 const CORPSTAT = words('unspecified|female|male|neuter'); // hack.h CORPSTAT_RANDOM, _FEMALE, _MALE, _NEUTER
 const AP_KINDS = words('self|map feature|object|monster');
-const MENU_STYLES = vocab('menuStyle'), BURDENS = vocab('burden');
+const MENU_STYLES = words('traditional|combination|full|partial'), BURDENS = words('unencumbered|burdened|stressed|strained|overtaxed|overloaded');
 // u.uachieved holds achievement indexes (you.h ACH_*), a rank negated when
 // the hero was female (insight.c record_achievement()).
 const ACHIEVEMENTS = vocab('achievement');
@@ -192,7 +191,7 @@ const CODECS = {
     defaultOn: codec((v) => Boolean(v ?? true), (v) => v),
     bit: singleBit(1),
     negatedBool: codec((v) => !v, (v) => !v),
-    locationFilter: enumOf(choices('mapWindowPresentation', 'locationFilter')),
+    locationFilter: enumOf('none|view|area'),
     string: codec((v) => (typeof v === 'string' ? v : ''), (v) => v),
     nullable: codec((v) => v ?? null, (v) => v),
     coord: codec((v) => v, (v) => v ?? [0, 0]),
@@ -214,10 +213,10 @@ const CODECS = {
     monsterRef: codec((v) => { const m = v && game.level.monsters.find((x) => x.m_id === v); return m ? monsterRef(m) : null; },
         (r) => (r ? entityNumber(r.$ref) : 0)),
     species: codec((v) => (v >= 0 ? monsterKey(v) : null), (k) => (k == null ? NON_PM : monsterByKey(k))),
-    alignment: keyOfValue(valued('alignment')),
+    alignment: keyOfValue({ lawful: 1, neutral: 0, chaotic: -1, unaligned: -128 }),
     alignmentMask: codec((v) => ({ 1: 'chaotic', 2: 'neutral', 4: 'lawful' })[v & 7] ?? 'unaligned',
         (k) => ({ chaotic: 1, neutral: 2, lawful: 4 })[k] ?? 0),
-    migrationTraits: setBitNames(valued('migrationTrait')),
+    migrationTraits: setBitNames({ undead: 2, werecreature: 4, human: 8, elf: 16, dwarf: 32, gnome: 64, orc: 128, demon: 256, giant: 8192 }),
     // 64-bit words (BigInt) as 16 lower-case hex digits
     u64hex,
     u64hexList: codec((a) => a.map(u64hex.toWire), (a) => a.map(u64hex.toEngine)),
@@ -237,29 +236,29 @@ const CODECS = {
     role: enumOf(roles.map((r) => r.name.m.toLowerCase())),
     race: enumOf(races.map((r) => r.noun)),
     alignmentByIndex: enumOf(aligns.map((a) => a.adj)),
-    gender: enumOf(vocab('gender')),
+    gender: enumOf('male|female|neuter|unspecified'),
     handedness: enumOf('right-handed|left-handed'),
     monsterSpeed: enumOf('normal|slowed|fast'),
     speciesLeftovers: singleBit(MIGR_LEFTOVERS),
-    weaponCheck: enumOf(vocab('weaponCheck')),
-    heroTrapKind: enumOf(choices('heroTrapState', 'kind')),
+    weaponCheck: enumOf('no weapon wanted|need weapon|need ranged weapon|need melee weapon|need pick-axe|need axe|need pick-axe or axe'),
+    heroTrapKind: enumOf('none|bear trap|pit|web|lava|embedded in floor|buried ball'),
     lossReason: keyOfValue({ none: LOST_NONE, other: LOST_THROWN, dropped: LOST_DROPPED, stolen: LOST_STOLEN, destroyed: LOST_EXPLODING }, 'none'),
-    engravingType: enumOf(choices('engravingContext', 'type')),
+    engravingType: enumOf('none|dust|engraving|burn|mark|blood|headstone'),
     burden: enumOf(BURDENS),
-    hungerCategory: enumOf(choices('hungerState', 'category')),
-    nullableHungerCategory: codec((v) => choices('hungerState', 'category')[v] ?? null, (k) => (k ? choices('hungerState', 'category').indexOf(k) : null)),
+    hungerCategory: enumOf(HUNGER_CATEGORIES),
+    nullableHungerCategory: codec((v) => HUNGER_CATEGORIES[v] ?? null, (k) => (k ? HUNGER_CATEGORIES.indexOf(k) : null)),
     vanquishedSort: enumOf(vocab('vanquishedSort')),
-    menuInvertMode: enumOf(choices('gameplayFlags', 'menuInvertBehavior')),
+    menuInvertMode: enumOf('toggle every row|skip protected rows when selecting|never toggle protected rows'),
     // iflags.num_pad, num_pad_mode (options.c optfn_number_pad()): two vi layouts, then the keypads
-    directionKeyLayout: codec(([pad, mode]) => choices('gameplayFlags', 'directionKeyLayout')[pad * 2 + mode],
-        (k) => { const i = choices('gameplayFlags', 'directionKeyLayout').indexOf(k); return [i > 1, i - 2 * (i > 1)]; }),
+    directionKeyLayout: codec(([pad, mode]) => DIRECTION_KEY_LAYOUTS[pad * 2 + mode],
+        (k) => { const i = DIRECTION_KEY_LAYOUTS.indexOf(k); return [i > 1, i - 2 * (i > 1)]; }),
     // doset.js and options.js read the first letter of the style, not its index.
     menuStyle: codec(() => MENU_STYLES[menu_style()], (k) => k),
     pickupBurden: codec(() => BURDENS[pickup_burden()], (k) => BURDENS.indexOf(k)),
-    lastMessageKind: enumOf(choices('historyState', 'lastMessageKind')),
-    killerFormat: enumOf(choices('immediateKiller', 'format')),
-    branchType: enumOf(choices('branchRecord', 'type')),
-    exclusionZoneType: enumOf(choices('exclusionZone', 'type')), // FIELDS.md 3.5, C's LR_* order
+    lastMessageKind: enumOf('none|one item here|tower of flame|caught in explosion|enveloped in gas|object glows|object name only|okay do not die|back on ground|growl|hide under|monster removes item|not a specific message'),
+    killerFormat: enumOf('killed by an|killed by|no prefix'),
+    branchType: enumOf('stairs|no endpoint A|no endpoint B|portal'),
+    exclusionZoneType: enumOf('down stair|up stair|portal|branch|teleport|up teleport|down teleport|monster generation'), // FIELDS.md 3.5, C's LR_* order
     corpseGender: codec((v) => CORPSTAT[v & CORPSTAT_GENDER], (k) => CORPSTAT.indexOf(k)),
     candyWrapper: enumOf(vocab('candyWrapper')), // read.c candy_wrappers[], by obj->spe
     speZeroIsTrue: enumOf([true, false]), // spe 1 a new candle or lamp, 0 one from a special light
@@ -272,19 +271,19 @@ const CODECS = {
     // flags.pickup_types: the classes' symbols, in the order the option gave them
     objectClassSymbols: codec((s) => [...(s || '')].map((c) => OBJECT_CLASSES[def_oc_syms.findIndex((o) => o.sym === c)]),
         (ks) => ks.map((k) => def_oc_syms[OBJECT_CLASSES.indexOf(k)].sym).join('')),
-    runMode: keyOfValue(valued('commandRunMode'), 'none'),
-    discoverySort: optionLetter(vocab('discoverySort'), 'osca'),
-    lootSort: optionLetter(vocab('lootSort'), 'nlf'),
-    previousMessageDisplay: optionLetter(choices('gameplayFlags', 'previousMessageDisplay'), 'scfr'),
-    disclosurePolicy: optionLetter(choices('disclosurePolicy', 'inventory'), '-+yn#?'),
+    runMode: keyOfValue({ none: 0, 'run past interest': 1, 'rush straight': 2, 'rush to interest': 3, 'automatic travel': 8 }, 'none'),
+    discoverySort: optionLetter(words('discovery order|loot order|alphabetical within class|alphabetical across classes'), 'osca'),
+    lootSort: optionLetter(words('none|loot|full'), 'nlf'),
+    previousMessageDisplay: optionLetter(words('single message|combination|full history|reversed history'), 'scfr'),
+    disclosurePolicy: optionLetter(words('never|always|prompt yes|prompt no|always choose order|prompt choose order'), '-+yn#?'),
     achievements: codec((v) => (v ?? []).map((a) => ({ achievement: ACHIEVEMENTS[Math.abs(a)],
         gender: isRank(Math.abs(a)) ? (a < 0 ? 'female' : 'male') : null })),
     (list) => list.map(({ achievement, gender }) => {
         const a = ACHIEVEMENTS.indexOf(achievement);
         return isRank(a) && gender === 'female' ? -a : a;
     })),
-    gameLogAttributes: setBitNames(valued('gameLogAttribute')),
-    sicknessKinds: setBitNamesInOrder(vocab('sicknessKind')), // SICK_VOMITABLE, SICK_NONVOMITABLE
+    gameLogAttributes: setBitNamesInOrder(words('wish|achievement|unique monster|divine gift|life saving|conduct|artifact|genocide|killed pet|alignment|ascension dump|game dump|minor achievement|spoiler|dump only|debug')),
+    sicknessKinds: setBitNamesInOrder(words('food poisoning|illness')), // SICK_VOMITABLE, SICK_NONVOMITABLE
     // mon.h mstate bits other than placement
     transitState: bitFlagObject({ bubbleMoving: 0x10, endgameFree: 0x20, endgameMigrating: 0x40, obliterate: 0x80, stillArriving: 0x100 }),
     // C goto_level() flags in u.utotype (do.c UTOTYPE_*)
@@ -1019,7 +1018,7 @@ const SPE_MAX = { corpse: 3, figurine: 3, statue: 7, egg: 2, towel: 7, candelabr
 // timer_ids()); the id is C's tid.  The queue is batched by owner: the global
 // and current-level timers first, then each stored level's in ledger order
 // (bundles are listed that way).  Import numbers seq down the queue.
-const TIMER_ACTIONS = vocab('timerAction');
+const TIMER_ACTIONS = words('rot organic|rot corpse|revive monster|zombify monster|burn object|hatch egg|transform figurine|shrink glob|melt ice');
 // Containers precede their contents in the native object chains.
 function visitObjects(list, visit, placement) {
     for (const o of list ?? []) {
@@ -1171,6 +1170,7 @@ function importObject(rec) {
     const o = importFields({ otyp, oclass: objects[otyp].oclass, corpsenm: NON_PM, spe: 0,
         ox: 0, oy: 0, where: OBJ_FREE, ocarry: null, ocontainer: null }, OBJECT, rec);
     if (o.oclass === GEM_CLASS) o.corpsenm = 0; // mkobj.c:977, loadstone count
+    if (Is_pudding(o)) o.corpsenm = monsterByKey('gray ooze') + otyp - GLOB_OF_GRAY_OOZE; // mkobj.c:967
     importFields(o, STATE_FIELDS[stateKind(otyp)] ?? [], rec);
     if (rec.historic) o.spe |= CORPSTAT_HISTORIC; // hack.h CORPSTAT_HISTORIC
     if (rec.laidByHero || rec.royalJellyUpgraded) o.spe = rec.laidByHero ? 1 : 2;
@@ -1287,7 +1287,7 @@ const MapColumns = [
         (l, v) => { if (v & 7) l.ladder = v & 7; if (v & WALL_INFO_BITS) l.wall_info |= v & WALL_INFO_BITS; }],
     ['room', null, (l) => (l.roomno >= ROOMOFFSET ? roomIdOf(l.roomno) : null),
         (l, v) => { if (v) l.roomno = roomnoOf(v); }],
-    maskColumn('roomMembershipSearch', 'roomno', -1, valued('roomMembershipSearch')),
+    maskColumn('roomMembershipSearch', 'roomno', -1, { 'diagonal neighbors': SHARED, 'all neighbors': SHARED_PLUS }),
     ['orientation', null, (l) => (l.horizontal ? 'horizontal' : hasOrientation(l) ? 'vertical' : null),
         (l, v) => { l.horizontal = v === 'horizontal'; }],
     ['wallMode', null, (l) => (isWall(l) || l.typ === SDOOR ? l.wall_info & WM_MASK : null),
@@ -1296,10 +1296,10 @@ const MapColumns = [
         (l, v) => { if (v) l.doormask = (l.doormask & D_TRAPPED) | DOOR_STATES[v]; }],
     ['ladderDirection', null, (l) => (l.typ === LADDER ? (l.ladder & LA_DOWN ? 'down' : 'up') : null),
         (l, v) => { if (v) l.ladder = v === 'down' ? LA_DOWN : LA_UP; }],
-    maskColumn('iceOrigin', 'icedpool', -1, valued('iceOrigin'), onTerrain(ICE)),
+    maskColumn('iceOrigin', 'icedpool', -1, { pool: ICED_POOL, moat: ICED_MOAT }, onTerrain(ICE)),
     maskColumn('altarAlignment', 'altarmask', AM_MASK, ALTAR_MASKS, onTerrain(ALTAR)),
     maskColumn('drawbridgeDirection', 'drawbridgemask', DB_DIR, { north: 0, south: 1, east: 2, west: 3 }, isDrawbridge),
-    maskColumn('drawbridgeSubstrate', 'drawbridgemask', DB_UNDER, valued('drawbridgeSubstrate'), isDrawbridge),
+    maskColumn('drawbridgeSubstrate', 'drawbridgemask', DB_UNDER, { moat: DB_MOAT, lava: DB_LAVA, ice: DB_ICE, floor: DB_FLOOR }, isDrawbridge),
     ['digDownAllowed', false, candigBit, setCandigBit],
     ['arborealSecretDoor', false, candigBit, setCandigBit],
     ...BIT_COLUMNS.map(([wire, member, bit, typ]) => [wire, false,
@@ -1514,7 +1514,7 @@ function importFakeCorridorCell({ position: [fx, fy], state }) {
 
 // dog.c migrate_to_level() parks the destination in mux/muy and the arrival
 // code, preferred spot and origin in mtrack[0..2].
-const ARRIVALS = vocab('migrationArrival');
+const ARRIVALS = words('random location|approximate coordinates|exact coordinates|up stairs|down stairs|up ladder|down ladder|branch stairs|magic portal|with hero');
 function exportMigration(m, rec) {
     const [code, near, from] = m.mtrack;
     Object.assign(rec, {

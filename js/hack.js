@@ -30,7 +30,7 @@ import { A_CON, PICK_ONE, is_pool_or_lava, is_pool, CQ_CANNED, CQ_REPEAT, CMDQ_K
 import { objects } from './mkobj.js';
 import { Known_wwalking, Known_lwalking } from './zap.js';
 import { pending_glyph_cursor, cls_flush_messages, m_at, vobj_at, covers_objects, object_glyph, trap_glyph, flush_screen, newsym, pline, update_topl, topl_more, display_nhwindow_message, wrap_topl, topl_rows, y_n, docrt, show_glyph_cell, terrain_background_glyph, getpos_is_feature_sym, getpos_find_feature, is_cmap_engraving_at, engraving_glyph, bg_attr, feel_location, canspotself, mimic_object_glyph, furniture_mimic_glyph, obj_is_generic, remember_topl, note_topl, Hallucination_u, remembered_glyph_otyp, terrain_glyph, displayed_doormask, You_feel, note_dec_prefix_msg, nh_delay_output } from './display.js';
-import { putstr_message } from './display.js';
+import { putstr_message, remembered_cell } from './display.js';
 import { do_screen_description, look_at_object, look_at_monster, decode_mixed, set_pager_deps, lookat, self_seen_suffix, trap_description, glyph_prefix_is_symset_meta } from './pager.js';
 import { mhidden_description } from './pager.js';
 import { MHID_PREFIX, MHID_ARTICLE, MHID_REGION } from './const.js';
@@ -4021,7 +4021,15 @@ function look_prefix_char(loc) {
 // byte-valued code point each).  redotoplin() sends a high first byte of a
 // putmixed() line through g_putch(): `cell` is what the capture shows there.
 function look_pick_description(x, y) {
+    // API.md §4 map_description farlook
+    const loc = game.level.at(x, y), d = game.level.mapDescriptions, k = `${x},${y}`, t = d?.[k], was = { ...loc };
+    if (t && loc.disp_ch === remembered_cell(loc.glyph, x, y)?.ch) {
+        d[k] = { text: t.text };
+        ({ ch: loc.disp_ch, decgfx: loc.disp_decgfx } = remembered_cell(loc.glyph, x, y) ?? {});
+    }
     const r = look_pick_description_raw(x, y);
+    if (t) d[k] = t;
+    Object.assign(loc, was);
     if (!r.text) return r;
     const utf8 = utf8_marker_bytes(r.text[0]), raw = utf8 ?? glyph_prefix_is_symset_meta(x, y);
     r.cell = !utf8 && raw ? r.text[0] : null;

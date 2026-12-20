@@ -1739,6 +1739,7 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     loc.disp_objglyph = undefined;
     if (loc.disp_reflection != null) loc.disp_reflection = undefined;
     loc.disp_hallucobj = 0;
+    loc.disp_pet = false;
     loc.disp_region = false;
     loc.disp_swallow = undefined;
     loc.disp_glyph_color = newColor;
@@ -2123,7 +2124,6 @@ export function background_glyph(loc, x, y) {
         if (Hallucination_u()) {
             const og = (obj.otyp === STATUE_OTYP)
                 ? halluc_statue_glyph() : random_obj_glyph();
-            if (obj_is_piletop(obj)) og.pile = true;
             if (obj.otyp === STATUE_OTYP && game.level?.flags?.hero_memory)
                 og.mem = random_obj_glyph();
             og.objotyp = 0;             /* remember_bg(): an OBJECT glyph (random one) */
@@ -2824,6 +2824,7 @@ function display_sensed_monster(x, y, mon, see_it) {
         : ((!see_it && game.flags?.use_inverse !== false) ? ATR_INVERSE : 0)
             || female_attr(mg.female);
     show_glyph_cell(x, y, mg.ch, mg.color, mg.dec, petAttr);
+    if (loc) loc.disp_pet = !!(game.flags?.hilite_pet && mon.mtame && !Hallucination_u() && M_AP_TYPE(mon) === M_AP_NOTHING);
     if (loc) loc.disp_monster = detect_monsters || mimic_sensed(mon) || !mimics_an_object(mon);
     if (M_AP_TYPE(mon) === M_AP_NOTHING || mimic_sensed(mon)) mon.meverseen = 1;
 }
@@ -2832,7 +2833,7 @@ function display_sensed_monster(x, y, mon, see_it) {
 // buffer here is the live display cell, so the old-glyph test is made around
 // newsym_core() and the announcement is queued (newsym() is synchronous; the
 // queue drains before the next topline message or key read, as notice_mon's).
-const DISP_FIELDS = ['disp_ch', 'disp_color', 'disp_decgfx', 'disp_attr', 'disp_dark',
+const DISP_FIELDS = ['disp_pet', 'disp_ch', 'disp_color', 'disp_decgfx', 'disp_attr', 'disp_dark',
                      'disp_monster', 'disp_warning', 'disp_hstatue', 'disp_trap', 'disp_objotyp',
                      'disp_hallucobj', 'disp_region', 'disp_objglyph', 'disp_reflection'];
 function snapDisp(loc) {
@@ -3123,6 +3124,7 @@ function newsym_core(x, y) {
                              && !(mon.mtame && !Hallucination_u())
                              && game.flags?.use_inverse !== false) ? ATR_INVERSE : 0;
             show_glyph_cell(x, y, mg.ch, mg.color, mg.dec, petAttr || detAttr);
+            loc.disp_pet = !!(game.flags?.hilite_pet && mon.mtame && !Hallucination_u() && M_AP_TYPE(mon) === M_AP_NOTHING);
             loc.disp_monster = detected || mimic_sensed(mon) || !mimics_an_object(mon);
             /* display_monster() M_AP_OBJECT arm: map_object() shows the disguise,
                an object glyph in gbuf even when hero_memory (no remembering) is off */
@@ -3335,6 +3337,14 @@ export async function docrt() {
 
 async function docrt_live() {
     if (!game.level) return;
+    /* show_glyph() compares glyphflags, not the attribute: a changed petattr
+       leaves an unchanged pet cell as it was drawn */
+    const pets = [];
+    for (let x = 1; x < COLNO; x++)
+        for (let y = 0; y < ROWNO; y++) {
+            const l = game.level.at(x, y);
+            if (l?.disp_pet) pets.push([l, l.disp_ch, l.disp_attr]);
+        }
     // C ref: display.c:1747 docrt_flags -> cls(), and cls() (display.c:2196)
     // opens with `display_nhwindow(WIN_MESSAGE, FALSE)` — pending toplines are
     // flushed (with their --More--) BEFORE the map is cleared and repainted.
@@ -3412,6 +3422,8 @@ async function docrt_live() {
     // C ref: display.c docrt -> see_monsters(), whose tail newsym()s the hero's
     // own square (which honours canspotself()).
     await see_monsters();
+    for (const [l, ch, attr] of pets)
+        if (l.disp_pet && l.disp_ch === ch) l.disp_attr = attr;
 }
 
 // C ref: role.c races[].mnum — PM_HUMAN, PM_ELF, PM_DWARF, PM_GNOME, PM_ORC,
@@ -4594,7 +4606,7 @@ function new_status_window() {
     game._statusFinalx = null;
     game._statusSnap = null;
     game._statusSnapLevel = null;
-    game.botlx = true;
+    game.botlx = game._statusUpdateAll = game._engineUpdateAll = true;
     if (game._ttyStatus) game._ttyStatus.win = null;
 }
 
