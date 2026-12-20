@@ -6,6 +6,7 @@
 // display.js/game_display.js; this file provides the coherent tty window
 // state and behavior that callers can move to incrementally.
 
+import { menuHeadAttr, menuHeadColor } from './menuattr.js';
 import { game, register_process_static } from './gstate.js';
 import { raw_print } from './rawprint.js';
 import { panic } from './panic.js';
@@ -185,9 +186,6 @@ let clipping = false;
 let clipx = 0, clipxmax = 0, clipy = 0, clipymax = 0;
 let vt_tile_current_window = -2;
 let calling_from_update_inventory = false;
-/* allmain.c:728 adjust_menu_promptstyle(WIN_INVEN, &iflags.menu_headings)
-   pushes the default menu_headings (ATR_INVERSE) down at startup. */
-let tty_menu_promptstyle = { color: NO_COLOR, attr: ATR_INVERSE };
 let tty_colormasks = null;
 let tty_condition_bits = 0;
 let hpbar_percent = 0, hpbar_crit_hp = 0;
@@ -1051,7 +1049,7 @@ export function tty_end_menu(window, prompt) {
         arr.unshift({ identifier: {}, count: -1, selected: false, itemflags: 0, selector: '',
             gselector: '', attr: ATR_NONE, color: NO_COLOR, str: '', glyphinfo: {}, next: null });
         arr.unshift({ identifier: {}, count: -1, selected: false, itemflags: 0, selector: '',
-            gselector: '', attr: tty_menu_promptstyle.attr, color: tty_menu_promptstyle.color,
+            gselector: '', attr: menuHeadAttr(), color: menuHeadColor(),
             str: prompt, glyphinfo: {}, next: null });
         setMenuArray(cw, arr);
         cw.nitems += 2;
@@ -1121,8 +1119,6 @@ export function tty_message_menu(let_, how, mesg) {
 
 export function tty_ctrl_nhwindow(_window, request, wri) {
     if (!wri) return null;
-    if (request === 'set_menu_promptstyle' || request === 2)
-        tty_menu_promptstyle = wri.fromcore?.menu_promptstyle || tty_menu_promptstyle;
     return wri;
 }
 

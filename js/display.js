@@ -5558,20 +5558,6 @@ export function remember_topl() {
     h.maxcol = h.maxrow = (h.maxrow + 1) % h.rows;
 }
 
-// C ref: do.c:1386 save_currentstate() (INSURANCE) -> savestateinlock() ->
-// savegamestate() -> save_msghistory() -> getmsghistory(TRUE) ->
-// msghistory_snapshot() -> remember_topl() with program_state.in_checkpoint.
-// Of the checkpoint's file writes, only that copy of the top line into the
-// ^P ring is game state.  savestateinlock() saves the game state only when
-// flags.ins_chkpt is on (save.c:440).
-export function checkpoint_msghistory() {
-    const ps = (game.program_state ??= {});
-    if (ps.in_checkpoint || !(game.flags?.ins_chkpt ?? true)) return;
-    ps.in_checkpoint = 1;
-    remember_topl();
-    ps.in_checkpoint = 0;
-}
-
 // C ref: topl.c:553 `static char **snapshot_mesgs` and msghistory_snapshot() —
 // copy the ring into a sequential oldest-first array.  A passive snapshot
 // (save) locks the ring so later remember_topl() calls cannot clobber what the
@@ -5913,7 +5899,8 @@ export function wrap_topl(msg) {
 // gt.toplines keeps only the word-wrap newlines, so history uses wrap_topl().
 export function topl_rows(msg) {
     const rows = [];
-    for (const ln of wrap_topl(msg)) {
+    const lines = wrap_topl(msg);
+    for (const ln of msg?.includes('\n') ? lines.flatMap(s => s.split('\n')) : lines) {
         if (ln.length < CO) { rows.push(ln); continue; }
         for (let i = 0; i < ln.length; i += CO - 1) rows.push(ln.slice(i, i + CO - 1));
     }
@@ -6323,7 +6310,7 @@ async function update_topl_core(bp, ctx) {
     // `notdied` is only ASSIGNED when all three conditions ahead of the strncmp
     // hold, so every "You die" special case is gated on the same three.
     const dieTestReached = (game._toplin === TOPLIN_NEED_MORE || game._winStop)
-        && wrap_topl(hiddenCur).length === 1
+        && hiddenCur && wrap_topl(hiddenCur).length === 1
         && n0 + hiddenCur.length + 3 < CO - 8;
     const isDeathMsg = dieTestReached && bp.startsWith('You die');
     const deathClearsStop = game._winStop && isDeathMsg;
@@ -6355,8 +6342,10 @@ async function update_topl_core(bp, ctx) {
     }
     // A line put there by pline() is equally unacknowledged (toplin ==
     // TOPLINE_NEED_MORE in C); see pline() for why that is tracked by text.
+    // topl.c update_topl(): show_topl() draws no-history text without
+    // setting gt.toplines. Page that text instead of appending to it.
     const softPending = !!cur && game._toplinSoft === cur;
-    if ((game._toplin === TOPLIN_NEED_MORE || softPending)
+    if ((game._toplin === TOPLIN_NEED_MORE || softPending) && hiddenCur
         && n0 + cur.length + 3 < CO - 8
         && !bp.startsWith('You die')) {
         note_topl_cells(cur + '  ' + bp, cur.length + 2);
@@ -6377,7 +6366,7 @@ async function update_topl_core(bp, ctx) {
     // C ref: topl.c update_topl():273 — `notdied` is ASSIGNED INSIDE the append
     // test above, so it stays non-zero whenever an earlier term short-circuits;
     // only a "You die" line that reached the strncmp makes it 0.
-    const notdied = !((game._toplin === TOPLIN_NEED_MORE || softPending)
+    const notdied = !((game._toplin === TOPLIN_NEED_MORE || softPending) && hiddenCur
                       && n0 + cur.length + 3 < CO - 8
                       && bp.startsWith('You die'));
     // A soft pline is just as unacknowledged as a hard topline in C.  The
@@ -7000,8 +6989,7 @@ function engraving_to_defsym(ep) {
 }
 function engraving_to_glyph(ep) { return cmap_to_glyph(engraving_to_defsym(ep)); }
 export { trap_to_glyph, engraving_to_glyph };
-// C ref: display.h:640..659 objnum_to_glyph / *num_to_glyph(mnum, gnd).
-function objnum_to_glyph(onum) { return (objects[onum]?.mod_like ?? onum) + GLYPH_OBJ_OFF; }
+// C ref: display.h:640..659 *num_to_glyph(mnum, gnd).
 function monnum_to_glyph(mnum, gnd) {
     return mnum + ((gnd === MALE_D) ? GLYPH_MON_MALE_OFF : GLYPH_MON_FEM_OFF);
 }

@@ -43,7 +43,8 @@ import { display_text_window } from './pager.js';
 import { S_vwall } from './symbols.js';
 import { rogue_symset } from './display.js';
 import { NHW_MENU, ARM, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, NH_BASIC_COLOR } from './const.js';
-import { ATR_INVERSE, ATR_NONE, NO_COLOR } from './terminal.js';
+import { ATR_NONE, NO_COLOR } from './terminal.js';
+import { menuHeadAttr, menuHeadColor } from './menuattr.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import {
     fill_glyphid_cache, free_glyphid_cache, glyphid_cache_status,
@@ -1615,7 +1616,7 @@ export async function wiz_custom() {
             ? 'glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8'
             : '    glyph  glyph identifier                        '
               + '     sym   clr customcolor unicode utf8';
-        wt.tty_add_menu(win, wiz_nul_glyphinfo, {}, 0, 0, ATR_INVERSE, NO_COLOR,
+        wt.tty_add_menu(win, wiz_nul_glyphinfo, {}, 0, 0, menuHeadAttr(), menuHeadColor(),
                         heading, MENU_ITEMFLAGS_NONE);
         bufa = `${wizcustom}: colorcount=${game.iflags?.colorcount ?? 256} ${
             sv.name ? sv.name : 'default'}`;

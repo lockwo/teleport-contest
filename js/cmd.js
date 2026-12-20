@@ -8,7 +8,7 @@
 import { Levitation_hero, Swimming_hero, Passes_walls_hero, uteetering_at_seen_pit, uescaped_shaft, Fumbling_hero } from './youprop.js';
 import { worm_cross } from './worm.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
-import { extensionBump, extensionDoorMessage, extensionStep, extensionPickLock, extensionEvent, waterSupport } from './extensions.js';
+import { extensionBump, extensionDoorMessage, extensionStep, extensionPickLock, extensionEvent, extension_water_support_at } from './extensions.js';
 import { branchWaterName, sokoName } from './extension-branch.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import { maybe_adjust_hero_bubble, water_friction } from './mkmaze.js';
@@ -535,7 +535,7 @@ function Is_qstart(uz) {
 // Water-walking/lava-walking boots and Underwater are never worn/reached by
 // the corpus, so those branches just don't fire.
 async function swim_move_danger(x, y) {
-    if (game.extensions?.branch && waterSupport(x, y)) return false;
+    if (game.extensions?.branch && extension_water_support_at(x, y)) return false;
     const u = game.u;
     const loc = game.level?.at(x, y);
     const typ = loc ? loc.typ : STONE;
@@ -932,7 +932,6 @@ export async function rhack(key) {
     // A nonzero key is moveloop_core's count repeat of the previous command.
     const countRepeat = key !== 0;
     const repeatingCommand = !!game.in_doagain;
-    const hadForcefight = !!game.context?.forcefight;
     // A #travel/#retravel that picked a destination returned ECMD_TIME in C, so rhack() runs no
     // reset_cmd_vars() (forcefight survives) even when its first step was refused ("Pardon me").
     let travelTimed = false;
@@ -1151,6 +1150,8 @@ export async function rhack(key) {
     // C ref: cmd.c:3690 — "handle most movement commands" clears travel state
     // after the key is read; set_move_cmd()/reset_cmd_vars() clear it again.
     game.context.travel = game.context.travel1 = 0;
+    // A Livesnap import can replace the command context during nhgetch().
+    const hadForcefight = game.context.forcefight;
 
     // Entries getobj()/getdir() append to CQ_REPEAT while this command runs
     // sit behind this index; C queues the command first, so they are moved
@@ -7868,7 +7869,7 @@ export async function makemap_prepost(pre, wiztower) {
         await flush_screen(1);
         await deliver_splev_message();   /* level entry */
         await check_special_room(false); /* room entry */
-        await (await import('./do.js')).insurance_checkpoint(); /* cmd.c:1069-1071 save_currentstate() */
+        await (await import('./do.js')).save_currentstate();
     }
 }
 function cmd_on_level(a, b) {

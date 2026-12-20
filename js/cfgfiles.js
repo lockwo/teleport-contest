@@ -167,7 +167,6 @@ export const sysopt = {
     dumplogfile: null,          /* #ifdef DUMPLOG — off (config.h:669) */
     env_dbgfl: 0,
     maxplayers: 0,
-    maxrerollrate: 0,
     seduce: 1,                  /* compiled in, so default on */
     check_save_uid: 1,
     check_plname: 0,
@@ -520,19 +519,6 @@ export function cnf_line_MAXPLAYERS(bufp) {
     return true;
 }
 
-// C ref: cfgfiles.c cnf_line_MAX_REROLL_RATE(): rerolls per second allowed
-// before newgame() asks for confirmation; 0 = unlimited.
-export function cnf_line_MAX_REROLL_RATE(bufp) {
-    let n = atoi(bufp);
-
-    if (n < 0 || n > 255) {
-        config_error_add('Illegal value in MAX_REROLL_RATE (maximum is 255)');
-        n = 10;
-    }
-    sysopt.maxrerollrate = n;
-    return true;
-}
-
 // C ref: cfgfiles.c:954.  Note the asymmetry with the message: the floor is 1
 // but the replacement value is 0.
 export function cnf_line_PERSMAX(bufp) {
@@ -700,43 +686,6 @@ export function can_read_file(filename) {
     return vfsReadFile(filename) !== null;
 }
 
-// ---------------------------------------------------------------------------
-// C ref: cfgfiles.c:1291 config_line_stmt[] — the CNFL_S (syscnf_only) rows,
-// [name, minimum match length, handler].  js/options.js's CONFIG_LINE_STMT
-// holds the CNFL_N rows; these are the ones it drops.  Kept as data so the
-// lengths can be checked against the C table directly.
-export const CONFIG_LINE_STMT_SYSCF = [
-    ['WIZARDS', 7, cnf_line_WIZARDS],
-    ['SHELLERS', 8, cnf_line_SHELLERS],
-    ['MSGHANDLER', 9, cnf_line_MSGHANDLER],
-    ['EXPLORERS', 7, cnf_line_EXPLORERS],
-    ['DEBUGFILES', 5, cnf_line_DEBUGFILES],
-    ['DUMPLOGFILE', 7, cnf_line_DUMPLOGFILE],
-    ['GENERICUSERS', 12, cnf_line_GENERICUSERS],
-    ['BONES_POOLS', 10, cnf_line_BONES_POOLS],
-    ['SUPPORT', 7, cnf_line_SUPPORT],
-    ['RECOVER', 7, cnf_line_RECOVER],
-    ['CHECK_SAVE_UID', 14, cnf_line_CHECK_SAVE_UID],
-    ['CHECK_PLNAME', 12, cnf_line_CHECK_PLNAME],
-    ['SEDUCE', 6, cnf_line_SEDUCE],
-    ['HIDEUSAGE', 9, cnf_line_HIDEUSAGE],
-    ['MAXPLAYERS', 10, cnf_line_MAXPLAYERS],
-    ['MAX_REROLL_RATE', 10, cnf_line_MAX_REROLL_RATE],
-    ['PERSMAX', 7, cnf_line_PERSMAX],
-    ['PERS_IS_UID', 11, cnf_line_PERS_IS_UID],
-    ['ENTRYMAX', 8, cnf_line_ENTRYMAX],
-    ['POINTSMIN', 9, cnf_line_POINTSMIN],
-    ['MAX_STATUENAME_RANK', 10, cnf_line_MAX_STATUENAME_RANK],
-    ['LIVELOG', 7, cnf_line_LIVELOG],
-    ['PANICTRACE_LIBC', 15, cnf_line_PANICTRACE_LIBC],
-    ['PANICTRACE_GDB', 14, cnf_line_PANICTRACE_GDB],
-    ['CRASHREPORTURL', 13, cnf_line_CRASHREPORTURL],
-    ['GDBPATH', 7, cnf_line_GDBPATH],
-    ['GREPPATH', 7, cnf_line_GREPPATH],
-    ['ACCESSIBILITY', 13, cnf_line_ACCESSIBILITY],
-    ['PORTABLE_DEVICE_PATHS', 8, cnf_line_PORTABLE_DEVICE_PATHS],
-];
-
 // C ref: cfgfiles.c:1385 `static boolean
 // disregarded_config_lines[SIZE(config_line_stmt)]`, indexed by
 // config_line_stmt[] position.  CAVEAT for whoever wires the heed/disregard
@@ -767,7 +716,7 @@ export function disregard_this_config_statement(statement_idx) {
 }
 
 // C ref: cfgfiles.c:1994..2005.
-export function clear_ignore_errors_on_unmatched() {
+export function clear_ignore_errors_on_unmatch() {
     ignore_errors_on_unmatched = false;
 }
 
@@ -1115,7 +1064,7 @@ export function rcfile_interface_options(result) {
     unported('options.c heed_all_options()');
     unported('options.c disregard_this_option(opt_windowtype)');
     unported('options.c disregard_this_option(opt_soundlib)');
-    clear_ignore_errors_on_unmatched();
+    clear_ignore_errors_on_unmatch();
     ignore_statement_errors = false;
 }
 

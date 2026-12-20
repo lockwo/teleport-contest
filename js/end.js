@@ -856,6 +856,7 @@ export async function doquit() {
             u.usleep = 0;
         }
         if (abandon_tutorial) {
+            await (await import('./options.js')).rcfile_mention_decor();
             const { schedule_goto } = await import('./do.js');
             const { UTOTYPE_ATSTAIRS } = await import('./const.js');
             schedule_goto(u.ucamefrom, UTOTYPE_ATSTAIRS, 'Resuming regular play.', null);

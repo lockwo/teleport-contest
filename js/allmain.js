@@ -31,8 +31,7 @@ import { mflags1_of, M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE }
     from './monflags_data.js';
 import { dosounds } from './sounds.js';
 import { age_spells } from './spell.js';
-import { newuhs, paranoid_query } from './eat.js';
-import { sysopt } from './cfgfiles.js';
+import { newuhs } from './eat.js';
 import { reset_eat } from './eat.js';
 import { adj_erinys } from './makemon.js';
 import { find_ac, u_init_skills_discoveries, moveloop_preamble_startup,
@@ -44,7 +43,7 @@ import { Unaware,
          ROLE_MALE, ROLE_FEMALE, NORMAL_SPEED, A_STR, A_WIS, A_INT, A_DEX, A_CON,
     SLT_ENCUMBER, MOD_ENCUMBER, HVY_ENCUMBER, EXT_ENCUMBER,
     A_ORIGINAL, A_CURRENT, Upolyd,
-    Is_waterlevel, Is_airlevel, ismnum, POLY_NOFLAGS, TT_LAVA, In_endgame, TIMEOUT, INTRINSIC, WRITING,
+    Is_waterlevel, Is_airlevel, ismnum, POLY_NOFLAGS, TT_LAVA, In_endgame, TIMEOUT, INTRINSIC,
     is_pool } from './const.js';
 import { near_capacity, reroll_menu, setnotworn, freeinv, clear_splitobjs, worn_extrinsic, Slow_digestion, paintMenuLine, Breathless_hero } from './invent.js';
 import { describe_decor } from './invent.js';
@@ -143,7 +142,7 @@ function welcomeMessage() {
 }
 
 // C ref: allmain.c newgame()
-export async function newgame(rc) {
+export async function newgame() {
     const g = game;
     // C ref: allmain.c newgame() `notice_mon_off()` — welcome messages come
     // before any monster is noticed; notice_mon_on() follows welcome(TRUE).
@@ -277,13 +276,13 @@ export async function newgame(rc) {
     // C ref: allmain.c newgame() u_init_inventory_attrs() — role/race
     // attributes and starting inventory, after makedog().
     u_init_inventory_attrs();
-    await newgame_real(rc);
+    await newgame_real();
 }
 
 // Game start for roles whose real u_init ran (wizard/knight): render
 // the real role/attrs/HP/Pw/AC, the legacy legend (if enabled) and the
 // welcome line.  C ref: allmain.c newgame() lines ~815-843.
-async function newgame_real(rc) {
+async function newgame_real() {
     const g = game;
     const mnum = gameRoleMnum();
     const role = roles[game.initrole];
@@ -294,8 +293,6 @@ async function newgame_real(rc) {
     // undefined and every female hero got the male rank ("Plunderer" for an orc
     // Barbarian where C says "Plunderess").
     g.flags = g.flags || {};
-    // options.c:7352 defers mention_decor until after the tutorial query.
-    const mentionDecor = g.flags.mention_decor;
     g.flags.mention_decor = false;
     if (g.flags.female === undefined) g.flags.female = (game.initgend === 1);
 
@@ -355,32 +352,8 @@ async function newgame_real(rc) {
     status_hold('bareh', true);
     bot_snapshot(true);
 
-    // C ref: allmain.c:817-823 — the OPTIONS=reroll confirm-or-reroll menu,
-    // right after the first post-mklev bot() and before u_init_skills_
-    // discoveries()/the legend pager below.  u_init_inventory_attrs() is
-    // already a full, faithful port of C's own reroll body (init_attr(75) +
-    // vary_init_attr() re-rolls St/Dx/Co/In/Wi/Ch, u_init_role()/u_init_race()
-    // clears and regenerates starting inventory), so re-running it here is
-    // the whole reroll, matching C exactly.
-    let last_reroll_time = Math.floor(Date.now() / 1000), cur_reroll_time;
-    let rerolls_this_second = 0;
-    reroll: while (g.u.uroleplay?.reroll && await reroll_menu()) {
-        if (sysopt.maxrerollrate > 0) {
-            for (;;) {
-                cur_reroll_time = Math.floor(Date.now() / 1000);
-                if (last_reroll_time !== cur_reroll_time) {
-                    last_reroll_time = cur_reroll_time;
-                    rerolls_this_second = 1;
-                    break;
-                }
-                if (rerolls_this_second < sysopt.maxrerollrate) {
-                    ++rerolls_this_second;
-                    break;
-                }
-                if (!await paranoid_query(true, 'Continue rerolling?'))
-                    break reroll;
-            }
-        }
+    // allmain.c:817-823: reroll attributes and inventory before initializing skills.
+    while (g.u.uroleplay?.reroll && await reroll_menu()) {
         g.u.uroleplay.numrerolls = (g.u.uroleplay.numrerolls | 0) + 1;
         u_init_inventory_attrs();
         await bot();
@@ -400,12 +373,8 @@ async function newgame_real(rc) {
         await com_pager_legacy();
     }
 
-    // C ref: allmain.c newgame():837-838 save_currentstate() under INSURANCE.
-    // savelev(WRITING) purges detached monsters before writing the chain and
-    // resets each engraving's text pointer to its buffer start.
-    mark_level_saved(true);
-    if (game.iflags?.purge_monsters) await (await import('./mon.js')).dmonsfree();
-    await (await import('./engrave.js')).save_engravings(WRITING);
+    g.program_state.something_worth_saving = 1;
+    await (await import('./do.js')).save_currentstate();
 
     // C ref: allmain.c:914 and pline.c:239-274. The greeting's pline owns
     // the flush. A hidden greeting must leave the published pre-AC status
@@ -495,9 +464,8 @@ async function newgame_real(rc) {
     // displayed; showing that menu flushes the pending top-line message,
     // which forces its "--More--" first (if not already acknowledged).
     if (!(await maybe_do_tutorial(preambleShownMore)) && find_level('tut-1'))
-        await rcfile_mention_decor(rc); // allmain.c:588
-    await rcfile_mention_decor(rc); // allmain.c:601
-    if (mentionDecor !== undefined) g.flags.mention_decor = mentionDecor;
+        await rcfile_mention_decor(); // allmain.c:588
+    await rcfile_mention_decor(); // allmain.c:601
 }
 
 // C ref: allmain.c moveloop_preamble() — the new-game moon-phase /
@@ -589,8 +557,6 @@ async function enter_tutorial_level() {
     // tutorial_enter() -> nh.gamestate() BEFORE the level is made and before the
     // Tourist's new-level more_experienced(): the saved copy of `u` (restored
     // verbatim on tutorial exit) must not include the tutorial's XP.
-    // C saves the hero while the tutorial transfer is still pending.
-    (await import('./do.js')).schedule_goto(g._tutorial_dest, 0);
     await sequester_inventory_for_tutorial();
     // C ref: do.c:1637,1642 goto_level() vision_recalc(2) and update_mlstmv() before savelev() of the
     // level being left (whose lastseentyp genTutorialLevel() already set aside): the hero's starting
@@ -625,7 +591,6 @@ async function enter_tutorial_level() {
     // Now u.uz officially becomes the tutorial level (status -> "Tutorial:1").
     const dest = g._tutorial_dest || { dnum: g.tutorial_dnum, dlevel: 1 };
     g.u.uz = { dnum: dest.dnum, dlevel: dest.dlevel };
-    g.u.utotype = 0;
     // C ref: do.c:1697 goto_level() — the deepest level reached in this dungeon.
     const dng = g.dungeons?.[dest.dnum];
     if (dng && dest.dlevel > (dng.dunlev_ureached | 0)) dng.dunlev_ureached = dest.dlevel;

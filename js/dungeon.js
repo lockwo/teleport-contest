@@ -1405,7 +1405,7 @@ function overview_count_feat(lst, pred) {
 // their shared alignment, collapsing to MSA_NONE the moment two mapped altars
 // disagree.  Kept separate from overview_count_feat() because the alignment
 // has to be folded in per cell, before the count saturates.
-function overview_altars(level, lst) {
+function overview_altars(level, lst, astral) {
     let naltar = 0, msalign = MSA_NONE;
     for (let x = 1; x < COLNO; x++) {
         for (let y = 0; y < ROWNO; y++) {
@@ -1414,7 +1414,8 @@ function overview_altars(level, lst) {
             // rm.h unions altarmask with flags, and this port writes whichever
             // of the two the creating call site used (display.c's own ALTAR arm
             // reads them the same way).
-            const atmp = Amask2msa((loc.altarmask ?? loc.flags ?? 0) | 0);
+            const atmp = astral && ((loc.seenv | 0) & SVALL) !== SVALL ? MSA_NONE
+                : Amask2msa((loc.altarmask ?? loc.flags ?? 0) | 0);
             if (!naltar) msalign = atmp;
             else if (msalign !== atmp) msalign = MSA_NONE;
             if (naltar < 3) naltar++;
@@ -1598,7 +1599,7 @@ export async function build_overview_lines(final = 0, how = 0) {
             nsink: overview_count_feat(lst, IS_SINK),
             ngrave: overview_count_feat(lst, IS_GRAVE),
             ntree: overview_count_feat(lst, (t) => t === TREE),
-            ...overview_altars(level, lst),
+            ...overview_altars(level, lst, Is_astralevel(p)),
         } : { nthrone: 0, nfount: 0, nsink: 0, ngrave: 0, ntree: 0,
               naltar: 0, msalign: MSA_NONE };
         const ms = game._mapseen?.[p.ledger] || null;

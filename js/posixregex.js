@@ -146,9 +146,9 @@ export function ere_compile(pattern) {
         // the referenced group. The lookahead at the reference checks it.
         source = source.replace(/\(\?<g(\d+)>/g, (s, n) => refs.has(+n)
             ? s + `(?=[^\\x00]*(?<p${n}>\\x00))` : s);
-        const re = new RegExp('^[^\\x00]*?(?:' + source + ')');
-        return { regex: { test: (s) => re.test(cstring(s) + '\0') } };
+        source = '^[^\\x00]*?(?:' + source + ')';
     }
     const re = new RegExp(source);
-    return { regex: { test: (s) => re.test(cstring(s)) } };
+    const terminator = refs.size ? '\0' : '';
+    return { regex: { test: (s) => re.test(cstring(s) + terminator) } };
 }

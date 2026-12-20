@@ -508,28 +508,6 @@ function Sfi_ulong(nhfp, _tag) {
     return v == null ? 0 : v;
 }
 
-// C ref: rumors.c:598 save_oracles(nhfp) — svo.oracle_cnt then that many
-// svo.oracle_loc[] offsets; the FREEING pass drops the table and clears
-// go.oracle_flg so a later outoracle() re-runs init_oracles().
-export function save_oracles(nhfp) {
-    const o = game.oracles ?? { cnt: 0, loc: [] };  /* not loaded until the first outoracle() */
-
-    if (update_file(nhfp)) {
-        Sfo_ulong(nhfp, o.cnt, 'oracle-oracle_cnt');
-        if (o.cnt) {
-            for (let i = 0; i < o.cnt; ++i)
-                Sfo_ulong(nhfp, o.loc[i], 'oracle-oracle_loc');
-        }
-    }
-    if (release_data(nhfp)) {
-        if (o.cnt) {
-            o.cnt = 0;
-            game.oracle_flg = 0;
-        }
-        if (o.loc) o.loc.length = 0;
-    }
-}
-
 // C ref: rumors.c:623 restore_oracles(nhfp) — reload the table and set
 // go.oracle_flg so init_oracles() is not called again.
 export function restore_oracles(nhfp) {

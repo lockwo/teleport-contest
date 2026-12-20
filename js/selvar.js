@@ -37,13 +37,13 @@ export function match_maptyps(typ, levltyp) {
     return true;
 }
 
-// C ref: struct selectionvar.  map[] stores (value + 1), so a freshly
-// allocated (memset 1) selection reads back as all-zero/empty.
+// C ref: struct selectionvar. The map stores signed bytes of value + 1,
+// so a fresh selection is all ones and a point of -1 occupies a zero byte.
 export class Selection {
     constructor() {
         this.wid = COLNO;
         this.hei = ROWNO;
-        this.map = new Uint8Array(COLNO * ROWNO).fill(1);
+        this.map = new Int8Array(COLNO * ROWNO).fill(1);
         this.bounds = { lx: COLNO, ly: ROWNO, hx: 0, hy: 0 };
         this.bounds_dirty = false;
     }
@@ -54,12 +54,12 @@ export function selection_new() {
 }
 
 export function selection_clone(sel) {
-    const t = new Selection();
+    const t = Object.create(Selection.prototype);
     t.wid = sel.wid;
     t.hei = sel.hei;
     t.bounds = { ...sel.bounds };
     t.bounds_dirty = sel.bounds_dirty;
-    t.map = Uint8Array.from(sel.map);
+    t.map = sel.map.slice();
     return t;
 }
 
@@ -88,8 +88,7 @@ export function selection_getpoint(x, y, sel) {
 export function selection_setpoint(x, y, sel, c) {
     if (!sel || !sel.map) return;
     if (x < 0 || y < 0 || x >= sel.wid || y >= sel.hei) return;
-    const v = c ? 1 : 0;
-    if (v) {
+    if (c) {
         if (sel.bounds.lx > x) sel.bounds.lx = x;
         if (sel.bounds.ly > y) sel.bounds.ly = y;
         if (sel.bounds.hx < x) sel.bounds.hx = x;
@@ -97,7 +96,7 @@ export function selection_setpoint(x, y, sel, c) {
     } else if (selection_getpoint(x, y, sel)) {
         sel.bounds_dirty = true;
     }
-    sel.map[sel.wid * y + x] = v + 1;
+    sel.map[sel.wid * y + x] = c + 1;
 }
 
 // C ref: selvar.c selection_recalc_bounds().  Note the C quirk faithfully kept

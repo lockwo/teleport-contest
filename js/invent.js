@@ -7,7 +7,7 @@ import { undo_vars } from './undo.js';
 import { branchWaterName, dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
 import { panic } from './panic.js';
-import { ONAME, has_oname, setONAME } from './const.js';
+import { ONAME, has_oname, setONAME, BUFSZ } from './const.js';
 
 import { s_suffix, plur, letter } from './hacklib.js';
 import { find_mac as worn_find_mac, clear_bypasses, bypass_obj } from './worn.js';
@@ -948,6 +948,13 @@ function same_price(obj1, obj2) {
 function fmon_list() { return game.level?.monsters || game.fmon || []; }
 function nmon_after(m) { const l = fmon_list(); const i = l.indexOf(m); return i >= 0 && i + 1 < l.length ? l[i + 1] : null; }
 function obj_to_any(obj) { return obj; }
+function clear_tin(obj) {
+    const tin = game.context?.tin;
+    if (tin?.tin === obj) {
+        tin.tin = null;
+        tin.o_id = 0;
+    }
+}
 export function obfree(obj, merge) {
     removeObjectFromAllInventories(obj);
     if (obj.otyp === LEASH && obj.leashmon) {
@@ -961,6 +968,7 @@ export function obfree(obj, merge) {
         /* C: food_disappears(obj) */
         const vic = game.context?.victual;
         if (vic && obj === vic.piece) game.context.victual = { piece: null, o_id: 0 };
+        clear_tin(obj);
         if (obj.timed) clear_object_timer(obj);
     }
     if (obj.oclass === SPBOOK_CLASS) book_disappears(obj);
@@ -3800,11 +3808,7 @@ export function freeinv_core(obj) {
     if (obj.otyp === LOADSTONE) curse(obj);
     else if (confers_luck(obj)) { set_moreluck(); game.botl = true; }
     else if (obj.otyp === FIGURINE && obj.timed) stop_object_timer(obj, FIG_TRANSFORM);
-    /* C ref: invent.c freeinv_core(): `if (obj == svc.context.tin.tin)` clear */
-    if (game.context?.tin?.tin === obj) {
-        game.context.tin.tin = null;
-        game.context.tin.o_id = 0;
-    }
+    clear_tin(obj);
     return invoke_off;
 }
 
@@ -6451,7 +6455,9 @@ function will_weld(obj) { return will_weld_dw(obj); }
 export function aobjnam(obj, verb) {
     let bp = cxname(obj);
     if ((obj.quan || 1) !== 1) bp = `${obj.quan} ${bp}`;
-    return verb ? `${bp} ${otense(obj, verb)}` : bp;
+    if (!verb) return bp;
+    const vt = otense(obj, verb);
+    return `${bp.slice(0, BUFSZ - 2 - vt.length)} ${vt}`;
 }
 export function yobjnam(obj, verb) {
     const s = aobjnam(obj, verb);
@@ -12667,6 +12673,8 @@ export async function dounpaid(count, floorcount, buriedcount) {
         }
     }
 
+    // C's unpaid_cost() reports a missing bill while building the rows.
+    await flush_impossibles();
     if (count > 0) await tty_text_window(lines);
 }
 

@@ -16,10 +16,10 @@ const bridgeWall = { [DB_NORTH]:[0,-1], [DB_SOUTH]:[0,1], [DB_EAST]:[1,0], [DB_W
 const launchPoints = trap => [trap.launch, trap.launch2, trap.teledest];
 const openGround = new Set([S_stone, S_room, S_darkroom, S_corr, S_litcorr]);
 
-function displaysOpenGround(loc, x, y) {
+function displaysOpenGround(loc, heroOnCell) {
     // Memory identifies the native glyph beneath a projected landmark. It
     // does not identify a creature, reflection or transient overlay above it.
-    if (u_at(x, y) || loc.disp_monster || loc.disp_warning || loc.disp_region
+    if (heroOnCell || loc.disp_monster || loc.disp_warning || loc.disp_region
         || loc.disp_objotyp || loc.disp_hstatue || loc.disp_trap
         || loc.disp_reflection != null) return false;
     const rg = loc.remembered_glyph;
@@ -125,13 +125,13 @@ export async function permuteRectangles(rectangles, order, options = {}) {
             const isHero = u_at(r.x + x, r.y + y);
             hero ||= isHero;
             cells.push({x,y,loc,ch:loc.disp_ch??' ',color:loc.disp_color,dec:loc.disp_decgfx,attr:loc.disp_attr,dark:loc.disp_dark,
-                pile:loc.disp_pile,open:displaysOpenGround(loc,r.x+x,r.y+y)});
+                pile:loc.disp_pile,open:displaysOpenGround(loc,isHero)});
         }
-        return {r,cells,hero,terrain,d:deltas[i],open:cells.every(c=>c.open)};
+        const d = deltas[i];
+        return {r,cells,hero,moving:terrain && !!(d.x || d.y),d,open:cells.every(c=>c.open)};
     });
-    const moving=images.filter(im=>(im.d.x||im.d.y)&&im.terrain);
+    const moving = images.filter(im => im.moving);
     if(moving.length) {
-        const footprints = new Set(moving);
         const landing = new Map(moving.map(im => [at(im.r.x + im.d.x, im.r.y + im.d.y), im]));
         await display_nhwindow_message();
         const previous=new Set();
@@ -147,13 +147,13 @@ export async function permuteRectangles(rectangles, order, options = {}) {
                 if (isok(x,y)) { paintCell(x,y,c); previous.add(y * COLNO + x); }
             }
         };
-        const background = moving.filter(im => im.open && !im.hero);
-        const foreground = moving.filter(im => !im.open || im.hero).sort((a,b) => Number(a.hero) - Number(b.hero));
+        const background = moving.filter(im => im.open);
+        const foreground = moving.filter(im => !im.open).sort((a,b) => Number(a.hero) - Number(b.hero));
         for(let frame=0;frame<frames;frame++) {
             progress+=steps?.[frame]??step;
             for(const key of previous) {
                 const x = key % COLNO, y = Math.floor(key / COLNO), i = at(x, y);
-                if (!footprints.has(images[i])) {
+                if (!images[i]?.moving) {
                     if (map.flags?.hero_memory) show_remembered_glyph_at(x,y);
                     else {
                         // Without hero memory the regular flash restorer queries

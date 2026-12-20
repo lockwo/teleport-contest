@@ -1849,7 +1849,6 @@ export async function use_pole(obj, autohit) {
             return ECMD_OK;
         }
 
-        await _uhitm.check_caitiff(mtmp);
         game.notonhead = (game.bhitpos.x !== mtmp.mx || game.bhitpos.y !== mtmp.my);
 
         /* Snickersnee allows one free hit from a distance per turn */
@@ -4706,7 +4705,6 @@ export async function use_grapple(obj) {
             if (game.flags) game.flags.confirm = false;
             await A.uhitm.attack_checks(mtmp, game.uwep);
             if (game.flags) game.flags.confirm = save_confirm;
-            await A.uhitm.check_caitiff(mtmp);
             await A.invent.thitmonst(mtmp, game.uwep);
             return ECMD_TIME;
         }
