@@ -772,7 +772,8 @@ const _NAME_TO_PMIDX = (() => {
     }
     return m;
 })();
-const nativeMonsterNames = new Set(Array.from(_NAME_TO_PMIDX.keys(), n => n.toLowerCase()));
+const nativeMonsterNames = new Map(Array.from(_NAME_TO_PMIDX.keys(), n => [n.toLowerCase(), n]));
+export function canonicalMonsterName(name) { return nativeMonsterNames.get(name.toLowerCase()) ?? name; }
 export function hasNativeMonsterName(name) { return nativeMonsterNames.has(name.toLowerCase()); }
 // C ref: include/monflag.h enum mgender { MALE, FEMALE, NEUTRAL }.
 export const MGEND_MALE = 0, MGEND_FEMALE = 1, MGEND_NEUTRAL = 2;

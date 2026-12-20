@@ -1551,7 +1551,7 @@ export async function hurtle_step(arg, x, y) {
     await check_special_room(false);
 
     const pool = is_pool_at(x, y);
-    const supported = pool && game.extensions?.branch && (await import('./extensions.js')).waterSupport(x, y);
+    const supported = pool && game.extensions?.branch && (await import('./extensions.js')).extension_water_support_at(x, y);
     if (supported && u.uinwater) await (await import('./do.js')).set_uinwater(0);
     if (pool && !u.uinwater && !supported) {
         const { Is_waterlevel } = await import('./const.js');

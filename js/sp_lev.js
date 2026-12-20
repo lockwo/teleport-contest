@@ -72,7 +72,7 @@ import { mkgold, mksobj, mksobj_at, set_corpsenm, obj_resists_rng,
          GEM_CLASS, COIN_CLASS, stop_object_timer,
          start_object_timer, start_level_timer, stamp_fobj } from './mkobj.js';
 import { MEATBALL, MEAT_STICK, ENORMOUS_MEATBALL, MEAT_RING, GLASS } from './mkobj.js';
-import { monster_by_pmidx, name_to_pmidx, makemon,
+import { monster_by_pmidx, name_to_pmidx, canonicalMonsterName, makemon,
          mkclass, mkclass_aligned, mm_mon_at, mongets_pub,
          name_gender_hint, MGEND_NEUTRAL, MM_ASLEEP, MM_NOGRP,
          set_mimic_sym, propagate, mpickobj, set_malign,
@@ -3833,11 +3833,19 @@ export function vly_object({ otyp = null, oclass = null, montype = null }) {
     else if (oclass != null) otmp = mkobj_at(oclass, x, y, true);
     else otmp = mkobj_at(0 /* RANDOM_CLASS */, x, y, true);
     if (otmp && montype != null) {
-        const pmidx = name_to_pmidx(montype);
+        const pmidx = name_to_pmidx(canonicalMonsterName(montype));
         if (pmidx >= 0) set_corpsenm(otmp, pmidx);
     }
     if (otmp) { des_object_defaults(otmp); stackobj(otmp); }
     return otmp;
+}
+
+function montype_gender(obj, name) {
+    const gender = name_gender_hint(name);
+    if (gender === MALE) return CORPSTAT_MALE;
+    if (gender === FEMALE) return CORPSTAT_FEMALE;
+    obj.spe = 0;
+    return 0;
 }
 
 // C ref: sp_lev.c:3694-3744 lspo_object(): a gendered species name sets
@@ -3848,16 +3856,7 @@ export function splev_table_spe(otmp, { historic = 0, male = 0, female = 0, mont
     if (t === STATUE || t === CORPSE || t === otyp_by_name('figurine')) {
         let lflags = (historic ? CORPSTAT_HISTORIC : 0)
             | (male ? CORPSTAT_MALE : 0) | (female ? CORPSTAT_FEMALE : 0);
-        if (montype) {
-            const name = montype.toLowerCase();
-            const pm = monster_by_pmidx(name_to_pmidx(name));
-            if (pm?.name?.toLowerCase() === name) otmp.spe = 0;
-            else {
-                const gender = name_gender_hint(name);
-                if (gender === MALE) lflags |= CORPSTAT_MALE;
-                else if (gender === FEMALE) lflags |= CORPSTAT_FEMALE;
-            }
-        }
+        if (montype?.length > 1) lflags |= montype_gender(otmp, canonicalMonsterName(montype));
         if (lflags) otmp.spe = lflags;
     } else if (t === otyp_by_name('egg')) otmp.spe = laid_by_you ? 1 : 0;
     else if (t === otyp_by_name('tin'))
@@ -4199,7 +4198,7 @@ export function splev_object_at({ otyp = null, oclass = null, montype = null,
     if (otmp && otyp != null) splev_table_spe(otmp, { historic, montype });
     else if (otmp && historic) otmp.spe = 4;
     if (otmp && montype != null) {
-        const pmidx = name_to_pmidx(montype);
+        const pmidx = name_to_pmidx(canonicalMonsterName(montype));
         if (pmidx >= 0) set_corpsenm(otmp, pmidx);
     }
     if (otmp) {
@@ -6247,19 +6246,9 @@ export async function lspo_object(...args) {
                 pm = mkclass(EXT.def_char_to_monclass(montype.charCodeAt(0)),
                              G_NOGEN_FLAG | G_IGNORE);
             } else {
-                for (let i = LOW_PM; ; i++) {
-                    /* C loops to NUMMONS; monster_by_pmidx() returning null is
-                       the end of this port's mons[] (never hardcode the count
-                       -- see [[mons-table-missing-mail-daemon]]). */
-                    const p = monster_by_pmidx(i);
-                    if (!p) break;
-                    if (p.name?.toLowerCase() === ml) tmpobj.spe = 0;
-                    else if (p.mname_male?.toLowerCase() === ml) lflags |= CORPSTAT_MALE;
-                    else if (p.mname_female?.toLowerCase() === ml) lflags |= CORPSTAT_FEMALE;
-                    else continue;
-                    pm = p;
-                    break;
-                }
+                const name = canonicalMonsterName(montype);
+                pm = monster_by_pmidx(name_to_pmidx(name));
+                lflags = montype_gender(tmpobj, name);
             }
             if (pm) tmpobj.corpsenm = pm.pmidx;
             else if (!nonpmobj) nhl_error('Unknown montype');

@@ -815,6 +815,7 @@ export async function mon_arrive(mtmp, when) {
     let stway;
     const fromdlev = { dnum: 0, dlevel: 0 };
 
+    if (mtmp.terrain_fallout) mtmp.terrain_fallout = false;
     mtmp.mstate = (mtmp.mstate || 0) | MON_STILL_ARRIVING;
     // The level array is oldest-first; its tail is C's fmon head.
     { const fm = fmon_list(); if (!fm.includes(mtmp)) fm.push(mtmp); }

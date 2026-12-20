@@ -5410,7 +5410,7 @@ function surface_liquid_word() { return hliquid('water'); }
 export async function pooleffects(newspot) {
     const u = game.u;
     if (is_pool(u.ux,u.uy) && game.extensions?.branch
-        && (await import('./extensions.js')).waterSupport(u.ux,u.uy)) {
+        && (await import('./extensions.js')).extension_water_support_at(u.ux,u.uy)) {
         await (await import('./do.js')).set_uinwater(0);
         return false;
     }

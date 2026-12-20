@@ -1055,16 +1055,14 @@ async function hitum(mon) {
     game.twohits = twohits ? 1 : 0;
 
     // ── first swing (uwep) ──
-    let tmp = await find_roll_to_hit(mon, AT_WEAP, game.uwep, true);
+    const uattk = mattk_of(youmonst_data())[0];
+    let tmp = await find_roll_to_hit(mon, uattk.aatyp, game.uwep, true);
     mon_maybe_unparalyze(mon);
     let dieroll = rnd(20);                     // uhitm.c:780
     // C ref: uhitm.c:781 `mhit = (tmp > dieroll || u.uswallow)` — a swallowed
     // hero cannot miss, though exercise(A_DEX) still needs a real to-hit success.
     let mhit = (tmp > dieroll || !!u.uswallow);
     if (tmp > dieroll) exercise(A_DEX, true);  // uhitm.c:783
-    // C ref: uhitm.c do_attack() `hitum(mon, youmonst.data->mattk)` — uattk is
-    // the form's first attack; known_hitum()/missum() need it for could_seduce().
-    const uattk = mattk_of(youmonst_data())[0];
     let kh = await known_hitum(mon, game.uwep, mhit, dieroll, tmp, uattk);
     let malive = kh.malive;
     mhit = kh.mhit;
@@ -1078,7 +1076,7 @@ async function hitum(mon) {
                      || (u.umortality | 0) > oldumort
                      || !malive || m_at(x, y) !== mon)) {
         game.twohits = 2;                      // second of 2 hits
-        tmp = await find_roll_to_hit(mon, AT_WEAP, game.uswapwep, false);
+        tmp = await find_roll_to_hit(mon, uattk.aatyp, game.uswapwep, false);
         mon_maybe_unparalyze(mon);
         dieroll = rnd(20);                     // uhitm.c:804
         mhit = (tmp > dieroll || !!u.uswallow);

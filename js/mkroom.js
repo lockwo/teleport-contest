@@ -4,7 +4,7 @@
 import { game } from './gstate.js';
 import { rn1, rnd } from './rng.js';
 import {
-    ROOM, CORR, ICE, SDOOR, ROOMOFFSET,
+    ROOM, CORR, ICE, SDOOR, ROOMOFFSET, MON_PARKED, MON_MIGRATING,
     IS_DOOR, IS_FURNITURE, IS_POOL, IS_WALL,
     isok, LAVAPOOL, LAVAWALL, POOL, MOAT, WATER,
     is_pool, is_lava, ANY_TYPE, ANY_SHOP, SHOPBASE, OROOM
@@ -296,4 +296,11 @@ export function restore_level_chains(level) {
         damage = node;
     }
     if (level) level.damagelist = damage;
+    for (const m of level?.monsters || []) {
+        if (m.isgd && !m.mx && !(m.mstate & (MON_PARKED | MON_MIGRATING))) {
+            m.terrain_fallout = false;
+            m.mstate |= MON_PARKED;
+        }
+        if (m.terrain_fallout) level.pending_terrain_effects = true;
+    }
 }

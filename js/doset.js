@@ -83,7 +83,8 @@ async function runSymbolSetHandler(rogue = false) {
     const key = rogue ? 'roguesymset' : 'symset';
     const name = game.flags?.[`${key}_name`] ?? game[key] ?? '';
     const oldDrawingSet = game[key] || '';
-    const width = Math.max('Default Symbols'.length, ...sets.map(set => set.name.length)) + 2;
+    const width = game.iflags?.menu_tab_sep ? 0
+        : Math.max('Default Symbols'.length, ...sets.map(set => set.name.length)) + 2;
     const entries = [
         { text: `Select ${rogue ? 'rogue level ' : ''}symbol set:`, ...menuHeadStyle() },
         { text: '' },
@@ -718,7 +719,7 @@ function buildFullEntries(skiphelp = false) {
             if (e.t === 'x' && e.inv) inBooleans = /^ Booleans/.test(e.text);
             const src = e.t === 'a' ? e.body : e.text;
             const m = e.t === 'a' || (e.t === 'x' && !e.inv)
-                ? /^ *(\S+) +(\[.*)$/.exec(src || '') : null;
+                ? /^ *(\S.*?) +(\[.*)$/.exec(src || '') : null;
             if (!m) continue;
             const body = `${m[1]} ${m[2]}`;
             if (e.t === 'a') e.body = body;
@@ -1533,6 +1534,10 @@ function toggleSimpleBool(name) {
         applyBooleanToggle(name, !(rawBoolValue(name) ?? SIMPLE_BOOL_DEFAULT[name]));
         return;
     }
+    if (name === 'hitpointbar' || name === 'showexp' || name === 'time') {
+        applyBooleanToggle(name, !game.flags[name]);
+        return;
+    }
     const dflt = SIMPLE_BOOL_DEFAULT[name] ?? false;
     const cur = game.flags[name] === undefined ? dflt : !!game.flags[name];
     game.flags[name] = !cur;
@@ -1826,8 +1831,13 @@ export function applyBooleanToggle(name, turnOn) {
     case 'time':
         game.flags[name] = turnOn;
         // options.c optfn_boolean: status_initialize(REASSESS_ONLY), then botl.
-        game.botl = game.botlx = game._statusUpdateAll = true;
+        game.botl = game.botlx = game._statusUpdateAll = game._engineUpdateAll = true;
         game._ttyPolyFields = !!game.u?.Upolyd;
+        break;
+    case 'hitpointbar':
+        // options.c: status_initialize(REASSESS_ONLY) and opt_need_redraw.
+        game.flags[name] = turnOn;
+        game.botlx = game._statusUpdateAll = game._engineUpdateAll = game._optNeedRedraw = true;
         break;
     case 'verbose':    game.flags.verbose = turnOn; break;
     case 'hilite_pet':

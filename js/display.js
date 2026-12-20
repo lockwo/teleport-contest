@@ -5899,7 +5899,8 @@ export function wrap_topl(msg) {
 // gt.toplines keeps only the word-wrap newlines, so history uses wrap_topl().
 export function topl_rows(msg) {
     const rows = [];
-    for (const ln of wrap_topl(msg)) {
+    const lines = wrap_topl(msg);
+    for (const ln of msg?.includes('\n') ? lines.flatMap(s => s.split('\n')) : lines) {
         if (ln.length < CO) { rows.push(ln); continue; }
         for (let i = 0; i < ln.length; i += CO - 1) rows.push(ln.slice(i, i + CO - 1));
     }

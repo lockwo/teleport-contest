@@ -464,7 +464,7 @@ export async function transient_light_cleanup() {
 
     let mtempcount = 0;
     for (const mon of fmon()) {
-        if (DEADMONSTER(mon)) continue;
+        if (DEADMONSTER(mon) || (mon.isgd && !mon.mx)) continue;
         if (mon.mtemplit) {
             mon.mtemplit = 0;
             ++mtempcount;

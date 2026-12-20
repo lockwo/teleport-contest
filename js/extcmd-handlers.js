@@ -2848,10 +2848,9 @@ async function pick_lock_box(pick, box) {
     } else if (autounlock & 2) { // AUTOUNLOCK_APPLY_KEY
         if (c !== undefined) game._yn_need_more = false; // the answered 'n' is not a pending message
         c = 'q';
-        if (pick) {
-            // C ref: lock.c:560 yname(pick) -- "your lock pick", "your credit card named Fido".
-            c = await y_n(`Unlock it with ${yname(pick)}?`, 'ynq\x1b', 'q');
-        }
+        if (pick)
+            c = await y_n(safe_qbuf('Unlock it with ', '?', pick, yname, ysimple_name, 'that'),
+                          'ynq\x1b', 'q');
         if (c !== 'y')
             return 0; // PICKLOCK_DID_NOTHING (c == 'q'/'n'/ESC)
     } else {

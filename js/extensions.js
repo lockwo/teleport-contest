@@ -542,7 +542,7 @@ async function mapSetStructure(x, y, kind) {
     const [typ, doormask] = kinds[kind], loc = game.level.at(x, y);
     if (!ordinaryTerrain.includes(loc.typ) && ![C.SDOOR, C.DOOR, C.IRONBARS].includes(loc.typ)) return false;
     const occupied = C.u_at(x, y) || makemon.mm_mon_at(x, y) || display.vobj_at(x, y);
-    if ((water(loc.typ) && (occupied || waterSupport(x, y)))
+    if ((water(loc.typ) && (occupied || extension_water_support_at(x, y)))
         || (loc.typ === typ && (loc.doormask || loc.wall_info || loc.flags || 0) === doormask)) return false;
     if (kind !== 'open door' && (C.u_at(x, y) || await cmd.obstructed(x,y,true))) return false;
     sp.set_levltyp_lit(x, y, typ, sp.SET_LIT_NOCHANGE);
@@ -1014,7 +1014,7 @@ export function toObjectView(obj) {
 
 // Branch state projections (API.md §2 "definition"): floats and reflections
 // read the current level's declared keys from its module's saved state.
-export function waterSupport(x, y) {
+export function extension_water_support_at(x, y) {
     const field = extensionLevel()?.floatState;
     const pair = field && branchState(field);
     return Array.isArray(pair) && pair.length === 2 && pair[0] === x && pair[1] === y;
@@ -1022,7 +1022,7 @@ export function waterSupport(x, y) {
 
 function clearLanding(x, y) {
     const typ = game.level.at(x, y).typ;
-    return (C.ACCESSIBLE(typ) || (water(typ) && waterSupport(x, y))) && !display.m_at(x, y);
+    return (C.ACCESSIBLE(typ) || (water(typ) && extension_water_support_at(x, y))) && !display.m_at(x, y);
 }
 
 // Engine hook adapters (API.md §3): convert native arguments into payloads

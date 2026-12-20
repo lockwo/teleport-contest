@@ -142,7 +142,7 @@ function welcomeMessage() {
 }
 
 // C ref: allmain.c newgame()
-export async function newgame(rc) {
+export async function newgame() {
     const g = game;
     // C ref: allmain.c newgame() `notice_mon_off()` — welcome messages come
     // before any monster is noticed; notice_mon_on() follows welcome(TRUE).
@@ -276,13 +276,13 @@ export async function newgame(rc) {
     // C ref: allmain.c newgame() u_init_inventory_attrs() — role/race
     // attributes and starting inventory, after makedog().
     u_init_inventory_attrs();
-    await newgame_real(rc);
+    await newgame_real();
 }
 
 // Game start for roles whose real u_init ran (wizard/knight): render
 // the real role/attrs/HP/Pw/AC, the legacy legend (if enabled) and the
 // welcome line.  C ref: allmain.c newgame() lines ~815-843.
-async function newgame_real(rc) {
+async function newgame_real() {
     const g = game;
     const mnum = gameRoleMnum();
     const role = roles[game.initrole];
@@ -293,8 +293,6 @@ async function newgame_real(rc) {
     // undefined and every female hero got the male rank ("Plunderer" for an orc
     // Barbarian where C says "Plunderess").
     g.flags = g.flags || {};
-    // options.c:7352 defers mention_decor until after the tutorial query.
-    const mentionDecor = g.flags.mention_decor;
     g.flags.mention_decor = false;
     if (g.flags.female === undefined) g.flags.female = (game.initgend === 1);
 
@@ -466,9 +464,8 @@ async function newgame_real(rc) {
     // displayed; showing that menu flushes the pending top-line message,
     // which forces its "--More--" first (if not already acknowledged).
     if (!(await maybe_do_tutorial(preambleShownMore)) && find_level('tut-1'))
-        await rcfile_mention_decor(rc); // allmain.c:588
-    await rcfile_mention_decor(rc); // allmain.c:601
-    if (mentionDecor !== undefined) g.flags.mention_decor = mentionDecor;
+        await rcfile_mention_decor(); // allmain.c:588
+    await rcfile_mention_decor(); // allmain.c:601
 }
 
 // C ref: allmain.c moveloop_preamble() — the new-game moon-phase /

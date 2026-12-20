@@ -526,7 +526,7 @@ export class NethackGame {
             // tty_init_nhwindows() has drawn the BASE banner before raw restore output.
             if (g.early_raw_messages) this._renderStartupScreen();
             await dorestore();
-            await rcfile_mention_decor(this._nethackrc);
+            await rcfile_mention_decor();
             return;
         }
 
@@ -563,7 +563,7 @@ export class NethackGame {
 
         // Run game startup
         await (this._loadModules ?? loadExtensions)();
-        await newgame(this._nethackrc);
+        await newgame();
     }
 
     _renderStartupScreen(name = game.plname || '', topLine = '') {

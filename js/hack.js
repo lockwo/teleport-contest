@@ -1812,7 +1812,7 @@ function terrain_description(x, y, full = false) {
     // A remembered base-element glyph (mkmaze.js setup_waterlevel()/movebubbles())
     // is what glyph_at() reports whatever the terrain under it is now.
     const rcm = loc.remembered_glyph?.cmap;
-    if (loc.disp_ch === ' ' && loc.typ !== AIR && rcm !== S_air) {
+    if (loc.disp_ch === ' ' && loc.typ !== AIR && rcm !== S_air && !(loc.typ === DOOR && loc.seenv)) {
         if ((loc.typ === ROOM || loc.typ === CORR) && loc.remembered_glyph == null)
             return 'unexplored area';
         /* the remembered glyph is S_darkroom (explanation "dark part of a
@@ -2491,9 +2491,11 @@ function gloc_remembers_door(loc, x, y) {
 }
 // A remembered dark room square (rg.darkroom) also draws as a blank, but its
 // glyph is S_darkroom, which getpos.c is_cmap_room() accepts for GLOC_EXPLORE.
-function gloc_remembers_stone(loc) {
+// Under a blank symset a remembered door also draws ' ', but its glyph is a door.
+function gloc_remembers_stone(loc, x, y) {
     const rg = loc.remembered_glyph;
-    return !!rg && rg.ch === ' ' && !rg.darkroom && !rg.objotyp && !rg.hallucotyp;
+    return !!rg && rg.ch === ' ' && !rg.darkroom && !rg.objotyp && !rg.hallucotyp
+        && !(loc.typ === DOOR && gloc_remembers_door(loc, x, y));
 }
 export function gather_locs_interesting(x, y, gloc, validfn, detectMode = false) {
     // C ref: getpos.c:444 — the '"'/travel filters restrict the scan before any
@@ -2575,7 +2577,7 @@ export function gather_locs_interesting(x, y, gloc, validfn, detectMode = false)
     // DISPLAYED glyph.  back_to_glyph() shows a drawbridge as S_?cdbridge on its
     // DBWALL portcullis and S_?odbridge on DRAWBRIDGE_DOWN; the DRAWBRIDGE_UP
     // span itself displays the water/ice/lava/room beneath it.
-    const stoneGlyph = !terrainFull && gloc_remembers_stone(loc);
+    const stoneGlyph = !terrainFull && gloc_remembers_stone(loc, x, y);
     // #terrain without TER_OBJ: a remembered object/'I' glyph is browsed as the
     // background of lastseentyp[][] (or the seen trap), not as the object.
     const strip = !terrainFull ? gloc_terrain_strip(x, y, loc) : null;

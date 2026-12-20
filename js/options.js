@@ -1413,6 +1413,7 @@ function determine_ambiguities() {
     }
 }
 determine_ambiguities();
+const opt_mention_decor = ALLOPT.find(o => o.name === 'mention_decor');
 
 // C ref: options.c string_for_opt() — everything past the first ':' or '='.
 // Leading spaces are NOT stripped; each optfn decides what to do with them.
@@ -4024,6 +4025,10 @@ function parseoptions(optstr, tinitial, result) {
         negated = !negated;
     }
 
+    if (result.reread !== undefined
+        && result.reread !== match_optname(opts, opt_mention_decor.name, opt_mention_decor.minmatch, true))
+        return retval;
+
     if (tinitial && /^mods(?:\s*[:=]|$)/i.test(opts)) {
         const value = negated ? '' : opts.replace(/^mods\s*[:=]?/i, '').trim();
         applyModsOption(value, msg => {
@@ -4378,9 +4383,12 @@ export function utf8_byte_string(s) {
     return out;
 }
 
+let playerRc;
 export async function parseNethackrc(rc, reread = false) {
+    if (!reread) playerRc = rc;
     ({ conditions, condition_aliases } = await import('./botl.js'));
     const result = {
+        reread,
         name: '', role: -1, race: -1, gender: -1, align: -1,
         flags: {}, iflags: {}, keybind: {}, symoverride: {}, apelist: [],
         warnsyms: [],
@@ -4456,9 +4464,10 @@ export async function parseNethackrc(rc, reread = false) {
             }
             continue;
         }
-        // cfgfiles.c:2062 disregards all statements on the deferred pass.
-        // CHOOSE and section headers above belong to the file parser itself.
+        // cfgfiles.c:2062: the deferred pass heeds only OPTIONS=mention_decor.
         if (!reread) parse_config_line(buf, result);
+        else if (match_optname(buf, 'OPTIONS', 4, true) && find_optparam(buf) >= 0)
+            cnf_line_OPTIONS(buf, result);
         if (symfile_read) {
             symfile_read = false;
             st.section_chosen = st.section_current = null;
@@ -4490,8 +4499,9 @@ export async function parseNethackrc(rc, reread = false) {
     return result;
 }
 
-export async function rcfile_mention_decor(rc) {
-    const { config_error_raw } = await parseNethackrc(rc, true);
+export async function rcfile_mention_decor() {
+    const { flags, config_error_raw } = await parseNethackrc(playerRc, true);
+    if (flags.mention_decor !== undefined) game.flags.mention_decor = flags.mention_decor;
     for (const text of config_error_raw || []) {
         if (typeof text === 'string') await pline(text);
         else await flush_screen(0);
