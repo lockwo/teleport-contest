@@ -113,7 +113,7 @@ import { doeat } from './eat.js';
 import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
 import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
-import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked, pickup_state } from './pickup.js';
+import { safe_qbuf, mon_beside, loot_mon, reverse_loot, observe_quantum_cat, boh_loss, set_loot_reset_justpicked, pickup_state } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
 import { mungspaces } from './hacklib.js';
 import { history_command, request_history, undo_enabled } from './undo.js';

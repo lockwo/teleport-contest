@@ -36,7 +36,7 @@ import { extensionEvent, extensionObjectEvent, toObjectView } from './extensions
 import {
     invlet_basic, inventoryArray, near_capacity, inv_weight, xname, corpse_xname, killer_xname,
     obj_doname as doname, otense, currency, merge_choice, addinv, freeinv, flush_artitouch,
-    prinv, is_worn, count_unpaid, count_buc, look_here, tally_BUCX,
+    prinv, is_worn, count_unpaid, look_here, tally_BUCX,
     ansimpleoname, display_inventory_interactive, Stone_resistance_hero,
     describe_decor, sortloot, unsortloot, will_feel_cockatrice,
     SORTLOOT_LOOT, SORTLOOT_INVLET, SORTLOOT_PACK, SORTLOOT_PETRIFY,

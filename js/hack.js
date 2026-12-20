@@ -54,7 +54,7 @@ import { monster_by_pmidx, pmname_of_pmidx } from './makemon.js';
 import { amorphous_flag, is_whirly, M1_SLITHY, throws_rocks_flag } from './monflags_data.js';
 import { roles, races } from './role.js';
 import { DATABASE_ENTRIES } from './data_base_data.js';
-import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE, CLR_BRIGHT_GREEN } from './terminal.js';
+import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
 import { scrolltele } from './read.js';
 import { COLNO, ROWNO, STONE, ROOM, CORR, DOOR, ICE, STAIRS, LADDER, FOUNTAIN,
          POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,

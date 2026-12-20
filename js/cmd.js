@@ -26,7 +26,7 @@ import { ddoinv, dismiss_invent_screen, dolook,
          renderWindowScreen, renderMenuLines, ECMD_NOTHANDLED, describe_decor,
          dotypeinv, doprtool, nohands_youmonst, notake_youmonst, wiz_identify,
          xname, otense, inv_cnt, invlet_basic, splitobj, freeinv, obj_doname, ansimpleoname,
-         obj_extract_self, youmonst_data_pub, carried_weight, worn_extrinsic } from './invent.js';
+         obj_extract_self, youmonst_data_pub, worn_extrinsic } from './invent.js';
 import { makeplural } from './plural.js';
 import { the, The } from './objnam.js';
 import { WEAPON_CLASS, SCROLL_CLASS, objects as OBJECTS, KICKING_BOOTS, BOULDER, place_object, STATUE,
@@ -134,7 +134,7 @@ import { trap_to_glyph } from './display.js';
 import { dist2 } from './hacklib.js';
 import { M1_HUMANOID, M1_AMORPHOUS, M1_UNSOLID } from './monflags_data.js';
 import { can_saddle } from './makemon.js';
-import { NO_COLOR, ATR_INVERSE } from './terminal.js';
+import { NO_COLOR } from './terminal.js';
 import { create_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, menu_ctx } from './windows.js';
 
 // C ref: hack.c maybe_smudge_engr() — when the hero walks/rushes from (x1,y1)

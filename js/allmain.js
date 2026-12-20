@@ -1470,11 +1470,10 @@ function eats_from_regeneration() {
 function ringConflict() {
     return !!(game.u?.uprops?.HConflict) || (worn_extrinsic(44 /*CONFLICT*/) & ~0x2000) !== 0;
 }
-// C ref: mondata.h carnivorous/herbivorous/metallivorous — a polyform that eats
-// none of those burns no ordinary nutrition (it only pays the accessory cost).
+// C ref: eat.c:3174 gethungry() reads youmonst.data's diet, which nhlua.c
+// nhl_gamestate() leaves on the tutorial form when it restores struct u.
 function youmonst_eats() {
     const u = game.u;
-    if (!u?.Upolyd) return true; // every player-monster form is M1_OMNIVORE
     const f1 = u.data ? (mflags1_of(u.data) ?? 0) : 0;
     return !!(f1 & (M1_CARNIVORE | M1_HERBIVORE | M1_METALLIVORE));
 }

@@ -121,7 +121,7 @@ export function a_ac(otyp) { return A_AC.get(objects[otyp]?.mod_like ?? otyp) ??
 export function oc_armcat(otyp) { return ARMCAT.get(objects[otyp]?.mod_like ?? otyp) ?? -1; }
 // C ref: objects[otyp].oc_delay for ARMOR_CLASS — the donning/doffing turns
 // m_dowear_type charges a monster outside creation.
-export function armor_delay(otyp) { return ARM_DELAY.get(objects[otyp]?.mod_like ?? otyp) ?? 0; }
+function armor_delay(otyp) { return ARM_DELAY.get(objects[otyp]?.mod_like ?? otyp) ?? 0; }
 
 function is_armor(obj) {
     return !!obj && (obj.oclass ?? objects[obj.otyp]?.oclass) === ARMOR_CLASS;

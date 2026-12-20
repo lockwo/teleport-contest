@@ -91,7 +91,7 @@ import { WEAPON_ODIR } from './monmove.js';
 import { adj_erinys, monster_by_pmidx } from './makemon.js';
 import { cls, docrt, flush_screen, bot_snapshot, status_hold, msghist, remembered_cell, glyph_parts, glyph_from_parts, m_at, Hallucination_u, paintReflectionGlyph,
     canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, show_swallow_cell, draw_remembered_cell, status_restored_init, has_color_or_default, override_cell } from './display.js';
-import { NO_COLOR, ATR_INVERSE } from './terminal.js';
+import { NO_COLOR } from './terminal.js';
 import { tempHL } from './botl.js';
 import { def_oc_syms } from './symbols.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,

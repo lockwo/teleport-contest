@@ -3284,7 +3284,7 @@ export function unmap_object(x, y) {
     const loc = game.level?.at(x, y);
     if (!loc) return;
     const trap = game.level?.traps?.find((t) => t.tx === x && t.ty === y);
-    let g = null, glyph = cmap_to_glyph(S_stone);
+    let g, glyph = cmap_to_glyph(S_stone);
     if (trap && trap.tseen && !covers_objects(loc)) {
         g = trap_glyph(trap);
         glyph = trap_to_glyph(trap);
@@ -8488,7 +8488,7 @@ function corr_showsym(name) {
 // C ref: display.c:2979 reset_glyphmap() — S_litcorr is drawn CLR_WHITE (instead
 // of defsyms' CLR_GRAY, which emits no colour) only when its symbol is S_corr's;
 // otherwise the two symbols themselves tell lit from dark corridor.
-export function litcorr_shares_corr_sym() {
+function litcorr_shares_corr_sym() {
     return corr_showsym('S_litcorr') === corr_showsym('S_corr');
 }
 

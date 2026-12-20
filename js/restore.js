@@ -27,7 +27,7 @@ import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
 import { monster_by_pmidx, name_to_pmidx, propagate, adj_erinys } from './makemon.js';
 import { docrt, bot, cls, flush_screen, pline, topl_more, y_n, see_monsters,
-         impossible, display_nhwindow_message, Hallucination_u,
+         impossible,
          note_topl, putmsghistory, reglyph_remembered_darkroom, reglyph_remembered_terrain,
          status_restored_init } from './display.js';
 import { init_vision_globals, vision_reset, vision_recalc } from './vision.js';
@@ -47,7 +47,7 @@ import { run_object_timers, requeue_level_timers, requeue_global_timers, place_o
          SLIME_MOLD, ICE_BOX, age_is_relative, clear_no_charge_on_getlev } from './mkobj.js';
 import {
     OBJ_FREE, W_BALL, W_CHAIN, W_WEP, FREEING, WRITING, READING,
-    RANGE_GLOBAL, REST_CURRENT_LEVEL,
+    RANGE_GLOBAL,
     NHF_SAVEFILE, NHF_BONESFILE, DEFUNCT_MONSTER, NON_PM,
     PL_NSIZ_PLUS,
     ROGUESET, Is_rogue_level, Is_airlevel, Is_waterlevel, Upolyd, Has_contents, OMONST,

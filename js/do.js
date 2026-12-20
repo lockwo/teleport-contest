@@ -32,7 +32,7 @@ import { setgemprobs } from './o_init.js';
 import { rn2, rn1, rnd, rnl, d, rnz } from './rng.js';
 import { print_dungeon, builds_up, In_hell, Is_valley, surface,
          find_hell, dunlevs_in_dungeon, single_level_branch, level_difficulty,
-         at_dgn_entrance, Is_bigroom, lev_by_name, earth_sense, u_on_newpos, ledger_no, mark_level_saved, is_exclusion_zone } from './dungeon.js';
+         at_dgn_entrance, Is_bigroom, lev_by_name, u_on_newpos, ledger_no, mark_level_saved, is_exclusion_zone } from './dungeon.js';
 import { find_level_substr } from './dungeon.js';
 import { extensionEvent, extensionLevel, extensionTransferLanding, restoreExtensionReflections } from './extensions.js';
 import { retainStashes } from './extension-branch.js';
@@ -50,7 +50,7 @@ import { clear_regions, remove_region } from './region.js';
 import { atoi, depth as depth_of_level, s_suffix, upstart } from './hacklib.js';
 import { COLNO, ROWNO, ROOM, CORR, AIR, LR_DOWNTELE, LR_UPTELE, STRAT_WAITFORU,
          STRAT_WAITMASK, STRAT_ARRIVE, IS_STWALL, W_NONPASSWALL,
-         ACCESSIBLE, IS_DOOR, D_CLOSED, D_LOCKED, In_quest, In_mines, In_endgame, Is_astralevel,
+         In_quest, In_mines, In_endgame, Is_astralevel,
          MAGIC_PORTAL, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
          STAIRS, LADDER, VIBRATING_SQUARE, TT_PIT, TOOKPLUNGE, is_pit, is_hole,
          UNENCUMBERED, SLT_ENCUMBER, In_sokoban, Is_knox_level,

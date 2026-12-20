@@ -36,7 +36,7 @@ import { attacktype, dmgtype, attacktype_fordmg, AT_GAZE, AT_EXPL, AT_BREA,
     AD_FIRE, AD_COLD, AD_HEAL, AD_MAGM, AD_RBRE } from './monattk_data.js';
 import { POT_SPEED, LARGE_BOX, BAG_OF_TRICKS, BOULDER, STRANGE_OBJECT,
     objects as OBJECTS, place_object, weight, nextoid, add_to_container, unknow_object, unbless } from './mkobj.js';
-import { monster_by_pmidx, makemon, makemon_appears_msg, makemon_announced, little_to_big, name_to_pmidx, pmname_of_pmidx, rndmonst, mpickobj } from './makemon.js';
+import { monster_by_pmidx, makemon, makemon_appears_msg, makemon_announced, name_to_pmidx, rndmonst, mpickobj } from './makemon.js';
 import { set_mon_data, slimeproof, monstseesu, monstunseesu, resists_ston as md_resists_ston,
     resists_acid as md_resists_acid, can_blow } from './mondata.js';
 import { mon_knows_traps, mon_learns_traps } from './montraps.js';
