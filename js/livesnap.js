@@ -90,9 +90,10 @@ import { align_gtitle, roles, races, aligns } from './role.js';
 import { WEAPON_ODIR } from './monmove.js';
 import { adj_erinys, monster_by_pmidx } from './makemon.js';
 import { cls, docrt, flush_screen, bot_snapshot, status_hold, msghist, remembered_cell, glyph_parts, glyph_from_parts, m_at, Hallucination_u, paintReflectionGlyph,
-    canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, show_swallow_cell, draw_remembered_cell, status_restored_init, has_color_or_default, override_cell } from './display.js';
+    canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, show_swallow_cell, draw_remembered_cell, status_restored_init, has_color_or_default, override_cell,
+    tty_preference_update } from './display.js';
 import { NO_COLOR } from './terminal.js';
-import { tempHL } from './botl.js';
+import { tempHL, condtests } from './botl.js';
 import { def_oc_syms } from './symbols.js';
 import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, VISITED, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
@@ -116,7 +117,7 @@ import { ledger_no } from './dungeon.js';
 import { levelSolved } from './extension-branch.js';
 import { isaac64_init } from './isaac64.js';
 import { cmdbind_get, extcmdlist, get_changed_key_binds } from './cmd.js';
-import { txt2key } from './options.js';
+import { txt2key, parse_config_line } from './options.js';
 import { TIMED_PROPS } from './timeout.js';
 import { HERO as YOU, LS_OBJECT, LS_MONSTER } from './light.js';
 import { p_skill_of, p_max_skill_of, p_advance_of, P_NAME } from './enhance.js';
@@ -322,6 +323,16 @@ const CODECS = {
     propertyKey: codec((id) => PROPERTIES[id - 1][0], (key) => PROPERTIES.findIndex(([k]) => k === key) + 1),
     // a special level (s_level) by the level it describes
     specialLevelId: codec((s) => (s ? levelIdOf(s.dlevel) : null), (id) => (id && specialList().find((s) => levelIdOf(s.dlevel) === id)) || null),
+    // FIELDS.md 14 display options
+    symsetName: codec((v) => v || null, (k) => k ?? ''),
+    // the boulder option's symoverride.S_boulder, default '`'
+    codePoint: codec((c) => c?.charCodeAt(0) ?? 96, (n) => (n === 96 ? undefined : String.fromCharCode(n))),
+    statusLines: enumOf('||two|three'),
+    perminvMode: enumOf('none|all except gold|full including gold|||all except gold with unused letters|full including gold with unused letters||items in use'), // InvOpt*
+    colorName: enumOf(vocab('color').map((k) => k.replace('bright', 'light'))), // coloratt.c colornames[]
+    attribute: enumOf('none|bold|dim|italic|underline|blink||inverse'), // wintype.h ATR_*
+    menuObjectSymbols: enumOf('none|headers|entries|headers and entries|entries without headers|headers or entries'),
+    coordinateDisplay: optionLetter(words('none|map|compass|full compass|screen'), 'nmcfs'), // GPCOORDS_*
 };
 // ---------------------------------------------------------------- FIELD TABLES
 // A field row is "wirePath [enginePath [codec [ifUnset=value]]]": the engine
@@ -2431,28 +2442,62 @@ function exportPresentation() {
         // TOPLINE_NEED_MORE: a ^P recall (_toplin) or the line pline() left (_toplinSoft)
         messageWindow.requiresAcknowledgement = game._toplin === 1 || game._toplinSoft === shown;
     }
-    const displayOptions = game.symset ? { primarySymbolSet: game.symset } : {};
-    if (game.flags.customcolors === false) displayOptions.customColors = false;
     return exportFields(game, VIEW_OPTIONS, { format: 'nethack-livesnap-presentation-1', partId: 'presentation', schemaVersion: 1,
         ...(Object.keys(tty).length && { extensions: { [TTY_STATE]: tty } }),
         terminal: { columns: 80, rows: 24 }, messageWindow, drawnGlyphs, statusTimeShown: shownTime(),
-        displayOptions });
+        displayOptions: exportDisplayLists() });
 }
 // FIELDS.md section 14 DisplayOptionsPresentation / MapWindowPresentation:
 // options the 'O' menu can change after the rc file set them.
 const VIEW_OPTIONS = fieldTable(`
-displayOptions.useColor iflags.use_color defaultOn
-displayOptions.useInverse flags.use_inverse defaultOn
-displayOptions.hitPointBar flags.hitpointbar bool
-displayOptions.persistentInventory iflags.perm_invent bool
-displayOptions.useMenuColor flags.menucolors bool
-displayOptions.topScoresWindow flags.toptenwin bool
-mapWindow.highlightPets flags.hilite_pet bool
-mapWindow.highlightObjectPiles flags.hilite_pile bool
-mapWindow.useLocationMenus iflags.getloc_usemenu bool
-mapWindow.locationFilter iflags.getloc_filter locationFilter
-mapWindow.skipSimilarTerrain iflags.getloc_moveskip bool
+${fieldGroup('displayOptions', '', `
+primarySymbolSet symset symsetName
+rogueSymbolSet roguesymset symsetName
+boulderCodePoint symoverride.S_boulder codePoint`)}
+${fieldGroup('displayOptions', 'flags', `
+useInverse use_inverse defaultOn
+customColors customcolors defaultOn
+customSymbols customsymbols defaultOn
+hitPointBar hitpointbar
+menuOverlay menu_overlay defaultOn
+useMenuColor menucolors
+topScoresWindow toptenwin`, 'bool')}
+${fieldGroup('displayOptions', 'iflags', `
+useColor use_color defaultOn
+statusLines wc2_statuslines statusLines ifUnset=2
+statusHighlightTurns hilite_delta int
+persistentInventory perm_invent bool
+persistentInventoryMode perminv_mode perminvMode
+menuHeadingColor menu_headings.color colorName ifUnset=8
+menuHeadingAttribute menu_headings.attr attribute ifUnset=7
+menuObjectSymbols menuobjsyms menuObjectSymbols ifUnset=4`)}
+${fieldGroup('mapWindow', 'flags', `
+highlightPets hilite_pet
+highlightObjectPiles hilite_pile`, 'bool')}
+${fieldGroup('mapWindow', 'iflags', `
+useLocationMenus getloc_usemenu bool
+coordinateDisplay getpos_coords coordinateDisplay ifUnset="n"
+locationFilter getloc_filter locationFilter
+skipSimilarTerrain getloc_moveskip bool
+petHighlightAttribute wc2_petattr attribute ifUnset=7`)}
 `);
+// The rest of displayOptions: the cond_xxx choices (botl.c condtests[]) and
+// the MENUCOLOR rules, which coloratt.c keeps newest first.
+function exportDisplayLists() {
+    return { statusConditions: condtests.filter((c) => c.enabled).map((c) => c.useroption),
+        menuColorRules: (game.menucolors ?? []).map((m) => ({ pattern: m.origstr,
+            colorSpec: CODECS.colorName.toWire(m.color) + (m.attr ? `&${CODECS.attribute.toWire(m.attr)}` : '') })).reverse() };
+}
+// The rules compiled as the rc file's MENUCOLOR= lines are.
+function importDisplayLists(d) {
+    const rc = { flags: {}, menucolors: [] };
+    for (const { pattern, colorSpec } of d.menuColorRules) parse_config_line(`MENUCOLOR="${pattern}"=${colorSpec}`, rc);
+    game.menucolors = rc.menucolors;
+    for (const c of condtests) c.enabled = c.choice = d.statusConditions.includes(c.useroption);
+    // options.c set_menuobjsyms_flags()
+    const objsyms = game.iflags.menuobjsyms;
+    Object.assign(game.iflags, { menu_head_objsym: objsyms % 2 > 0, use_menu_glyphs: objsyms > 1 });
+}
 // After docrt(): squares whose memory docrt() rewrote (what the hero feels
 // underfoot, a hallucinated object) get the record's memory back, also on
 // screen unless a monster, warning or the hero is drawn there; while
@@ -3297,11 +3342,12 @@ export async function applyLivesnap(record) {
     importCommandContextState(globalPart.commandContext);
     importHistoryState(globalPart.history ?? {});
     importKnowledgeState(globalPart.knowledge);
-    if (p) {
-        game.symset = game.flags.symset_name = p.displayOptions?.primarySymbolSet ?? '';
-        game.flags.customcolors = p.displayOptions?.customColors ?? true;
-    }
+    const statusLines = game.iflags.wc2_statuslines ?? 2;
     importFields(game, VIEW_OPTIONS, p ?? {});
+    if (p) importDisplayLists(p.displayOptions);
+    // wintty.c tty_preference_update(): a statuslines change made in game
+    // rebuilt the status window and the map clipping
+    if (game.iflags.wc2_statuslines !== statusLines) tty_preference_update('statuslines');
     game.flags.color = game.iflags.use_color;
     renderLevelMemories(bundles);
     // Redrawing the saved map must not announce monsters again.

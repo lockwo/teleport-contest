@@ -3422,8 +3422,10 @@ async function docrt_live() {
     // C ref: display.c docrt -> see_monsters(), whose tail newsym()s the hero's
     // own square (which honours canspotself()).
     await see_monsters();
+    // A petattr of none also turns hilite_pet off (options.c handler_petattr()),
+    // but the cell still holds the same MG_PET glyph, so C leaves it as drawn.
     for (const [l, ch, attr] of pets)
-        if (l.disp_pet && l.disp_ch === ch) l.disp_attr = attr;
+        if ((l.disp_pet || game.iflags?.wc2_petattr === 0) && l.disp_ch === ch) l.disp_attr = attr;
 }
 
 // C ref: role.c races[].mnum — PM_HUMAN, PM_ELF, PM_DWARF, PM_GNOME, PM_ORC,
