@@ -70,10 +70,10 @@ import {
     AM_MASK, AM_SHRINE, Amask2align, I_SPECIAL,
     M_SEEN_NOTHING, M_SEEN_MAGR, M_SEEN_FIRE, M_SEEN_COLD, M_SEEN_SLEEP,
     M_SEEN_DISINT, M_SEEN_ELEC, M_SEEN_POISON, M_SEEN_ACID, M_SEEN_REFL,
-    Is_botlevel, Is_stronghold, MIGR_RANDOM, mon_offmap, EMIN, A_LAWFUL, NC_SHOW_MSG, G_GENOD,
+    Is_botlevel, Is_stronghold, MIGR_RANDOM, MON_FLOOR, EMIN, A_LAWFUL, NC_SHOW_MSG, G_GENOD,
     is_ice
 } from './const.js';
-import { clear_flags, In_sokoban } from './const.js';
+import { mon_offmap, clear_flags, In_sokoban } from './const.js';
 import { phase_of_the_moon, NEW_MOON, night, midnight } from './calendar.js';
 import { Amonnam as Amonnam_dn, mhis, mhim, y_monnam, YMonnam, hliquid, Adjmonnam } from './do_name.js';
 import { quest_talk, com_pager, quest_stat_check, angry_guards } from './questpgr.js';
@@ -126,7 +126,8 @@ const PM_LEATHER_GOLEM_FT = _name_to_pmidx_cf('leather golem');
 const PM_MAIL_DAEMON = _name_to_pmidx_cf('mail daemon');
 import { castmu, buzzmu } from './mcastu.js';
 import { dog_move, dogfood, m_cansee, could_reach_item, finish_meating, monnear, relobj } from './dogmove.js';
-import { mon_msize, mon_cwt, monster_by_pmidx, makemon_announced } from './makemon.js';
+import { mon_msize, mon_cwt, monster_by_pmidx, makemon, makemon_appears_msg } from './makemon.js';
+import { makemon_announced } from './makemon.js';
 import { level_difficulty } from './dungeon.js';
 import { set_msg_mon, flush_screen, newsym, map_invisible, unmap_object, show_glyph_cell, object_glyph, flash_obj_glyph, tmp_at_flash, tmp_at_flash_cell, pline, update_topl, see_with_infrared, bot, impossible, Hallucination_u, tp_sensemon, vobj_at, worm_seg_owner_at, You_hear, You_see, Deaf_hero, swallowed, m_at, You_feel, verbalize, nh_delay_output } from './display.js';
 import { show_bg_glyph } from './display.js';
@@ -3404,7 +3405,8 @@ export async function mb_trapped(mtmp, canseeit) {
     mtmp.mhp -= rnd(15);
     if (DEADMONSTER(mtmp)) {
         await mon_kill_leaving(mtmp, false);
-        if (DEADMONSTER(mtmp)) return true;
+        if (DEADMONSTER(mtmp))
+            return true;
     }
     mon_learns_traps(mtmp, TRAPPED_DOOR);
     return false;
@@ -6908,7 +6910,8 @@ export async function u_catch_thrown_obj(otmp) {
     let catch_chance = 100 - dex
         - ((Role_if_mm(PM_MONK_MM) || Role_if_mm(PM_ROGUE_MM)) ? 20 : 0);
     if (catch_chance < 1) catch_chance = 1; // guard rn2(0)
-    if (!Blind() && !Confusion_mm() && !Stunned_mm() && !Fumbling_mm() && !Unaware()
+    if (!Blind() && !Confusion_mm() && !Stunned_mm() && !Fumbling_mm()
+        && !Unaware()
         && otmp?.oclass !== VENOM_CLASS
         && !nohands_youmonst() && freehand_mm()
         && calc_capacity_iv(otmp?.owt | 0) <= SLT_ENCUMBER

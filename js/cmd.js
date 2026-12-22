@@ -12,7 +12,7 @@ import { extensionBump, extensionDoorMessage, extensionStep, extensionPickLock, 
 import { branchWaterName, sokoName } from './extension-branch.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import { maybe_adjust_hero_bubble, water_friction } from './mkmaze.js';
-import { newsym_force } from './display.js';
+import { newsym_force, trap_to_glyph } from './display.js';
 import { newsym, flush_screen, pline, m_at, update_topl, y_n, topl_more, wrap_topl, see_nearby_objects, map_invisible, unmap_object, map_object, canseemon_shared, wall_shows_as_stone, feel_location, stairway_at, stairs_go_down, known_branch_stairs, docrt, docrt_flags, trap_glyph, feel_newsym, covers_objects, show_glyph_cell, hero_glyph, display_nhwindow_message, remember_topl, yn_prompt_history, key2txt, is_cmap_engraving_at, remembered_glyph_sig, displayed_glyph_sig, You_feel, You_hear } from './display.js';
 import { vision_recalc, cansee, recalc_block_point, block_point, Blind, vision_reset } from './vision.js';
 import { hliquid, Some_Monnam, m_monnam, YMonnam, y_monnam } from './do_name.js';
@@ -26,7 +26,8 @@ import { ddoinv, dismiss_invent_screen, dolook,
          renderWindowScreen, renderMenuLines, ECMD_NOTHANDLED, describe_decor,
          dotypeinv, doprtool, nohands_youmonst, notake_youmonst, wiz_identify,
          xname, otense, inv_cnt, invlet_basic, splitobj, freeinv, obj_doname, ansimpleoname,
-         obj_extract_self, youmonst_data_pub, worn_extrinsic } from './invent.js';
+         obj_extract_self, youmonst_data_pub, carried_weight } from './invent.js';
+import { worn_extrinsic } from './invent.js';
 import { makeplural } from './plural.js';
 import { the, The } from './objnam.js';
 import { WEAPON_CLASS, SCROLL_CLASS, objects as OBJECTS, KICKING_BOOTS, BOULDER, place_object, STATUE,
@@ -60,13 +61,13 @@ import { COLNO, ROWNO, STONE, DOOR, D_CLOSED, D_LOCKED,
          D_ISOPEN, D_BROKEN, D_NODOOR, D_TRAPPED,
          SDOOR, SCORR, CORR, IS_WALL, IS_OBSTRUCTED, IS_ROCK, isok, IS_DOOR,
          IS_STWALL, IS_FURNITURE,
-         TREE, IRONBARS, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL, ROOM,
+         TREE, IRONBARS, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL, ROOM, IS_POOL, IS_LAVA,
          DRAWBRIDGE_UP, DB_UNDER, DB_MOAT, DB_LAVA, DB_ICE, DB_FLOOR,
          DBWALL, DRAWBRIDGE_DOWN, STAIRS, LADDER, LA_DOWN,
          FOUNTAIN, SINK, THRONE, GRAVE, ALTAR, AIR, CLOUD,
          A_STR, A_DEX, A_CON, A_WIS, Is_rogue_level,
          TT_BEARTRAP, TT_PIT, TT_WEB, TT_LAVA, TT_INFLOOR, TT_BURIEDBALL, WEB,
-         PIT, SPIKED_PIT, STATUE_TRAP, TIP_SWIM, TIP_UNTRAP_MON, TRAPNUM, In_sokoban, Sokoban, ICE,
+         PIT, SPIKED_PIT, STATUE_TRAP, TIP_SWIM, TIP_UNTRAP_MON, TRAPNUM, In_sokoban, ICE,
          is_hole, LANDMINE, HOLE, TRAPDOOR, LEVEL_TELEP, TELEP_TRAP,
          ROLLING_BOULDER_TRAP,
          W_NONDIGGABLE, SHOPBASE, SHOP_DOOR_COST, BRK_BY_HERO, BRK_FROM_INV, BRK_MELEE,
@@ -75,6 +76,7 @@ import { COLNO, ROWNO, STONE, DOOR, D_CLOSED, D_LOCKED,
          SLT_ENCUMBER, MOD_ENCUMBER, OVERLOADED, Is_medusa_level, Is_juiblex_level,
          Is_waterlevel, Is_airlevel,
     is_pool, is_lava } from './const.js';
+import { Sokoban, JUMPING } from './const.js';
 import { exercise, acurr_eff, change_luck } from './attrib.js';
 import { hides_under_flag, is_hider_flag, throws_rocks_flag, mflags1_of, M1_CLING, M1_TUNNEL, M1_METALLIVORE } from './monflags_data.js';
 import { noattacks, attacktype, dmgtype, AT_ENGL, AD_FIRE, AD_RUST, AD_CORR, AT_EXPL, MATTK, sticks } from './monattk_data.js';
@@ -88,7 +90,6 @@ import { engr_at, wipe_engr_at, doengrave, can_reach_floor,
 import { depth as depth_of_level } from './hacklib.js';
 import { builds_up, level_difficulty, surface, earth_sense, has_ceiling } from './dungeon.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
-import { JUMPING } from './const.js';
 import { LEG, VIBRATING_SQUARE, HEADSTONE, WT_ELF, PARANOID_TRAP, MIGR_RANDOM, ROLL, LAUNCH_KNOWN } from './const.js';
 // C ref: dokick.c — the whole ^D command (kick_dumb/kick_ouch/kick_door/
 // kick_nondoor/dokick).  cmd.js <-> dokick.js is a cycle, but every name
@@ -130,11 +131,10 @@ import { carrying, objects_at, inventoryArray,
          cmdq_add_key, cmdq_pop, cmdq_clear, doperminv, useupf, ing_suffix } from './invent.js';
 import { num_spells } from './spell.js';
 import { Deaf_hero, Hallucination_u, vobj_at, msghist, topl_more_ext, useDECgraphics, terrain_glyph } from './display.js';
-import { trap_to_glyph } from './display.js';
 import { dist2 } from './hacklib.js';
 import { M1_HUMANOID, M1_AMORPHOUS, M1_UNSOLID } from './monflags_data.js';
 import { can_saddle } from './makemon.js';
-import { NO_COLOR } from './terminal.js';
+import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE } from './terminal.js';
 import { create_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, menu_ctx } from './windows.js';
 
 // C ref: hack.c maybe_smudge_engr() — when the hero walks/rushes from (x1,y1)
@@ -3961,7 +3961,8 @@ async function domove_bump_mon(mtmp, x, y) {
 // repeat); every other caller is a fresh top-level dispatch and keeps the
 // default.
 export async function domove(dx, dy, attemptTracked = true) {
-    const result = await domove_core(dx, dy, attemptTracked);
+    const result =
+        await domove_core(dx, dy, attemptTracked);
     // C ref: hack.c:2990 — domove_core()'s last statement (reached only by a
     // completed move, which is when u.umoved holds) is runmode_delay_output().
     if (game.u?.umoved) await runmode_delay_output();
@@ -5600,7 +5601,8 @@ async function test_move_boulder(newx, newy) {
         if (pushed < 0) {
             await extensionBump(newx, newy);
             if (game.context.extensionTransfer) game.context.move = 1;
-            else if (!game.context.door_opened) game.context.move = 0;
+            else
+                if (!game.context.door_opened) game.context.move = 0;
             return true;
         }
         // Boulder rolled away -> the move onto its old square proceeds.
@@ -5980,7 +5982,9 @@ export async function pickup_after_move(x, y) {
     // follows any "You have a little trouble lifting ..." message.
     let decorAnnounced = false;
     const mentionDecor = !!game.flags?.mention_decor;
-    const decor = async () => { decorAnnounced = await describe_decor(); };
+    const decor = async () => {
+        decorAnnounced = await describe_decor();
+    };
     const objAt = (game.level?.objects || []).some(
         (o) => o.where === OBJ_FLOOR && o.ox === x && o.oy === y);
     // C ref: pickup.c pickup():701 — `if (autopickup && (svc.context.nopick
@@ -7015,7 +7019,8 @@ const EF_FUNCT = {
     runeast: 'do_run_east', runsoutheast: 'do_run_southeast',
     runsouth: 'do_run_south', runsouthwest: 'do_run_southwest',
     clicklook: 'doclicklook', mouseaction: 'domouseaction',
-    altadjust: 'adjust_split', altdip: 'dip_into', altbuy: 'ia_buy',
+    altadjust: 'adjust_split', altdip: 'dip_into',
+    altbuy: 'ia_buy',
     alttakeoff: 'ia_dotakeoff', altunwield: 'remarm_swapwep',
 };
 // C ref: cmd.c extcmdlist[] f_text column — only #search and #wait carry one.
@@ -7183,7 +7188,8 @@ export async function doprev_message() {
         // C ref: tty_putstr() compress_str()s the line while its prefix is still
         // the (non-space) glyph byte, so the run of spaces after it collapses to
         // one instead of being dropped as leading blanks.
-        for (const ln of lines) maxcol = Math.max(maxcol, tty_putstr_text(out, ln));
+        for (const ln of lines)
+            maxcol = Math.max(maxcol, tty_putstr_text(out, ln));
         return { lines: out.map((t) => {
             // H_UTF8 draws the first byte one cell right; a dropped second byte leaves it.
             if (utf8 && /^[\x00-\x7f][\x80-\xff]/.test(t)) t = ` ${t[0]}${t.slice(2)}`;

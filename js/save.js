@@ -24,7 +24,8 @@ import { forget_temple_entry } from './priest.js';
 import { DEADMONSTER } from './mon.js';
 import { restore_level_chains } from './mkroom.js';
 import { NO_COLOR } from './terminal.js';
-import { y_n, pline, docrt, getmsghistory, queue_impossible } from './display.js';
+import { y_n, pline, docrt, getmsghistory } from './display.js';
+import { queue_impossible } from './display.js';
 import { nhgetch } from './input.js';
 import { nh_terminate } from './panic.js';
 import { apfsCaseFold } from './apfs.js';
@@ -375,10 +376,11 @@ async function exit_be_seeing_you() {
 
 import {
     COUNTING, WRITING, FREEING, RANGE_GLOBAL, RANGE_LEVEL, REST_GSTATE,
-    VISITED, OBJ_FREE, W_BALL, W_CHAIN, COLNO, ROWNO, PL_NSIZ_PLUS, FULL_MOON,
+    TRICKED, VISITED, OBJ_FREE, W_BALL, W_CHAIN, COLNO, ROWNO, PL_NSIZ_PLUS,
     Has_contents, ONAME, OMONST, MGIVENNAME,
     EGD, EPRI, ESHK, EMIN, EDOG, EBONES, MCORPSENM,
 } from './const.js';
+import { FULL_MOON } from './const.js';
 import { OMID, OMAILCMD } from './mkobj.js';
 import { genders, aligns, roles } from './role.js';
 

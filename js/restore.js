@@ -25,9 +25,10 @@ import { checkExtensionState, isRecord, extensionError, canonicalJSON } from './
 import { GameMap } from './game.js';
 import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
-import { monster_by_pmidx, name_to_pmidx, propagate, adj_erinys } from './makemon.js';
+import { monster_by_pmidx, name_to_pmidx, propagate, set_malign, adj_erinys,
+         peace_minded_bigrm } from './makemon.js';
 import { docrt, bot, cls, flush_screen, pline, topl_more, y_n, see_monsters,
-         impossible,
+         impossible, stairway_at, display_nhwindow_message, Hallucination_u,
          note_topl, putmsghistory, reglyph_remembered_darkroom, reglyph_remembered_terrain,
          status_restored_init } from './display.js';
 import { init_vision_globals, vision_reset, vision_recalc } from './vision.js';
@@ -46,10 +47,10 @@ import { run_object_timers, requeue_level_timers, requeue_global_timers, place_o
          newomid, new_omailcmd, OMID, has_omid, has_omonst, free_omid,
          SLIME_MOLD, ICE_BOX, age_is_relative, clear_no_charge_on_getlev } from './mkobj.js';
 import {
-    OBJ_FREE, W_BALL, W_CHAIN, W_WEP, FREEING, WRITING, READING,
-    RANGE_GLOBAL,
-    NHF_SAVEFILE, NHF_BONESFILE, DEFUNCT_MONSTER, NON_PM,
-    PL_NSIZ_PLUS,
+    COLNO, ROWNO, OBJ_FREE, W_BALL, W_CHAIN, W_WEP, FREEING, WRITING, READING,
+    RANGE_GLOBAL, RANGE_LEVEL, REST_GSTATE, REST_LEVELS, REST_CURRENT_LEVEL,
+    NHF_SAVEFILE, NHF_BONESFILE, DEFUNCT_MONSTER, NON_PM, TRICKED,
+    MAGIC_PORTAL, BR_STAIR, BR_NO_END1, BR_NO_END2, BR_PORTAL, PL_NSIZ_PLUS,
     ROGUESET, Is_rogue_level, Is_airlevel, Is_waterlevel, Upolyd, Has_contents, OMONST,
     EGD, EPRI, ESHK, EMIN, EDOG, EBONES,
 } from './const.js';
@@ -308,7 +309,8 @@ async function restore_preamble_messages() {
 const UNSAVED_GLOBALS = [
     /* process / option state (rc re-read by the restoring process) */
     'program_state', 'a11y', 'keybind', 'spkeys', 'menu_cmd_alias', 'symset', 'roguesymset',
-    'symoverride', 'apelist', 'preferred_pet', 'plnamelen', 'wsettings', 'configfile_path',
+    'symoverride', 'apelist', 'preferred_pet', 'plnamelen', 'wsettings',
+    'configfile_path',
     '_restOnSpaceBound',
     /* options.c gp.plinemsg_types, gm.menu_colorings, status and condition
        hilites and gr.rfilter: rc-file globals that savegamestate() never
@@ -324,7 +326,8 @@ const UNSAVED_GLOBALS = [
     'followmsg', 'far_noise', 'noisetime',
     /* gb./gg./gh./gi./gk./gl. */
     'bhitpos', 'initial_don', 'in_mklev', 'in_mk_themerooms', 'in_doagain',
-    'kickedloc', 'gk_kickedobj', 'known', 'last_hider', 'last_msg', 'lev_message', 'lua_ver',
+    'kickedloc', 'gk_kickedobj', 'known', 'last_hider', 'last_msg', 'lev_message',
+    'lua_ver',
     'launchplace', 'objs_deleted', 'uinit_nocreate',
     /* gm./gn./go. */
     'made_branch', 'marcher', 'mtarget', 'mswallower', 'mentioned_water',
@@ -486,7 +489,8 @@ export async function dorestore() {
     const fresh = { ...game };
     const saved_symset = saved.symset, saved_roguesymset = saved.roguesymset;
     const saved_symoverride = saved.symoverride || {}, saved_roguesymoverride = saved.roguesymoverride || {};
-    const saved_customcolors = saved.flags?.customcolors, saved_customsymbols = saved.flags?.customsymbols;
+    const saved_customcolors = saved.flags?.customcolors;
+    const saved_customsymbols = saved.flags?.customsymbols;
     Object.assign(game, saved);
     game.extensions = keepExtensions;
     if (keepExtensions?.modules.length) restoreExtensionReflections();

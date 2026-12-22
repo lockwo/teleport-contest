@@ -33,7 +33,8 @@ import { enexto_gpflags } from './teleport.js';
 import { rn2, rnd } from './rng.js';
 import { update_topl, Norep, newsym, m_at, map_invisible, You_hear, You_feel, verbalize, Hallucination_u, queue_impossible, nh_delay_output } from './display.js';
 import { MFLAGS1, MFLAGS2, M1_TPORT, M1_TPORT_CNTRL, M1_HUMANOID, M2_DEMON,
-         M2_NEUTER, msound_of, MS_ANIMAL, passes_walls_flag, is_vampire, is_elf_flag, is_human_flag } from './monflags_data.js';
+         M2_NEUTER, msound_of, passes_walls_flag, is_vampire, is_elf_flag, is_human_flag } from './monflags_data.js';
+import { MS_ANIMAL } from './monflags_data.js';
 import { in_rooms, shop_keeper, shkname } from './shkroom.js';
 import { cansee, Blind } from './vision.js';
 import { shtypes, VEGETARIAN_CLASS } from './shtypes.js';

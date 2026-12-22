@@ -1,4 +1,4 @@
-import { MON_OFF_MAP_BITS, MON_PARKED } from './const.js';
+import { MON_OFF_MAP_BITS, MON_PARKED, clear_flags } from './const.js';
 // vault.js — the vault guard subsystem.
 // C ref: src/vault.c (all 25 functions).  Guard creation (invault), the
 // "Please follow me" escort (gd_move), the temporary corridor the guard digs
@@ -30,17 +30,18 @@ import {
     ROOMOFFSET, VAULT, VAULT_GUARD_TIME, FCSIZ, GD_EATGOLD, GD_DESTROYGOLD,
     SV0, SV1, SV7, SVALL, COULD_SEE, IN_SIGHT, A_LAWFUL, NEED_HTH_WEAPON,
     EGD, u_at, Upolyd, OBJ_FLOOR, OBJ_INVENT, MELT_ICE_AWAY } from './const.js';
-import { clear_flags } from './const.js';
 import {
-    newsym, update_topl, pline, m_at, map_location, map_invisible, You_hear, verbalize, impossible } from './display.js';
+    newsym, update_topl, pline, m_at, map_location, map_invisible, You_hear, verbalize } from './display.js';
+import { impossible } from './display.js';
 import { cansee, couldsee, block_point, unblock_point, recalc_block_point, Blind } from './vision.js';
 import { Monnam, mon_nam, canspotmon, setmangry } from './uhitm.js';
 import { noit_Monnam, noit_mon_nam, Some_Monnam } from './do_name.js';
 import { m_carrying, m_canseeu, mon_wield_item } from './monmove.js';
 import { rloc, rloc_to, RLOC_MSG, RLOC_ERR, RLOC_NOMSG, enexto_gpflags } from './teleport.js';
-import { makemon, makemon_appears_msg, set_malign, monster_by_pmidx, pmname_of_pmidx, add_to_minv  } from './makemon.js';
+import { makemon, set_malign, monster_by_pmidx, pmname_of_pmidx, add_to_minv  } from './makemon.js';
+import { makemon_appears_msg } from './makemon.js';
 import { place_object, remove_object, objects, weight, COIN_CLASS, GEM_CLASS, BOULDER, ROCK } from './mkobj.js';
-import { stackobj, currency, freeinv, youmonst_data, obj_extract_self, obfree } from './invent.js';
+import { stackobj, xname, currency, freeinv, youmonst_data, obj_extract_self, obfree } from './invent.js';
 import { simpleonames } from './objnam.js';
 import { makeplural } from './plural.js';
 import { money_cnt_invent, hidden_gold as shk_hidden_gold } from './shk.js';
@@ -88,7 +89,8 @@ import { an } from './hacklib.js';
 // C ref: do_name.c noit_Monnam / noit_mon_nam — SUPPRESS_IT, i.e. a guard is
 // named even when the hero cannot spot it.  The shim used to be mon_nam(),
 // which was indistinguishable only while x_monnam() ignored canspotmon().
-import { noit_mhis, mhe, x_monnam, ARTICLE_A } from './do_name.js';
+import { noit_mhis, mhe } from './do_name.js';
+import { x_monnam, ARTICLE_A } from './do_name.js';
 import { mungspaces } from './hacklib.js';
 // C ref: hack.h um_dist(x,y,n) — further than n from the hero on EITHER axis.
 const um_dist = (x, y, n) => Math.abs(x - (game.u?.ux ?? 0)) > n

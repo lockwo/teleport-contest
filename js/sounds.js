@@ -14,11 +14,13 @@ import { roomAt } from './roomat.js';
 import { rn2 } from './rng.js';
 import { phase_of_the_moon, night, FULL_MOON } from './calendar.js';
 import { VAULT, ROOMOFFSET, SHOPBASE, MAXNROFROOMS,
-         Is_astralevel, mon_offmap } from './const.js';
+         TEMPLE as TEMPLE_SND, Is_astralevel, MON_FLOOR } from './const.js';
+import { mon_offmap } from './const.js';
 import { GOLD_PIECE, objects, WEAPON_CLASS } from './mkobj.js';
 import { DEADMONSTER, fmonOrder, wake_nearto_core, genus, is_vampshifter } from './mon.js';
 import { inhishop } from './shk.js';
 import { in_rooms } from './shkroom.js';
+import { findgd } from './vault.js';
 import { gd_sound, vault_occupied } from './vault.js';
 import { update_topl, verbalize, You_hear, Deaf_hero } from './display.js';
 import { Hallucination_u } from './display.js';

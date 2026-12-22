@@ -11,7 +11,8 @@
 
 import { acurr_eff } from './attrib.js';
 import { game } from './gstate.js';
-import { pline, hold_botl_con, flush_sting_effects } from './display.js';
+import { pline, hold_botl_con } from './display.js';
+import { flush_sting_effects } from './display.js';
 import { rnd } from './rng.js';
 import {
     update_inventory, is_plural, bimanual, otense, yobjnam, Yobjnam2, Yname2, body_part, setuswapwep, freeinv, carried,

@@ -23,7 +23,7 @@ import { on_qstart_level, ok_to_quest } from './questok.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { worm_known } from './worm.js';
 import { key2txt, displayed_corr_is_lit, mon_to_glyph_pub, render_map_to_grid, match_warn_of_mon, pline, topl_more, flush_screen, canspotself, useDECgraphics, obj_is_generic, remembered_glyph_otyp, remember_topl, yn_prompt_history, yn_cmdq_answer, yn_cmdq_save, displayed_doormask, symOverrideChar, symsetHighByte, wall_angle, page_topline_before_window, docrt, note_corner_window, apply_utf8_forget } from './display.js';
-import { decgfxMapChar, is_utf8_marker } from './display.js';
+import { decgfxMapChar, is_utf8_marker, glyph_parts } from './display.js';
 import { renderWindowScreen, dismiss_invent_screen, distant_name_pub, floor_object_name, doname_vague_quan, ice_descr, paintMenuLine } from './invent.js';
 import { observe_object } from './o_init.js';
 import { doextversion } from './version.js';
@@ -986,7 +986,7 @@ import { defsyms, def_oc_syms, def_monsyms, MAXPCHARS, MAXMCLASSES,
          S_upstair, S_dnstair, S_upladder, S_dnladder, S_trwall,
          S_brupstair, S_brdnstair, S_brupladder, S_brdnladder, S_vodoor, S_hodoor, def_r_oc_syms, LOADSYMS_PCHAR_NAMES }
     from './symbols.js';
-import { m_at, vobj_at, covers_objects, object_glyph, trap_glyph, glyph_parts,
+import { m_at, vobj_at, covers_objects, object_glyph, trap_glyph,
          update_topl, Hallucination_u, impossible as pg_impossible_async,
          stairway_at, known_branch_stairs, stairs_go_down, mimic_object_glyph, furniture_mimic_glyph,
          is_cmap_engraving_at, engraving_glyph,

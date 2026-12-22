@@ -599,7 +599,8 @@ function existSet() {
     return game.artiexist;
 }
 function artiinfo() {
-    if (!Array.isArray(game.artiinfo)) game.artiinfo = [];
+    if (!Array.isArray(game.artiinfo))
+        game.artiinfo = [];
     while (game.artiinfo.length <= NROFARTIFACTS) game.artiinfo.push(zero_artiexist());
     game.artiinfo.length = NROFARTIFACTS + 1;
     return game.artiinfo;

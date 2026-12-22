@@ -319,7 +319,8 @@ export function tmp_at_flash_cell(glyph, tethered = false, always = false) {
                 }
                 const shown = cansee(x, y);
                 saved.push({ x, y, shown });
-                if (shown && !suppress) draw(x, y);
+                if (shown && !suppress)
+                    draw(x, y);
                 await flush_screen(0);
                 return;
             }
@@ -596,7 +597,8 @@ function monster_glyph(mon, reveal = false) {
         if (md) {
             const colorType = mon.data?.mod_like === md.pmidx ? mon.data : md;
             return { ch: mlet_sym(md, 'x'), color: colorType.mcolor ?? NO_COLOR,
-                     dec: false, female: !!mon.female };
+                     dec: false,
+                         female: !!mon.female };
         }
     }
     if (apt === M_AP_OBJECT && mon.mappearance != null)
@@ -1278,7 +1280,7 @@ export function put_topl_line(display, row, text) {
 // byte through g_putch() instead: note_dec_prefix_msg() names the cell it draws.
 let toplGlyph = null;
 export function note_dec_prefix_msg(cell) { toplGlyph = cell; }
-export function note_topl_cells(text, from) {
+function note_topl_cells(text, from) {
     const cur = game._pending_message || '';
     const prev = game._toplCells?.text === cur ? game._toplCells.cells : [];
     // C ref: topl.c:237-240 docorner() can erase a wrapped --More-- before
@@ -1726,7 +1728,8 @@ export function show_glyph_cell(x, y, ch, color = NO_COLOR, decgfx = false, attr
     // differ even with hilite_pile off, so their replacement still moves the tty cursor.
     if (loc.disp_ch !== ch || (loc.disp_glyph_color ?? loc.disp_color) !== newColor
         || !!loc.disp_decgfx !== !!decgfx || (loc.disp_attr | 0) !== (attr | 0)
-        || !!loc.disp_dark !== !!newDark || !!loc.disp_pile !== pile
+        || !!loc.disp_dark !== !!newDark
+        || !!loc.disp_pile !== pile
         || (ch === ' ' && (loc.disp_unexplored ?? true) !== unexplored))
         loc._gchg = true;
     loc.disp_unexplored = unexplored;
@@ -6324,7 +6327,8 @@ async function update_topl_core(bp, ctx) {
     // `notdied` is only ASSIGNED when all three conditions ahead of the strncmp
     // hold, so every "You die" special case is gated on the same three.
     const dieTestReached = (game._toplin === TOPLIN_NEED_MORE || game._winStop)
-        && hiddenCur && wrap_topl(hiddenCur).length === 1
+        && hiddenCur
+        && wrap_topl(hiddenCur).length === 1
         && n0 + hiddenCur.length + 3 < CO - 8;
     const isDeathMsg = dieTestReached && bp.startsWith('You die');
     const deathClearsStop = game._winStop && isDeathMsg;
@@ -6359,7 +6363,8 @@ async function update_topl_core(bp, ctx) {
     // topl.c update_topl(): show_topl() draws no-history text without
     // setting gt.toplines. Page that text instead of appending to it.
     const softPending = !!cur && game._toplinSoft === cur;
-    if ((game._toplin === TOPLIN_NEED_MORE || softPending) && hiddenCur
+    if ((game._toplin === TOPLIN_NEED_MORE || softPending)
+        && hiddenCur
         && n0 + cur.length + 3 < CO - 8
         && !bp.startsWith('You die')) {
         note_topl_cells(cur + '  ' + bp, cur.length + 2);
@@ -6380,7 +6385,8 @@ async function update_topl_core(bp, ctx) {
     // C ref: topl.c update_topl():273 — `notdied` is ASSIGNED INSIDE the append
     // test above, so it stays non-zero whenever an earlier term short-circuits;
     // only a "You die" line that reached the strncmp makes it 0.
-    const notdied = !((game._toplin === TOPLIN_NEED_MORE || softPending) && hiddenCur
+    const notdied = !((game._toplin === TOPLIN_NEED_MORE || softPending)
+        && hiddenCur
                       && n0 + cur.length + 3 < CO - 8
                       && bp.startsWith('You die'));
     // A soft pline is just as unacknowledged as a hard topline in C.  The
@@ -7104,11 +7110,13 @@ function mimic_glyph(mon, mg) {
 }
 export function obj_to_glyph(obj) {
     return (obj.otyp === STATUE_OTYP) ? statue_to_glyph(obj)
-        : Hallucination_u() ? random_obj_to_glyph() : ordinary_obj_to_glyph(obj);
+        : Hallucination_u() ? random_obj_to_glyph()
+        : ordinary_obj_to_glyph(obj);
 }
 function ordinary_obj_to_glyph(obj) {
     return (obj.otyp === CORPSE_OTYP) ? corpse_to_glyph(obj)
-        : obj_is_generic(obj) ? generic_obj_to_glyph(obj) : normal_obj_to_glyph(obj);
+        : obj_is_generic(obj) ? generic_obj_to_glyph(obj)
+        : normal_obj_to_glyph(obj);
 }
 // C ref: display.h glyph_is_*() / glyph_to_*(). Each entry is
 // [first glyph, count, shared parts, property holding the offset].
@@ -7794,7 +7802,8 @@ export async function tmp_at(x, y) {
                 _tglyph.sidx = 1;
             }
 
-            if (!suppress) show_glyph(x, y, _tglyph.glyph); /* show it */
+            if (!suppress)
+                show_glyph(x, y, _tglyph.glyph); /* show it */
             await flush_screen(0);           /* make sure it shows up */
             break;
         }
@@ -8226,7 +8235,8 @@ export function reglyph_remembered_terrain(rogue, oldName, oldCustomColors, oldO
     const newOverride = game[okey];
     if (oldOverride === undefined) oldOverride = newOverride;
     game.flags = game.flags || {};
-    const newCustomColors = game.flags.customcolors, newCustomSymbols = game.flags.customsymbols;
+    const newCustomColors = game.flags.customcolors;
+    const newCustomSymbols = game.flags.customsymbols;
     if (oldName === newName && (oldCustomColors !== false) === (newCustomColors !== false)
         && (oldCustomSymbols !== false) === (newCustomSymbols !== false)
         && JSON.stringify(oldOverride || {}) === JSON.stringify(newOverride || {})) return;
@@ -9197,4 +9207,4 @@ export function reset_glyphmap(trigger) {
     }
     gg.glyph_reset_timestamp = game.moves ?? 0;
 }
-export { show_bg_glyph, has_color_or_default, levl_glyph };
+export { show_bg_glyph, has_color_or_default, levl_glyph, note_topl_cells };

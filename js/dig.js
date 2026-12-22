@@ -1,4 +1,4 @@
-import { mon_offmap } from './const.js';
+import { mon_offmap, clear_flags } from './const.js';
 // dig.js — Digging / tunnelling terrain modification.
 // C ref: src/dig.c — the monster-digging entry points mdig_tunnel() and the
 // hack.c may_dig() helper (kept here alongside the digging code it guards).
@@ -19,7 +19,6 @@ import { hard_helmet } from './do_wear.js';
 import { newsym, feel_location, feel_newsym, You_hear, You_feel, show_glyph_cell, flush_screen, verbalize, stairway_at, canseemon_shared } from './display.js';
 import { Hallucination_u, nh_delay_output } from './display.js';
 import { A_STR, A_INT, A_WIS, A_DEX, A_CON, A_CHA, HEAD, FOOT, STOMACH, Unaware, is_pool, is_lava, is_moat, is_pool_or_lava, is_ice } from './const.js';
-import { clear_flags } from './const.js';
 import { CLR_WHITE } from './terminal.js';
 import { unblock_point, recalc_block_point, cansee, couldsee, Blind } from './vision.js';
 import { perceives_flag } from './monflags_data.js';

@@ -2981,10 +2981,6 @@ function exportIdentityState(config) {
         nextTimer: String((game._object_timer_id ?? 0) + 1) });
 }
 
-function importIdentityState(identity) {
-    importFields(game, IdentityState, identity);
-}
-
 // ---------------------------------------------------------------- MODULES
 // FIELDS.md 4.1.1: the enabled extension modules with their api.state and
 // added types (global), and a level's farlook descriptions.
@@ -3201,7 +3197,7 @@ function importGlobalEntities(record, globalPart, bundles) {
 function importGlobalScalars(globalPart) {
     importRngState(globalPart.rng);
     importTimeState(globalPart.time);
-    importIdentityState(globalPart.identity);
+    importFields(game, IdentityState, globalPart.identity);
     importDungeonState(globalPart.dungeon);
     importStaticOverlays(globalPart.staticOverlays);
     importProgressState(globalPart.progress);

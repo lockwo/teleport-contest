@@ -19,23 +19,24 @@ import {
     name_inventory_object, call_inventory_object, doorganize, docall, call_ok, GETOBJ_EXCLUDE,
     addinv, let_to_name, report_merge_discovery,
     wiz_identify, renderWindowScreen, renderMenuLines, select_command_menu, menu_page_pending, useup, xname,
-    doattributes, dodrop, doremring, dotravel_target, dopay, ia_buy, doperminv,
+    doattributes, dodrop, doremring, dotravel_target, dopay, doperminv,
     dopickup, doputon, dowieldquiver, dothrow, dotravel, dowear, dowield,
     doprinuse, dofire, ddoinv, dotypeinv, dodiscovered, dolook, doswapweapon,
     dotakeoff, doprring, doprtool, doprwep, doprgold, dopramulet,
     doprarm, near_capacity, worn_extrinsic,
 } from './invent.js';
+import { ia_buy } from './invent.js';
 import { pluslvl, losexp, rank_of } from './exper.js';
 import { MAXULEV, IS_WALL, SDOOR, BOLT_LIM, STRAT_WAITMASK, JUMPING,
-         COLNO, ROWNO,
-         QBUFSZ, D_NODOOR, D_BROKEN, D_ISOPEN,
+         IS_FOUNTAIN, IS_SINK, IS_THRONE, IS_ALTAR, COLNO, ROWNO,
+         QBUFSZ, VIBRATING_SQUARE, D_NODOOR, D_BROKEN, D_ISOPEN,
          D_CLOSED, D_LOCKED, D_TRAPPED, IS_GRAVE, TIMEOUT,
          SHOPBASE, SHOP_DOOR_COST, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL,
     is_pool, is_lava } from './const.js';
 import { is_undead_flag, is_demon_flag, humanoid, nohands, nolimbs, hides_under_flag, mflags1_of, M1_SLITHY } from './monflags_data.js';
 import { couldsee, Blind } from './vision.js';
 import { align_gname, halu_gname } from './role.js';
-import { map_invisible, doredraw } from './display.js';
+import { map_invisible, doredraw, stairway_at } from './display.js';
 import { STATUE, objects, place_object, weight, COIN_CLASS, CORPSE, STRANGE_OBJECT, CHEST } from './mkobj.js';
 import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
 import { extensionDoorMessage, extensionEvent, extensionMonsterEvent,
@@ -89,7 +90,7 @@ import { object_from_map, pg_glyph_at } from './pager.js';
 import { dodip, dodrink } from './potion.js';
 import { dogenocided, do_gamelog, doconduct, dovanquished, doborn } from './insight.js';
 import { isok } from './hacklib.js';
-import { Monnam, canspotmon, mon_nam, oc_wldam, killed } from './uhitm.js';
+import { Monnam, canspotmon, mon_nam, oc_wldam, killed, x_monnam } from './uhitm.js';
 import { domonnoise } from './sounds.js';
 import { build_overview_lines, surface, ceiling, print_dungeon_lines } from './dungeon.js';
 import { doextversion, doversion } from './version.js';
@@ -113,7 +114,8 @@ import { doeat } from './eat.js';
 import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
 import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
-import { safe_qbuf, mon_beside, loot_mon, reverse_loot, observe_quantum_cat, boh_loss, set_loot_reset_justpicked, pickup_state } from './pickup.js';
+import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked } from './pickup.js';
+import { pickup_state } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
 import { mungspaces } from './hacklib.js';
 import { history_command, request_history, undo_enabled } from './undo.js';
@@ -2008,7 +2010,8 @@ export function draw_corner_window(lines, maxcol, morestr, curPad) {
         const ln = lines[r];
         if (!ln || !ln.text) continue;
         if (ln.symColor !== undefined) paintMenuLine(disp, textCol, r, ln, true);
-        else disp.putstr(textCol, r, isMenu ? ln.text : textwin_line(ln.text), ln.color ?? NO_COLOR, ln.attr || 0);
+        else
+            disp.putstr(textCol, r, isMenu ? ln.text : textwin_line(ln.text), ln.color ?? NO_COLOR, ln.attr || 0);
         if (!isMenu && utf8_symhandling()) disp.setCell(textCol, r, ' ', NO_COLOR, 0);
     }
     disp.putstr(textCol, moreRow, morestr, NO_COLOR, 0);
@@ -5008,7 +5011,8 @@ async function tipcontainer_gettarget(box, only_count_targets = false) {
     let n_conts = 0, hands_available = true;
     for (const otmp of inventoryArray()) {
         if (otmp === box) continue;
-        if (!is_container_otyp(otmp.otyp) || objects[otmp.otyp].holds === false
+        if (!is_container_otyp(otmp.otyp)
+            || objects[otmp.otyp].holds === false
             || (otmp.otyp === BAG_OF_TRICKS_OTYP && otmp.dknown
                 && objects[otmp.otyp]?.oc_name_known))
             continue;

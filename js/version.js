@@ -260,7 +260,8 @@ export async function early_version_info(pastebuf) {
 const rt_opts = [
     { token: ':PATMATCH:', value: () => regex_id },
     { token: ':LUAVERSION:', value: () => LUA_VER },
-    { token: ':LUACOPYRIGHT:', value: () => LUA_COPYRIGHT },
+    { token: ':LUACOPYRIGHT:',
+    value: () => LUA_COPYRIGHT },
 ];
 
 // C ref: version.c:339 insert_rtoption(buf) — substitute every ":TOKEN:" on the

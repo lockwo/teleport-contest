@@ -58,7 +58,8 @@ import { depth, highc, upstart } from './hacklib.js';
 import { fuzzymatch, strstri } from './objnam.js';
 import { clr2colorname, query_color, query_attr } from './coloratt.js';
 import { pline, impossible, status_hold, rogue_symset, symOverrideRaw } from './display.js';
-import { Hallucination_u, reuse_equal } from './display.js';
+import { Hallucination_u } from './display.js';
+import { reuse_equal } from './display.js';
 import { pmname_of_pmidx, name_to_pmidx } from './makemon.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading,
          end_menu, select_menu, nul_glyphinfo, menu_ctx } from './windows.js';
@@ -1123,7 +1124,8 @@ function engine_snapshot() {
 function engine_restore(sv) {
     for (let k = 0; k < sv.bl.length; k++)
         for (let f = 0; f < sv.bl[k].length; f++) {
-            const e = gb.blstats[k][f], s = sv.bl[k][f];
+            const e = gb.blstats[k][f];
+            const s = sv.bl[k][f];
             for (const key of Object.keys(e)) if (!(key in s)) delete e[key];
             // unchanged a/rawval objects stay, so undo snapshots share them
             Object.assign(e, s, { a: reuse_equal(e.a, s.a), rawval: reuse_equal(e.rawval, s.rawval) });

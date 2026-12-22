@@ -17,7 +17,8 @@ import { get_rnd_text, decode_dlb, MD_PAD_BOGONS } from './engrave.js';
 import { BOGUSMON_B64 } from './bogusmon_data.js';
 import { monster_by_pmidx, name_to_pmidx, pmname_of_pmidx,
          MGEND_MALE, MGEND_FEMALE, MGEND_NEUTRAL } from './makemon.js';
-import { mflags2_of, M2_PNAME, msound_of, MS_ANIMAL } from './monflags_data.js';
+import { mflags2_of, M2_PNAME, msound_of } from './monflags_data.js';
+import { MS_ANIMAL } from './monflags_data.js';
 import { objects, SIR_TERRY_NOVELS } from './mkobj.js';
 import { m_at } from './display.js';
 import { Hallucination_u } from './display.js';

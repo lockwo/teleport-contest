@@ -14,8 +14,8 @@ import { rn2, rn1, rnd, rnl, d } from './rng.js';
 import { pline, newsym, m_at, show_glyph_cell, update_topl, urgent_topl, topl_more, y_n,
          bot, flush_screen, canseemon_shared, map_invisible, unmap_object, shieldeff,
          impossible, display_nhwindow_message, useDECgraphics, You_hear, You_feel, Deaf_hero,
-         Hallucination_u as Hallucination, nh_delay_output, symOverrideChar } from './display.js';
-import { newsym_force } from './display.js';
+         Hallucination_u as Hallucination, nh_delay_output } from './display.js';
+import { symOverrideChar, newsym_force } from './display.js';
 import { getobj, makeknown, useupall, useup, delobj, GETOBJ_SUGGEST, GETOBJ_EXCLUDE,
          GETOBJ_NOFLAGS, xname, near_capacity, check_capacity, splitobj, delobj_core, obfree,
          obj_extract_self, sobj_at, encumber_msg, is_weptool, update_inventory,
@@ -3090,7 +3090,8 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
         }
         if (closed_door_at(x, y)) {
             rangemod = -1000;
-            let newmask = -1, see_txt, sense_txt, hear_txt, action;
+            let newmask = -1, see_txt, sense_txt, hear_txt;
+            let action;
             switch (damgtype) {
             case ZT_FIRE:
                 action = 'burned';
@@ -4932,7 +4933,9 @@ export async function dozap() {
         obj = game.current_wand;
         game.current_wand = 0;
         if (damage)
-            await losehp(Maybe_Half_Phys(damage), buf, NO_KILLER_PREFIX);
+            await losehp(Maybe_Half_Phys(damage),
+            buf,
+            NO_KILLER_PREFIX);
     } else {
         game.current_wand = obj;
         await weffects(obj);

@@ -1,4 +1,4 @@
-import { mon_offmap } from './const.js';
+import { mon_offmap, clear_flags } from './const.js';
 // fountain.js - fountain interactions (dip / dry up).
 // C ref: fountain.c dipfountain()/dryup().  Faithful port of the branches a
 // non-polymorphed contest hero reaches (potion/food/other dip, curse/uncurse,
@@ -8,7 +8,6 @@ import { mon_offmap } from './const.js';
 
 import { game, hooks } from './gstate.js';
 import { setONAME } from './const.js';
-import { clear_flags } from './const.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { pline, update_topl, newsym, m_at, y_n, display_nhwindow_message, hold_botl_gold, You_hear, You_feel, You_see } from './display.js';
 import { Hallucination_u } from './display.js';
@@ -38,7 +37,7 @@ import { makemon, name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import { enexto_gpflags } from './teleport.js';
 import { x_monnam, canspotmon } from './uhitm.js';
 import { somegold } from './steal.js';
-import { create_gas_cloud } from './region.js';
+import { create_gas_cloud, visible_region_at } from './region.js';
 import { monster_detect, nomul } from './hack.js';
 import { observe_object } from './o_init.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
