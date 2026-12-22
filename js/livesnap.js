@@ -3066,17 +3066,17 @@ function importScriptState(scriptState) {
 function exportPlayerIdentity(config) {
     // FIELDS.md 4.5: pl_character, the masculine role name from character
     // creation (role.c:2000) until change_sex() (polyself.c:324-327)
+    // polyself.c parks the human value in savedHumanGender. The live
+    // flags.female can change independently, even for the same species.
     return exportFields(game, PlayerIdentity, { gameSeed: String(config.seed), characterCode: game.pl_character ?? game.urole.name.m,
-        gender: GENDER(game.u.Upolyd ? game.u.mfemale : game.flags.female),
+        gender: GENDER(game.flags.female),
         preferredPet: PREFERRED_PETS[game.preferred_pet] ?? null });
 }
 
 // FIELDS.md 4.5 PlayerIdentity and 4.6 GameplayFlags.
-function importPlayerIdentity(player, presentation) {
+function importPlayerIdentity(player) {
     importFields(game, PlayerIdentity, player);
-    const u = game.u;
-    const form = u.Upolyd ? presentation?.drawnGlyphs?.find(d => d.x === u.ux && d.y === u.uy && d.glyph.kind === 'monster') : null;
-    game.flags.female = (form?.glyph.gender ?? player.gender) === 'female';
+    game.flags.female = player.gender === 'female';
     update_rank();
     game.pl_character = player.characterCode;
 }
@@ -3342,7 +3342,7 @@ export async function applyLivesnap(record) {
     importObjects(globalPart.entities?.objects);
     const bundles = importLevelParts(manifest, parts);
     importGlobalEntities(record, globalPart, bundles);
-    importPlayerIdentity(globalPart.player, p);
+    importPlayerIdentity(globalPart.player);
     importGameplayFlags(globalPart.gameplayFlags);
     importCommandContextState(globalPart.commandContext);
     importHistoryState(globalPart.history ?? {});
