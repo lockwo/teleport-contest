@@ -9,6 +9,7 @@ export const plain = (value, min, max) => typeof value === 'string' && value.len
     && value.length <= max && /^[ -~]*$/.test(value);
 const stateKey = value => typeof value === 'string' && /^[a-z][a-z0-9_]{1,31}$/.test(value);
 const levelId = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(value);
+export const typeName = spec => spec.name === undefined ? spec.id.split(':')[1].replaceAll('_', ' ') : spec.name;
 export const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
 export const extensionError = id => rule => { throw new TypeError(`Extension ${id}: ${rule}`); };
 
@@ -196,8 +197,7 @@ export function validateContent({ id, content }) {
                 || !stateKey(spec.id.slice(prefix.length)) || ids.has(spec.id))
                 fail('invalid or duplicate type id');
             ids.add(spec.id);
-            if (!name(spec.name === undefined ? spec.id.slice(prefix.length).replaceAll('_', ' ') : spec.name))
-                fail('invalid type name');
+            if (!name(typeName(spec))) fail('invalid type name');
             if (kind === 'artifacts') {
                 typeFields(spec, artifactRules, 'artifact', fail);
                 if (!plain(spec.name, 1, 40)) fail('invalid artifact name');

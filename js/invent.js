@@ -2,7 +2,7 @@
 // C refs: src/invent.c, do_wear.c, wield.c and dothrow.c.
 
 import { game, register_process_static } from './gstate.js';
-import { svc_context_run } from './gstate.js';
+import { time_shown_changed } from './gstate.js';
 import { undo_vars } from './undo.js';
 import { branchWaterName, dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
@@ -8459,7 +8459,7 @@ async function dofire_first_turn() {
     await moveloop_turn();
     if (game.botl || game.botlx
         || game.u.uhp !== hp_before || game.u.uen !== pw_before
-        || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
+        || time_shown_changed(moves_before))
         await flush_screen(1);
     return !!game._cmdqAbandonRetry;
 }
@@ -8693,7 +8693,7 @@ export async function dofire(getDir) {
             // flag for regen, so compare the values.
             if (game.botl || game.botlx
                 || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
+                || time_shown_changed(moves_before))
                 await flush_screen(1);
             // C ref: dothrow.c:568-569 `cmdq_add_ec(doswapweapon);
             // cmdq_add_ec(dofire); return res;` — the requeued dofire is a
@@ -8726,7 +8726,7 @@ export async function dofire(getDir) {
             // redraw's fresh (hallucinated) glyphs reach the terminal after it.
             if (game.botl || game.botlx
                 || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
+                || time_shown_changed(moves_before))
                 await flush_screen(1);
             // retry dofire: now the launcher is wielded.
             obj = game.uquiver;
@@ -8819,7 +8819,7 @@ export async function dofire(getDir) {
                     // status line or the T: counter republishes the map.
                     if (game.botl || game.botlx
                         || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                        || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
+                        || time_shown_changed(moves_before))
                         await flush_screen(1);
                     // C: an interrupt during the wield's turn dropped the
                     // queued dofire (cmdq_clear(CQ_CANNED)).
@@ -8832,7 +8832,7 @@ export async function dofire(getDir) {
                     await moveloop_input_redraw(); /* next moveloop_core() head, before the requeued dofire */
                     if (game.botl || game.botlx
                         || game.u.uhp !== hp_before || game.u.uen !== pw_before
-                        || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
+                        || time_shown_changed(moves_before))
                         await flush_screen(1);
                 } else {
                     // C ref: cmd.c rhack() — a queued dowield that took no time

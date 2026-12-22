@@ -2522,6 +2522,8 @@ function remember_bg(loc, bg, glyph = (bg.mem || bg).glyph) {
                              wall: !!m.wall, bars: !!m.bars };
 }
 
+// The remembered cell of a blank square (S_stone), or of S_darkroom and GLYPH_NOTHING with `extra`.
+const blank_cell = (extra) => ({ ch: ' ', color: NO_COLOR, decgfx: false, ...extra });
 // C ref: rm.h levl[x][y].glyph — the hero's memory of a square.  This port
 // draws it from loc.remembered_glyph and keeps the glyph number beside it in
 // loc.glyph (js/livesnap.js saves and restores it).
@@ -2701,7 +2703,7 @@ function feel_location_terrain(x, y) {
                     loc.remembered_glyph = darkroomCell(x, y, bg);
                     loc.glyph = cmap_to_glyph(S_darkroom);
                 } else {
-                    remember_glyph(loc, { ch: ' ', color: NO_COLOR, decgfx: false }, cmap_to_glyph(S_stone));
+                    remember_glyph(loc, blank_cell(), cmap_to_glyph(S_stone));
                 }
                 const m = loc.remembered_glyph;
                 show_glyph_cell(x, y, m.ch, m.color, m.decgfx, 0, false, darkroomIsDark(x, y, m));
@@ -2749,12 +2751,12 @@ function feel_location_terrain(x, y) {
             if (game.flags?.dark_room) {
                 if (game.iflags?.use_color) rg.darkroom = true;
                 else if (mapDescAt(x, y)?.glyph) loc.remembered_glyph = darkroomCell(x, y, floor);
-                else loc.remembered_glyph = { ch: ' ', color: NO_COLOR, decgfx: false, darkroom: true };
+                else loc.remembered_glyph = blank_cell({ darkroom: true });
                 loc.glyph = cmap_to_glyph(S_darkroom);
             } else if (mapDescAt(x, y)?.glyph) {
                 loc.remembered_glyph = darkroomCell(x, y, floor);
                 loc.glyph = cmap_to_glyph(S_darkroom);
-            } else remember_glyph(loc, { ch: ' ', color: NO_COLOR, decgfx: false }, cmap_to_glyph(S_stone));
+            } else remember_glyph(loc, blank_cell(), cmap_to_glyph(S_stone));
             darkroom_shown = true;
             // C: show_glyph(x, y, lev->glyph = S_darkroom / S_stone) draws the new glyph
             const m = loc.remembered_glyph;
@@ -3228,13 +3230,13 @@ function newsym_core(x, y) {
                 if (rg.ch === floor.ch && !!rg.decgfx === !!floor.dec
                     && rg.color === floor.color && !rg.pile && !rg.bwEngr) {
                     if (rogue_lvl)
-                        remember_glyph(loc, { ch: ' ', color: NO_COLOR, decgfx: false }, cmap_to_glyph(S_stone));
+                        remember_glyph(loc, blank_cell(), cmap_to_glyph(S_stone));
                     else if (!game.flags?.dark_room || !game.iflags?.use_color) {
                         if (mapDescAt(x, y)?.glyph) {
                             rg.darkroom = true;
                             loc.glyph = cmap_to_glyph(S_darkroom);
                         } else
-                            remember_glyph(loc, { ch: ' ', color: NO_COLOR, decgfx: false, darkroom: true }, cmap_to_glyph(S_darkroom));
+                            remember_glyph(loc, blank_cell({ darkroom: true }), cmap_to_glyph(S_darkroom));
                     } else {
                         rg.darkroom = true;
                         loc.glyph = cmap_to_glyph(S_darkroom);
@@ -7181,7 +7183,7 @@ export function remembered_cell(glyph, x, y, p = glyph_parts(glyph)) {
         bwEngr: !!g.bwEngr, ...extra });
     switch (p.kind) {
     case 'unexplored': return undefined;
-    case 'nothing': return { ch: ' ', color: NO_COLOR, decgfx: false, nothing: true };
+    case 'nothing': return blank_cell({ nothing: true });
     case 'invisible': return { ch: 'I', color: NO_COLOR, decgfx: false };
     case 'object': case 'corpse': case 'statue': {
         const otyp = p.kind === 'corpse' ? CORPSE_OTYP : p.kind === 'statue' ? STATUE_OTYP : p.otyp;
@@ -7200,7 +7202,7 @@ export function remembered_cell(glyph, x, y, p = glyph_parts(glyph)) {
     }
     const loc = game.level?.at(x, y), idx = p.cmap;
     if (loc && glyph === back_to_glyph(x, y)) return cell(terrain_glyph(loc, x, y));
-    if (idx === S_stone) return { ch: ' ', color: NO_COLOR, decgfx: false };
+    if (idx === S_stone) return blank_cell();
     if (is_cmap_wall(idx)) return cell(wall_cmap_glyph(idx));
     if (idx === S_corr || idx === S_litcorr) return cell(corr_glyph_cell(idx === S_litcorr));
     if (idx === S_engroom || idx === S_engrcorr) return cell(engraving_glyph({ typ: idx === S_engroom ? ROOM : CORR }));
@@ -7210,7 +7212,7 @@ export function remembered_cell(glyph, x, y, p = glyph_parts(glyph)) {
         if (!desc)
             return game.flags?.dark_room && game.iflags?.use_color
                 ? cell(terrain_glyph({ typ: ROOM }, x, y), { color: CLR_BLACK, darkroom: true })
-                : { ch: ' ', color: NO_COLOR, decgfx: false, darkroom: true };
+                : blank_cell({ darkroom: true });
         const floor = terrain_glyph({ typ: ROOM }, x, y);
         const dc = darkroomCell(x, y, floor);
         return dc.ch === ' ' ? dc : cell(floor, { color: darkroomIsDark(x, y, dc) ? CLR_BLACK : floor.color, darkroom: true });
@@ -7844,7 +7846,7 @@ function mapDescAt(x, y) {
 function darkroomCell(x, y, floor) {
     if ((game.flags?.dark_room && game.iflags?.use_color) || mapDescAt(x, y)?.glyph)
         return { ch: floor.ch, color: floor.color, decgfx: floor.dec, darkroom: true };
-    return { ch: ' ', color: NO_COLOR, decgfx: false, darkroom: true };
+    return blank_cell({ darkroom: true });
 }
 
 function darkroomIsDark(x, y, rg) {
@@ -8216,7 +8218,7 @@ export function reglyph_remembered_darkroom() {
                 const floor = terrain_glyph({ typ: ROOM }, x, y);
                 loc.remembered_glyph = darkroomCell(x, y, floor);
                 loc.glyph = cmap_to_glyph(S_darkroom);
-            } else remember_glyph(loc, { ch: ' ', color: NO_COLOR, decgfx: false, nothing: true }, GLYPH_NOTHING);
+            } else remember_glyph(loc, blank_cell({ nothing: true }), GLYPH_NOTHING);
         }
 }
 

@@ -100,7 +100,7 @@ import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBA
     OBJ_INVENT, OBJ_ONBILL, MV_KNOWS_EGG, TIMEOUT, FROMOUTSIDE, TIMER_OBJECT, MELT_ICE_AWAY, materialnm, CMDQ_KEY, CMDQ_EXTCMD, CMDQ_DIR,
     CMDQ_USER_INPUT, CMDQ_INT, PREFIXCMD, MCORPSENM, set_mcorpsenm, W_ARM, MON_OFFMAP, MON_MIGRATING, MON_LIMBO, MON_DETACH, OBJ_MIGRATING, I_SPECIAL,
     MAXULEV, MTSZ, G_GENOD, G_NOCORPSE, G_EXTINCT, CORPSTAT_GENDER, CORPSTAT_HISTORIC, M_AP_TYPMASK, M_AP_F_DKNOWN, MAXNROFROOMS, ROOMOFFSET,
-    FILL_LVFLAGS, MIGR_LEFTOVERS, ACH_RNK1, ACH_RNK8, LOST_NONE, LOST_THROWN, LOST_DROPPED, LOST_STOLEN, LOST_EXPLODING,
+    FILL_LVFLAGS, MIGR_LEFTOVERS, ACH_RNK1, ACH_RNK8, FROMFORM, LOST_NONE, LOST_THROWN, LOST_DROPPED, LOST_STOLEN, LOST_EXPLODING,
     D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED, D_TRAPPED, W_NONDIGGABLE, W_NONPASSWALL, WM_MASK, LA_UP, LA_DOWN,
     F_LOOTED, F_WARNED, S_LPUDDING, S_LDWASHER, S_LRING, TREE_LOOTED, TREE_SWARM, T_LOOTED,
     AM_NONE, AM_CHAOTIC, AM_NEUTRAL, AM_LAWFUL, AM_MASK, AM_SHRINE, AM_SANCTUM, DB_DIR, DB_UNDER, DB_MOAT, DB_LAVA, DB_ICE, DB_FLOOR,
@@ -167,7 +167,7 @@ const enumOf = (keys) => {
 const keyOfValue = (map, missing) => codec((v) => Object.keys(map).find((k) => map[k] === v) ?? missing, (k) => map[k]);
 // A bitmask as the names of its set bits, or as one boolean per named bit.
 const setBitNames = (bits) => codec((v) => Object.keys(bits).filter((k) => v & bits[k]), (ks) => ks.reduce((m, k) => m | bits[k], 0));
-const setBitNamesInOrder = (list) => setBitNames(Object.fromEntries(list.map((k, i) => [k, 1 << i])));
+const bitList = (lowToHigh) => setBitNames(Object.fromEntries(words(lowToHigh).map((k, i) => [k, 1 << i])));
 const bitFlagObject = (bits) => codec((v) => Object.fromEntries(Object.keys(bits).map((k) => [k, !!(v & bits[k])])),
     (r) => Object.keys(bits).reduce((m, k) => m | (r[k] ? bits[k] : 0), 0));
 const singleBit = (b) => codec((v) => !!(v & b), (v) => (v ? b : 0));
@@ -175,10 +175,12 @@ const falseOrTrueName = (falseName, trueName) => codec((v) => (v ? trueName : fa
 // An entity number as its id ("monster:12"), null for 0.
 const entityIdOf = (kind) => codec((v) => (v ? `${kind}:${v}` : null), (id) => (id ? entityNumber(id) : 0));
 // An option kept as one of C's code letters.
-const optionLetter = (list, codes) => codec((v) => list[codes.indexOf(v)], (k) => codes[list.indexOf(k)]);
+const byLetter = (text, codes) => {
+    const list = words(text);
+    return codec((v) => list[codes.indexOf(v)], (k) => codes[list.indexOf(k)]);
+};
 const roomIdOf = (roomno) => `room:${roomno - ROOMOFFSET}`;
 const roomnoOf = (id) => entityNumber(id) + ROOMOFFSET;
-const BILL_RECHECK_SENTINEL = -1000;
 const MAXPASSAGES = 30;
 const APPEARANCE_VALUE = [() => null, (s) => MAP_SYMBOLS[s], (otyp) => objectKey(otyp), (pm) => monsterKey(pm)];
 const APPEARANCE_INDEX = [() => 0, (s) => MAP_SYMBOLS.indexOf(s), (key) => objectByKey(key), (key) => monsterByKey(key)];
@@ -197,14 +199,14 @@ const CODECS = {
     nullable: codec((v) => v ?? null, (v) => v),
     coord: codec((v) => v, (v) => v ?? [0, 0]),
     // misc_worn_check less I_SPECIAL, which asks for a gear recheck (exportMonster(); FIELDS.md 10.4)
-    wornMaskWithoutRecheck: codec((v) => String(v & ~I_SPECIAL), Number),
+    stripGearRecheckBit: codec((v) => String(v & ~I_SPECIAL), Number),
     levelGains: codec((v) => Array.from({ length: MAXULEV }, (_, i) => v?.[i] | 0), (v) => [...v]),
     heroTrack: codec((t) => (t || []).map((c) => [c.x, c.y]), (t) => t.map(([x, y]) => ({ x, y }))),
     // C keeps MTSZ (4) slots, zero after mon_track_clear(); this engine drops them.
     monsterTrack: codec((t) => Array.from({ length: MTSZ }, (_, i) => [t?.[i]?.x | 0, t?.[i]?.y | 0]),
         (t) => t.filter(([x]) => x).map(([x, y]) => ({ x, y }))),
     // FIELDS.md 4.6: an unset flags.suppress_alert (0) is "", never "0.0.0"
-    dottedVersion: codec((v) => (v ? [24, 16, 8].map((b) => (v >>> b) & 255).join('.') : ''),
+    versionOrEmpty: codec((v) => (!v ? '' : [24, 16, 8].map((b) => (v >>> b) & 255).join('.')),
         (s) => (s ? s.split('.').reduce((n, part, i) => n | (Number(part) << (24 - 8 * i)), 0) : 0)),
     luaVersionSet: codec((v) => !!v, (v) => (v ? LUA_VER : '')),
     monsterId: entityIdOf('monster'),
@@ -228,7 +230,7 @@ const CODECS = {
     branchEndOrientation: falseOrTrueName('endpoint B upward', 'endpoint A upward'),
     sweepDirection: falseOrTrueName('counterclockwise', 'clockwise'),
     // FIELDS.md 6.1: eshk.bill_p holds shk.c's -1000 sentinel; any other value is the bill
-    billRecheckSentinel: codec((v) => v === BILL_RECHECK_SENTINEL, (v) => (v ? BILL_RECHECK_SENTINEL : null)),
+    billRecheck: codec((v) => v === BILL_RECHECK, (v) => (v ? BILL_RECHECK : null)),
     shapeChange: enumOf('none|polymorph|lycanthropy'),
     roomType: enumOf(vocab('roomType')),
     // mapseen_feat msalign (Amask2msa()) and shoptype; 0 none or mixed, SHOPBASE-1 untended
@@ -257,7 +259,8 @@ const CODECS = {
     // doset.js and options.js read the first letter of the style, not its index.
     menuStyle: codec(() => MENU_STYLES[menu_style()], (k) => k),
     pickupBurden: codec(() => BURDENS[pickup_burden()], (k) => BURDENS.indexOf(k)),
-    lastMessageKind: enumOf('none|one item here|tower of flame|caught in explosion|enveloped in gas|object glows|object name only|okay do not die|back on ground|growl|hide under|monster removes item|not a specific message'),
+    lastMessageKind: enumOf(
+        'none|one item here|tower of flame|caught in explosion|enveloped in gas|object glows|object name only|okay do not die|back on ground|growl|hide under|monster removes item|not a specific message'),
     killerFormat: enumOf('killed by an|killed by|no prefix'),
     branchType: enumOf('stairs|no endpoint A|no endpoint B|portal'),
     exclusionZoneType: enumOf('down stair|up stair|portal|branch|teleport|up teleport|down teleport|monster generation'), // FIELDS.md 3.5, C's LR_* order
@@ -274,18 +277,18 @@ const CODECS = {
     objectClassSymbols: codec((s) => [...(s || '')].map((c) => OBJECT_CLASSES[def_oc_syms.findIndex((o) => o.sym === c)]),
         (ks) => ks.map((k) => def_oc_syms[OBJECT_CLASSES.indexOf(k)].sym).join('')),
     runMode: keyOfValue({ none: 0, 'run past interest': 1, 'rush straight': 2, 'rush to interest': 3, 'automatic travel': 8 }, 'none'),
-    discoverySort: optionLetter(words('discovery order|loot order|alphabetical within class|alphabetical across classes'), 'osca'),
-    lootSort: optionLetter(words('none|loot|full'), 'nlf'),
-    previousMessageDisplay: optionLetter(words('single message|combination|full history|reversed history'), 'scfr'),
-    disclosurePolicy: optionLetter(words('never|always|prompt yes|prompt no|always choose order|prompt choose order'), '-+yn#?'),
+    discoverySort: byLetter('discovery order|loot order|alphabetical within class|alphabetical across classes', 'osca'),
+    lootSort: byLetter('none|loot|full', 'nlf'),
+    previousMessageDisplay: byLetter('single message|combination|full history|reversed history', 'scfr'),
+    disclosurePolicy: byLetter('never|always|prompt yes|prompt no|always choose order|prompt choose order', '-+yn#?'),
     achievements: codec((v) => (v ?? []).map((a) => ({ achievement: ACHIEVEMENTS[Math.abs(a)],
-        gender: isRank(Math.abs(a)) ? (a < 0 ? 'female' : 'male') : null })),
+        gender: !isRank(Math.abs(a)) ? null : a < 0 ? 'female' : 'male' })),
     (list) => list.map(({ achievement, gender }) => {
         const a = ACHIEVEMENTS.indexOf(achievement);
         return isRank(a) && gender === 'female' ? -a : a;
     })),
-    gameLogAttributes: setBitNamesInOrder(words('wish|achievement|unique monster|divine gift|life saving|conduct|artifact|genocide|killed pet|alignment|ascension dump|game dump|minor achievement|spoiler|dump only|debug')),
-    sicknessKinds: setBitNamesInOrder(words('food poisoning|illness')), // SICK_VOMITABLE, SICK_NONVOMITABLE
+    gameLogAttributes: bitList('wish|achievement|unique monster|divine gift|life saving|conduct|artifact|genocide|killed pet|alignment|ascension dump|game dump|minor achievement|spoiler|dump only|debug'),
+    sicknessKinds: bitList('food poisoning|illness'), // SICK_VOMITABLE, SICK_NONVOMITABLE
     // mon.h mstate bits other than placement
     transitState: bitFlagObject({ bubbleMoving: 0x10, endgameFree: 0x20, endgameMigrating: 0x40, obliterate: 0x80, stillArriving: 0x100 }),
     // C goto_level() flags in u.utotype (do.c UTOTYPE_*)
@@ -305,16 +308,16 @@ const CODECS = {
     // a d_level as its level id: `levelId` always, `levelIdOrNull` when it names one
     levelId: codec((d) => `level:${ledger_no(d)}`, (id) => ledgerLevel(entityNumber(id))),
     levelIdOrNull: codec((d) => levelIdOf(d), (id) => (id ? ledgerLevel(entityNumber(id)) : { dnum: 0, dlevel: 0 })),
-    roomId: codec(roomIdOf, roomnoOf),
+    roomMinusOffset: codec(roomIdOf, roomnoOf),
     // vault.c egd.vroom: the rooms[] index itself, without ROOMOFFSET (FIELDS.md 8.3)
-    vaultRoomId: codec((v) => `room:${v}`, entityNumber),
+    roomIndex: codec((v) => `room:${v}`, entityNumber),
     // bones.c ebones.mnum is Role_switch, which this engine keeps as the role's
     // offset in the player-monster block of mons[]
     roleSpecies: codec((v) => monsterKey(monsterByKey('archeologist') + v), (k) => monsterByKey(k) - monsterByKey('archeologist')),
     roomIdList: codec((v) => (v || []).map(roomIdOf), (ids) => ids.map(roomnoOf)),
     branchEndpoint: codec((d) => branchEndpoint(d), (e) => branchEndpointLevel(e)),
     // ball.c bc_order(): BCPOS_DIFFER, BCPOS_CHAIN (on top), BCPOS_BALL
-    ballChainOrder: codec((v) => [[], ['ball', 'chain'], ['chain', 'ball']][v | 0], (a) => (a.length ? 1 + (a[0] === 'chain') : 0)),
+    bottomToTop: codec((v) => [[], ['ball', 'chain'], ['chain', 'ball']][v | 0], (a) => (a.length ? 1 + (a[0] === 'chain') : 0)),
     // u.bglyph/u.cglyph: the remembered cell under the ball or chain, with its glyph
     underlyingGlyph: codec((c) => wireGlyph(c?.glyph), (g) => { const n = glyphNumber(g); return n == null ? null : { ...remembered_cell(n), glyph: n }; }),
     // files.c choose_passage()'s context.novel.pasg[MAXPASSAGES], the first count unused
@@ -333,18 +336,17 @@ const CODECS = {
     colorName: enumOf(vocab('color').map((k) => k.replace('bright', 'light'))), // coloratt.c colornames[]
     attribute: enumOf('none|bold|dim|italic|underline|blink||inverse'), // wintype.h ATR_*
     menuObjectSymbols: enumOf('none|headers|entries|headers and entries|entries without headers|headers or entries'),
-    coordinateDisplay: optionLetter(words('none|map|compass|full compass|screen'), 'nmcfs'), // GPCOORDS_*
+    coordinateDisplay: byLetter('none|map|compass|full compass|screen', 'nmcfs'), // GPCOORDS_*
 };
 // ---------------------------------------------------------------- FIELD TABLES
 // A field row is "wirePath [enginePath [codec [ifUnset=value]]]": the engine
 // path is the wire path when left out, the codec the table's when left out,
 // and an engine value that is null or undefined exports as `value`.  Paths are
 // dotted; an engine path "x,y" pairs two members as one [x, y] coordinate.
-const IF_UNSET = 'ifUnset=';
 const fieldTable = (text, tableCodec = 'int') => text.trim().split('\n').map((line) => {
     const [wire, engine = wire, codecName = tableCodec, unset] = line.trim().split(/\s+/);
     return { wire, engine, codec: CODECS[codecName],
-        ifUnset: unset === undefined ? undefined : JSON.parse(unset.slice(IF_UNSET.length)) };
+        ifUnset: unset && JSON.parse(unset.slice('ifUnset='.length)) };
 });
 // Rows sharing a wire and an engine path prefix, written without them; a
 // row without a codec takes `groupCodec` (else the table's).
@@ -450,7 +452,7 @@ riding.totalRidingTurns urideturns int64
 punishment.feltMask bc_felt
 punishment.ball uball objectRef
 punishment.chain uchain objectRef
-punishment.displayOrder bc_order ballChainOrder
+punishment.displayOrder bc_order bottomToTop
 punishment.ballUnderlyingGlyph bglyph underlyingGlyph
 punishment.chainUnderlyingGlyph cglyph underlyingGlyph
 mortality umortality
@@ -578,7 +580,7 @@ trapKnowledge mtrapseen int64
 intrinsicResistances mintrinsics int64
 extrinsicResistances mextrinsics int64
 observedHeroResistances seen_resistance int64
-wornMask misc_worn_check wornMaskWithoutRecheck
+wornMask misc_worn_check stripGearRecheckBit
 weaponPreference weapon_check weaponCheck
 ${fieldGroup('statuses', '', `
 female
@@ -714,7 +716,7 @@ scoreListTop end_top int ifUnset=3
 scoreListAround end_around int ifUnset=2
 pickupBurden pickup_burden pickupBurden
 vanquishedSort vanq_sortmode vanquishedSort
-suppressAlertsBefore suppress_alert dottedVersion
+suppressAlertsBefore suppress_alert versionOrEmpty
 discoverySort discosort discoverySort ifUnset="o"
 lootSort sortloot lootSort ifUnset="l"
 inventoryClassOrder inv_order objectClassList ifUnset=${JSON.stringify(OBJECT_CLASS_ORDER)}
@@ -909,7 +911,6 @@ const PROPERTY_KEYS = vocab('property');
 const PROPERTY_NAME_OVERRIDES = { WARN_UNDEAD: 'Undead_warning', BLND_RES: 'Blnd_resist', ADORNED: 'Adornment' };
 const PROPERTIES = TIMED_PROPS.map(({ name, propertyName }, i) =>
     [PROPERTY_KEYS[i + 1], PROPERTY_NAME_OVERRIDES[name] ?? propertyName]);
-const FROMFORM = 0x10000000;
 
 // ---------------------------------------------------------------- NAMES (registry keys)
 // Registry keys are C's names, made unique: class-prefixed magic items and a
@@ -1266,7 +1267,9 @@ const doorState = (l) => Object.keys(DOOR_STATES).find((k) => DOOR_STATES[k] ===
 // (mklev.c mkstairs()).  Ice made into other terrain keeps its icedpool bits.
 const wallBits = (l) => l.typ <= TREE || l.typ === IRONBARS;
 const WALL_INFO_BITS = W_NONDIGGABLE | W_NONPASSWALL;
-const terrainTransitionResidueBits = (l) => (l.typ <= SDOOR || [DRAWBRIDGE_UP, IRONBARS, DOOR, ALTAR, ICE, DRAWBRIDGE_DOWN, STAIRS, LADDER].includes(l.typ) ? 0 : (l.wall_info | l.icedpool) & WALL_INFO_BITS);
+const onTerrain = (...types) => (l) => types.includes(l.typ);
+const noWallResidue = onTerrain(DRAWBRIDGE_UP, IRONBARS, DOOR, ALTAR, ICE, DRAWBRIDGE_DOWN, STAIRS, LADDER);
+const terrainTransitionResidueBits = (l) => (l.typ <= SDOOR || noWallResidue(l) ? 0 : (l.wall_info | l.icedpool) & WALL_INFO_BITS);
 const BIT_COLUMNS = [
     ['wallNonDiggable', 'wall_info', W_NONDIGGABLE, wallBits], ['wallNonPassable', 'wall_info', W_NONPASSWALL, wallBits],
     ['doorTrapped', 'doormask', D_TRAPPED],
@@ -1279,7 +1282,6 @@ const BIT_COLUMNS = [
     ['altarSanctum', 'altarmask', AM_SANCTUM, ALTAR], ['lit', 'lit', 1], ['wasLit', 'waslit', 1], ['roomEdge', 'edge', 1],
 ];
 const ALTAR_MASKS = { unaligned: AM_NONE, chaotic: AM_CHAOTIC, neutral: AM_NEUTRAL, lawful: AM_LAWFUL };
-const onTerrain = (...types) => (l) => types.includes(l.typ);
 // rm.h:224 `#define arboreal_sdoor candig`: C keeps the two facts in one bit,
 // which the engine names arboreal_sdoor on a secret door and candig elsewhere.
 const candigBit = (l) => !!(l.candig || l.arboreal_sdoor);
@@ -1438,7 +1440,7 @@ function glyphNumber(g) {
 // FIELDS.md 6.1 MonsterExtra: C's mextra blocks, which this engine keeps both
 // as direct monster fields and under mtmp.mextra.
 const ShopkeeperExtra = fieldTable(`
-shopRoom shoproom roomId
+shopRoom shoproom roomMinusOffset
 shopLevel shoplevel levelIdOrNull
 robbed robbed int64
 credit credit int64
@@ -1453,12 +1455,14 @@ doorPosition shd.x,shd.y coord
 visitCount visitct
 breakSequence break_seq
 sequenceWasPeaceful seq_peaceful bool
-occupancyRecheckPending bill_p billRecheckSentinel
+occupancyRecheckPending bill_p billRecheck
 customerName customer string
 shopkeeperName shknam string
 `);
+const BILL_RECHECK = -1000;
+const exportBill = (shk) => (shk.bill ?? []).slice(0, shk.billct).map((bp) => exportFields(bp, BillEntry));
 const PriestExtra = fieldTable(`
-shrineRoom shroom roomId
+shrineRoom shroom roomMinusOffset
 shrineLevel shrlevel levelIdOrNull
 shrineAlignment shralign alignment
 shrinePosition shrpos.x,shrpos.y coord
@@ -1481,7 +1485,7 @@ usedQuantity bquan int64
 const VaultGuardExtra = fieldTable(`
 restoreCursor fcbeg
 constructedLength fcend
-vaultRoom vroom vaultRoomId
+vaultRoom vroom roomIndex
 goal gdx,gdy coord
 previousPosition ogx,ogy coord
 homeLevel gdlevel levelId
@@ -1578,7 +1582,7 @@ function exportMonster(m) {
     const egd = m.mextra?.egd;
     if (egd) rec.extra.vaultGuard.fakeCorridor = egd.fakecorr.slice(0, egd.fcend).map(exportFakeCorridorCell);
     const shk = m.eshk ?? m.mextra?.eshk;
-    if (shk) rec.extra.shopkeeper.bill = (shk.bill ?? []).slice(0, shk.billct).map((bp) => exportFields(bp, BillEntry));
+    if (shk) rec.extra.shopkeeper.bill = exportBill(shk);
     return rec;
 }
 function importMonster(rec) {
@@ -1741,14 +1745,14 @@ damage arg
 `);
 // A monster of `lev` by its id or a $ref to it.
 const monsterIn = (lev, r) => lev.monsters.find((m) => monsterId(m) === (r?.$ref ?? r)?.split('/').pop());
-function exportRegion(r, id, moves, current) {
+function exportRegion(r, id, moves, onCurrentLevel) {
     return exportFields(r, Region, { id, kind: 'gas cloud', rectangles: r.rects.map((x) => exportFields(x, Rectangle)),
         attachment: r.attach2u ? { kind: 'hero' }
             : r.attach2m ? { kind: 'monster', monster: ref('monsters', monsterId(r.attach2m)) } : { kind: 'none' },
         expirationMove: r.ttl < 0 ? null : String(moves + r.ttl), monstersInside: r.monsters.map(monsterId),
         displaySymbol: r.arg ? 'poison cloud' : 'cloud', extensions: {},
         // #stats capacity: the live roster's on a level left behind (save_regions())
-        monsterRosterCapacity: current ? r.max_monst | 0 : r.monsters.length });
+        monsterRosterCapacity: !onCurrentLevel ? r.monsters.length : r.max_monst | 0 });
 }
 function importRegion(rec, moves, lev) {
     const r = create_region(rec.rectangles.map((x) => importFields({}, Rectangle, x)));
@@ -2403,7 +2407,10 @@ function drawnGlyph(x, y, l) {
     }
     if (!hero && !(l.disp_monster && m)) {
         // The hallucinated statue: the random monster drawn over its remembered object.
-        if (l.disp_hstatue && l.disp_objglyph !== undefined) { const p = glyph_parts(l.disp_objglyph); if (p.kind === 'monster') return { x, y, glyph: { kind: 'monster', species: monsterKey(p.pm), gender: GENDER(p.female), presentation: 'normal' } }; }
+        if (l.disp_hstatue && l.disp_objglyph !== undefined) {
+            const p = glyph_parts(l.disp_objglyph);
+            if (p.kind === 'monster') return { x, y, glyph: { kind: 'monster', species: monsterKey(p.pm), gender: GENDER(p.female), presentation: 'normal' } };
+        }
         return null;
     }
     const pm = hero ? u.umonnum : Hallucination_u() ? lookalike(l, x, y) ?? m.data.pmidx : m.data.pmidx;
@@ -2694,7 +2701,8 @@ function exportLockAttemptContext(xl, levels) {
     let door = null;
     if (xl.door) forCells(game.level, (l, x, y) => { if (l === xl.door) door = [x, y]; });
     return { usedTurns: xl.usedtime, successChance: xl.chance, magicKey: !!xl.magic_key, box: objectRef(xl.box, levels), door,
-        method: xl.picktyp > 1 ? { kind: 'picking', tool: objectKey(xl.picktyp) } : { kind: 'forcing', force: xl.picktyp ? 'blade' : 'blunt' } };
+        method: xl.picktyp > 1 ? { kind: 'picking', tool: objectKey(xl.picktyp) }
+            : { kind: 'forcing', force: !xl.picktyp ? 'blunt' : 'blade' } };
 }
 const importLockAttemptContext = (r) => r && { usedtime: r.usedTurns, chance: r.successChance, magic_key: r.magicKey, box: objectOf(r.box),
     door: r.door && game.level.at(...r.door), picktyp: r.method.tool ? objectByKey(r.method.tool) : +(r.method.force === 'blade') };

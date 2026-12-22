@@ -52,7 +52,7 @@
 // reinstalling modules. The runtime reflection table is derived from the
 // current level's reflectionState key.
 import { game } from './gstate.js';
-import { extensionLevel, branchState, sokoName, sokobanIndexAndDlevel } from './extension-branch.js';
+import { extensionLevel, branchState, sokoName, sokobanIndexAndDlevel, extension_water_support_at } from './extension-branch.js';
 export { extensionLevel };
 import { rn2 } from './rng.js';
 import { rn2_on_display_rng, NUMMONS } from './disprng.js';
@@ -68,7 +68,7 @@ import { objects, NATIVE_OBJECT_COUNT, base_oc_weight, base_oc_cost,
     RING_CLASS, POTION_CLASS, SCROLL_CLASS, WAND_CLASS, SPBOOK_CLASS,
     COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS } from './mkobj.js';
 import { validateContent, validateDefinition, extensionEvents, rewriteModuleImports, checkExtensionState,
-    extensionError, checkClosedRecord, plain, isRecord, canonicalJSON, attacks, damages, resistances, sounds, monsterNumbers,
+    extensionError, checkClosedRecord, plain, isRecord, typeName, canonicalJSON, attacks, damages, resistances, sounds, monsterNumbers,
     boxPrototypes } from './extension-validate.js';
 import { undo_rebuild } from './undo.js';
 import { NO_COLOR } from './terminal.js';
@@ -222,11 +222,7 @@ async function importTree(record) {
                     + `\nfunction ${local}(spec,options){return ${local}_load(${JSON.stringify(path)},spec,options)}\n`;
             }
             const tag = variables ? `?${generation}` : '';
-            const bytes = new TextEncoder().encode(source + `\n//# sourceURL=extension:${record.id}/${path}${tag}\n`);
-            let binary = '';
-            for (let i = 0; i < bytes.length; i += 8192)
-                binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-            const result = 'data:text/javascript;base64,' + btoa(binary);
+            const result = 'data:text/javascript,' + encodeURIComponent(source + `\n//# sourceURL=extension:${record.id}/${path}${tag}\n`);
             urls.set(path, result);
             return result;
         } finally { resolving.delete(path); }
@@ -845,7 +841,6 @@ async function extensionAPI(mod) {
 
 // Content registration (API.md §2): cloneJSON allowed native prototypes into
 // engine tables. Matching shared declarations reuse a type and add its owner.
-const typeName = spec => spec.name ?? spec.id.split(':')[1].replaceAll('_', ' ');
 const CLASS_NAME_PREFIXES = { [RING_CLASS]:'ring', [POTION_CLASS]:'potion', [SCROLL_CLASS]:'scroll',
     [SPBOOK_CLASS]:'spellbook', [WAND_CLASS]:'wand' };
 const F_CONTAINER = 8, F_UNIQUE = 64, NODIR = 1;
@@ -983,14 +978,6 @@ export function toObjectView(obj) {
         material: C.materialnm[type.material] ?? 'mysterious',
         called: obj.oextra?.oname ?? null, eroded: obj.oeroded || 0,
         artifact: artifactModule?.artilist[obj.oartifact]?.mod_id ?? null, locked: !!obj.olocked, broken: !!obj.obroken };
-}
-
-// Branch state projections (API.md §2 "definition"): floats and reflections
-// read the current level's declared keys from its module's saved state.
-export function extension_water_support_at(x, y) {
-    const field = extensionLevel()?.floatState;
-    const pair = field && branchState(field);
-    return Array.isArray(pair) && pair.length === 2 && pair[0] === x && pair[1] === y;
 }
 
 function clearLanding(x, y) {

@@ -38,6 +38,7 @@
 import { game } from './gstate.js';
 import { NethackGame } from './jsmain.js';
 import { moveloop_core } from './allmain.js';
+import { Cmd_spkey, NHKF } from './cmd.js';
 import { GameDisplay } from './game_display.js';
 import { getRngLog } from './rng.js';
 import { warmupBotlStatusFns, overlay_topline } from './display.js';
@@ -275,9 +276,11 @@ class Phase2Session {
     // a decimal count typed there ('n' first with number_pad), undoes that
     // many moves.  Returns the count, or 0 when the key goes to the game.
     _countedUndoMoves(code) {
-        if (this._phase === 'command') this._count = '';
+        // Turning undo on inside an options menu doesn't turn its prompts
+        // into command boundaries.
+        if (this._phase === 'command') this._count = undo_enabled() ? '' : null;
         const count = this._count, ip = game.iflags || {};
-        if (count === null || !undo_enabled()) return 0;
+        if (count === null) return 0;
         const ch = String.fromCharCode(code), digit = ch >= '0' && ch <= '9';
         // number_pad:-1 swaps y and z, and the undo key with them.
         if (code === (!ip.num_pad && ip.num_pad_mode === 1 ? 0x19 : 0x1a)) {
@@ -285,7 +288,9 @@ class Phase2Session {
             const digits = count.replace('n', '');
             return digits ? +digits : 1;
         }
-        this._count = (ip.num_pad && count === '' ? ch === 'n' : digit) ? count + ch : null;
+        // A rebound 'n' can open a prompt instead of entering get_count().
+        const countKey = ip.num_pad && count === '' ? ch === 'n' && code === Cmd_spkey(NHKF.COUNT) : digit;
+        this._count = countKey ? count + ch : null;
         return 0;
     }
 

@@ -8,8 +8,8 @@
 import { Levitation_hero, Swimming_hero, Passes_walls_hero, uteetering_at_seen_pit, uescaped_shaft, Fumbling_hero } from './youprop.js';
 import { worm_cross } from './worm.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
-import { extensionBump, extensionDoorMessage, extensionStep, extensionPickLock, extensionEvent, extension_water_support_at } from './extensions.js';
-import { branchWaterName, sokoName } from './extension-branch.js';
+import { extensionBump, extensionDoorMessage, extensionStep, extensionPickLock, extensionEvent } from './extensions.js';
+import { branchWaterName, sokoName, extension_water_support_at } from './extension-branch.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import { maybe_adjust_hero_bubble, water_friction } from './mkmaze.js';
 import { newsym_force, trap_to_glyph } from './display.js';
@@ -535,7 +535,7 @@ function Is_qstart(uz) {
 // Water-walking/lava-walking boots and Underwater are never worn/reached by
 // the corpus, so those branches just don't fire.
 async function swim_move_danger(x, y) {
-    if (game.extensions?.branch && extension_water_support_at(x, y)) return false;
+    if (extension_water_support_at(x, y)) return false;
     const u = game.u;
     const loc = game.level?.at(x, y);
     const typ = loc ? loc.typ : STONE;

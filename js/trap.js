@@ -11,7 +11,7 @@ import { count_level_features } from './mklev.js';
 import { resists_ston, monstseesu, monstunseesu } from './mondata.js';
 import { level_difficulty } from './dungeon.js';
 import { game, hooks, register_process_static } from './gstate.js';
-import { sokoName } from './extension-branch.js';
+import { sokoName, extension_water_support_at } from './extension-branch.js';
 import { cant_squeeze_thru_hero, set_msg_xy } from './hack.js';
 import { s_suffix, upstart } from './hacklib.js';
 import { is_in_usignarr } from './hacklib.js';
@@ -4572,6 +4572,8 @@ export async function float_down(hmask = 0, emask = 0) {
         game.vision_full_recalc = 1; /* in case the hero moved. */
     }
     /* check for falling into pool - added by GAN 10/20/86 */
+    const pool = is_pool(u.ux, u.uy);
+    const supported = pool && extension_water_support_at(u.ux, u.uy);
     let no_msg = false;
     if (!Flying_fu()) {
         if (!u.uswallow && u.ustuck) {
@@ -4582,7 +4584,9 @@ export async function float_down(hmask = 0, emask = 0) {
             set_ustuck(null);
         }
         /* drown() and lava_effects() supply their own landing messages */
-        if (is_pool(u.ux, u.uy) && !Wwalking_fu() && !Swimming_fu() && !u.uinwater)
+        if (supported)
+            await (await import('./do.js')).set_uinwater(0);
+        else if (pool && !Wwalking_fu() && !Swimming_fu() && !u.uinwater)
             no_msg = await drown();
         if (is_lava(u.ux, u.uy) && !game._in_lava_effects) {
             await lava_effects();
@@ -4610,10 +4614,10 @@ export async function float_down(hmask = 0, emask = 0) {
                                         || is_flyer_fu(u.usteed.data))) {
                     await pline('You settle more firmly in the saddle.');
                 } else if (Hallucination_fu()) {
-                    await pline(`Bummer!  You've ${is_pool(u.ux, u.uy) ? 'splashed down'
-                                                                       : 'hit the ground'}.`);
+                    const splash = !supported && is_pool(u.ux, u.uy);
+                    await pline(`Bummer!  You've ${splash ? 'splashed down' : 'hit the ground'}.`);
                 } else {
-                    await pline(`You float gently to the ${surface(u.ux, u.uy)}.`);
+                    await pline(`You float gently to the ${supported ? 'ground' : surface(u.ux, u.uy)}.`);
                 }
             }
         }
@@ -5410,8 +5414,7 @@ function surface_liquid_word() { return hliquid('water'); }
 // Returns TRUE when the rest of spoteffects() should be skipped.
 export async function pooleffects(newspot) {
     const u = game.u;
-    if (is_pool(u.ux,u.uy) && game.extensions?.branch
-        && (await import('./extensions.js')).extension_water_support_at(u.ux,u.uy)) {
+    if (is_pool(u.ux, u.uy) && extension_water_support_at(u.ux, u.uy)) {
         await (await import('./do.js')).set_uinwater(0);
         return false;
     }

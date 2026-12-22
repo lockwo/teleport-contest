@@ -25,7 +25,7 @@ import { makeplural } from './plural.js';
 import { Levitation_hero, Fumbling_hero, Passes_walls_hero, Wounded_legs_hero, Deaf_hero, Stunned_hero, See_invisible_hero, Stone_resistance_hero } from './youprop.js';
 import { HBlinded_hero, Blinded_hero, Blindfolded_hero } from './youprop.js';
 import { game } from './gstate.js';
-import { svc_context_run } from './gstate.js';
+import { time_shown_changed } from './gstate.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { Blind as Blind_vision } from './vision.js';
 import { Hallucination_u } from './display.js';
@@ -1679,7 +1679,7 @@ async function reapply_after_wield(obj, command = doapply) {
     // --More-- freezes is the one painted here, redrawn cells included.
     const flush_if_status_dirty = async () => {
         if (game.botl || game.botlx
-            || (game.flags?.time && !svc_context_run() && game.moves !== moves_before))
+            || time_shown_changed(moves_before))
             await _display.flush_screen(1);
     };
     if (game._cmdqAbandonRetry) {
