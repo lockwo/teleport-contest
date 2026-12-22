@@ -7,7 +7,8 @@ import { undo_vars } from './undo.js';
 import { branchWaterName, dungeon_display_name } from './extension-branch.js';
 import { menu_ctx } from './windows.js';
 import { panic } from './panic.js';
-import { ONAME, has_oname, setONAME, BUFSZ } from './const.js';
+import { ONAME, has_oname, setONAME } from './const.js';
+import { BUFSZ, CORPSTAT_FEMALE, CORPSTAT_MALE } from './const.js';
 
 import { s_suffix, plur, letter } from './hacklib.js';
 import { find_mac as worn_find_mac, clear_bypasses, bypass_obj } from './worn.js';
@@ -105,7 +106,6 @@ import { getpos, getpos_menu, getpos_render, travel_adjacent_step, ia_checkfile_
 import { observe_object as disco_observe_object, build_discoveries_rows, discoveries_title, discover_object, undiscover_object } from './o_init.js';
 import { monster_by_pmidx, pmname_of_pmidx, name_to_pmidx, little_to_big, dead_species } from './makemon.js';
 import { ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, MV_KNOWS_EGG, NON_PM, GFILTER_VIEW, GLOC_INTERESTING, A_CURRENT, A_ORIGINAL, is_pool_or_lava, is_pool, is_lava, is_ice, is_pool as here_pool, is_lava as here_lava } from './const.js';
-import { CORPSTAT_FEMALE, CORPSTAT_MALE } from './const.js';
 import { FROMOUTSIDE as FROMOUTSIDE_PROP, FIG_TRANSFORM } from './const.js';
 import { SHOPBASE as SHOPBASE_PO } from './const.js';
 import { strongmonst_flag as strongmonst, throws_rocks_flag, is_were_flag, hates_silver,
@@ -114,7 +114,7 @@ import { strongmonst_flag as strongmonst, throws_rocks_flag, is_were_flag, hates
          M1_NOHEAD, M1_NOTAKE, M1_NOHANDS, M1_FLY,
          M1_SWIM, M1_AMPHIBIOUS, M1_BREATHLESS,
          M2_DEMON, M2_UNDEAD, M2_ORC, M2_ELF, hides_under_flag } from './monflags_data.js';
-import { msound_of } from './monflags_data.js';
+import { msound_of, MS_ANIMAL } from './monflags_data.js';
 import { tin_variety, SPINACH_TIN, ROTTEN_TIN, HOMEMADE_TIN, tintxts, vegetarian, is_edible, loadEatDeps, paranoid_ynq } from './eat.js';
 import { enlightenment_lines, record_achievement } from './insight.js';
 import { ACH_BELL, ACH_CNDL, ACH_BOOK, ACH_AMUL, ACH_MINE_PRIZE, ACH_SOKO_PRIZE } from './const.js';
@@ -8469,13 +8469,14 @@ async function dofire_first_turn() {
 // alone on CQ_REPEAT (a key its getobj() popped off CQ_CANNED is not recorded);
 // when stop_occupation() then drops the queued dofire, a following ^A repeats
 // that last queued command instead of firing.
-export async function record_canned_repeat(fn) {
+async function record_canned_repeat(fn) {
     if (game.in_doagain) return;
     const cmd = await import('./cmd.js');
     cmdq_clear(CQ_REPEAT);
     cmd.cmdq_add_ec(CQ_REPEAT, fn);
     game._itemaction_repeat = true; /* rhack()'s epilogue records nothing over it */
 }
+export { record_canned_repeat };
 
 // C ref: cmd.c rhack() — is the next canned entry the extended command `name`?
 // getlin()/getdir()/getobj() reached during a queued command's turn consume
@@ -10407,7 +10408,7 @@ export async function pick_one_obj(obj, count = 0) {
 // C ref: hack.c pickup_checks():3788 — the ',' command's preconditions.
 // Returns 1/0 (done, time / no time), -1 do a normal pickup, -2 loot the
 // engulfer's inventory.
-import { M1_CLING as M1_CLING_INV, MS_ANIMAL } from './monflags_data.js';
+import { M1_CLING as M1_CLING_INV } from './monflags_data.js';
 async function pickup_checks() {
     const u = ustate();
     const x = u.ux, y = u.uy;
@@ -11930,8 +11931,9 @@ async function itemactions_run(otmp, act, getDir) {
         const { dosacrifice } = await import('./pray.js');
         const iflags = game.iflags || (game.iflags = {});
         iflags.menu_requested = true;
-        try { return (await dosacrifice()) === 1 ? ECMD_TIME : ECMD_OK; }
-        finally { iflags.menu_requested = false; }
+        try {
+            return (await dosacrifice()) === 1 ? ECMD_TIME : ECMD_OK;
+        } finally { iflags.menu_requested = false; }
     }
     case IA_BUY_OBJ: {
         await recordRepeat('ia_buy');

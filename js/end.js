@@ -8,8 +8,8 @@ import { NetHackGameOver } from './panic.js';
 import { nh_terminate } from './panic.js';
 import { the } from './objnam.js';
 import { rawPrintBias, setFinalCursor, raw_putstr } from './rawprint.js';
-import { MGIVENNAME, OBJ_FREE, PARANOID_BONES } from './const.js';
-import { A_ORIGINAL, A_CURRENT } from './const.js';
+import { MGIVENNAME, OBJ_FREE } from './const.js';
+import { PARANOID_BONES, A_ORIGINAL, A_CURRENT } from './const.js';
 import { setONAME } from './const.js';
 import { game } from './gstate.js';
 import { dungeon_display_name, stashBoxes, contentsTree } from './extension-branch.js';
@@ -961,7 +961,8 @@ async function disclose(how, taken = false) {
             // The menu overlays the existing map and quit/death topline.
             game._disclose_inventory_auto = !should_query_disclose_option(end_disclose, 'i').ask;
             try {
-                if (inv.length) await invmod.display_inventory_interactive(null, false);
+                if (inv.length)
+                    await invmod.display_inventory_interactive(null, false);
             } finally {
                 delete game._disclose_inventory_auto;
                 delete game._botlFrozen;

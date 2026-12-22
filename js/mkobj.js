@@ -1449,7 +1449,10 @@ function start_timer(when, kind, action, obj) {
         // C ref: timeout.c start_timer() — gnu->timeout = svm.moves + when
         // (the caller's `when` is turns-from-now; the timer fires at that
         // absolute turn).  A timer of the same action is replaced.
-        const t = { when: (game.moves ?? 0) + when, kind, action, ...timer_ids() };
+        const t = {
+            when: (game.moves ?? 0) + when, kind, action,
+            ...timer_ids(),
+        };
         set_obj_timer_list(obj,
             [...obj_timer_list(obj).filter((o) => o.action !== action), t]);
     }
@@ -1468,7 +1471,9 @@ export function start_object_timer(when, action, obj) {
 export function start_level_timer(when, where) {
     const lev = game.level;
     if (!lev) return false;
-    (lev.level_timers = lev.level_timers || []).push({ when: (game.moves ?? 0) + when, where, ...timer_ids() });
+    (lev.level_timers = lev.level_timers || []).push({
+        when: (game.moves ?? 0) + when, where,
+            ...timer_ids() });
     return true;
 }
 

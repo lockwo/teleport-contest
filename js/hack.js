@@ -30,7 +30,7 @@ import { A_CON, PICK_ONE, is_pool_or_lava, is_pool, CQ_CANNED, CQ_REPEAT, CMDQ_K
 import { objects } from './mkobj.js';
 import { Known_wwalking, Known_lwalking } from './zap.js';
 import { pending_glyph_cursor, cls_flush_messages, m_at, vobj_at, covers_objects, object_glyph, trap_glyph, flush_screen, newsym, pline, update_topl, topl_more, display_nhwindow_message, wrap_topl, topl_rows, y_n, docrt, show_glyph_cell, terrain_background_glyph, getpos_is_feature_sym, getpos_find_feature, is_cmap_engraving_at, engraving_glyph, bg_attr, feel_location, canspotself, mimic_object_glyph, furniture_mimic_glyph, obj_is_generic, remember_topl, note_topl, Hallucination_u, remembered_glyph_otyp, terrain_glyph, displayed_doormask, You_feel, note_dec_prefix_msg, nh_delay_output } from './display.js';
-import { putstr_message, remembered_cell } from './display.js';
+import { putstr_message, remembered_cell, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells, getpos_cliparound, curs_map } from './display.js';
 import { do_screen_description, look_at_object, look_at_monster, decode_mixed, set_pager_deps, lookat, self_seen_suffix, trap_description, glyph_prefix_is_symset_meta } from './pager.js';
 import { mhidden_description } from './pager.js';
 import { MHID_PREFIX, MHID_ARTICLE, MHID_REGION } from './const.js';
@@ -54,7 +54,7 @@ import { monster_by_pmidx, pmname_of_pmidx } from './makemon.js';
 import { amorphous_flag, is_whirly, M1_SLITHY, throws_rocks_flag } from './monflags_data.js';
 import { roles, races } from './role.js';
 import { DATABASE_ENTRIES } from './data_base_data.js';
-import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
+import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE, CLR_WHITE, CLR_BRIGHT_GREEN } from './terminal.js';
 import { scrolltele } from './read.js';
 import { COLNO, ROWNO, STONE, ROOM, CORR, DOOR, ICE, STAIRS, LADDER, FOUNTAIN,
          POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
@@ -63,16 +63,17 @@ import { COLNO, ROWNO, STONE, ROOM, CORR, DOOR, ICE, STAIRS, LADDER, FOUNTAIN,
          DRAWBRIDGE_UP, DRAWBRIDGE_DOWN, DBWALL, DB_UNDER, DB_MOAT, DB_LAVA, DB_ICE,
          AM_MASK, AM_SANCTUM, Amask2align, A_LAWFUL, A_NEUTRAL, A_CHAOTIC, A_NONE,
          IS_WALL, IS_DOOR, IS_STWALL, IS_OBSTRUCTED, IS_FURNITURE, IS_AIR, IS_POOL, IS_LAVA,
-         IS_WATERWALL, Sokoban, Is_rogue_level, CLOUD, AIR, Is_airlevel, Is_astralevel,
+         IS_WATERWALL, In_sokoban, Is_rogue_level, CLOUD, AIR, Is_airlevel, Is_astralevel,
          Is_waterlevel, isok, VIBRATING_SQUARE, I_SPECIAL,
          TELEDS_NO_FLAGS, def_warnsyms } from './const.js';
+import { Sokoban, BUFSZ } from './const.js';
 
 // Imports used only by the hack.c completeness block at the bottom of this file.
 import { ROOMOFFSET, MOD_ENCUMBER, SLT_ENCUMBER, FOOT, WT_SQUEEZABLE_INV,
          TIP_ENHANCE, TIP_SWIM, TIP_UNTRAP_MON, TIP_GETPOS, NUM_TIPS,
          NHCORE_GETPOS_TIP, M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT, M_AP_MONSTER,
          GFILTER_VIEW, GFILTER_AREA, RUN_TPORT, RUN_LEAP, RUN_CRAWL,
-         has_mgivenname, OBJ_FLOOR, BUFSZ } from './const.js';
+         has_mgivenname, OBJ_FLOOR } from './const.js';
 import { in_rooms } from './shkroom.js';
 import { inside_room } from './mkroom.js';
 import { roomAt } from './roomat.js';
@@ -83,7 +84,7 @@ import { makeplural } from './plural.js';
 import { body_part } from './polyself.js';
 import { y_monnam, ARTICLE_A, ARTICLE_YOUR, SUPPRESS_SADDLE, hliquid } from './do_name.js';
 import { x_monnam } from './uhitm.js';
-import { displayed_corr_is_lit, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells, stairway_at, canseemon_shared, bot, stairs_go_down, hero_glyph, hero_drawn_char, decgfxMapChar, status_cuts_snapshot, applyDisp, apply_status_cuts, wall_angle, textwin_line, forget_nul_cells, note_corner_window, getpos_cliparound, curs_map } from './display.js';
+import { displayed_corr_is_lit, stairway_at, canseemon_shared, bot, stairs_go_down, hero_glyph, hero_drawn_char, decgfxMapChar, status_cuts_snapshot, applyDisp, apply_status_cuts, wall_angle, textwin_line, forget_nul_cells, note_corner_window } from './display.js';
 import { mflags1_of, mflags2_of, M1_TUNNEL, M1_NEEDPICK, M2_PNAME, is_hider_flag } from './monflags_data.js';
 import { l_nhcore_call } from './nhlua.js';
 import { newuhs } from './eat.js';
@@ -644,7 +645,8 @@ async function run_movement(run) {
     // nomul() and so no end_running(): svc.context.run outlives the averted
     // death and keeps suppressing time_botl (allmain.c:262) until a movement
     // or zero-time command resets it (cmd.c:3826-3832).
-    if (!c._savelife_run) end_running(true);
+    if (!c._savelife_run)
+        end_running(true);
     // Every elapsed turn was processed inline above; tell the moveloop no
     // further per-turn work is owed for this command.
     // C ref: end.c savelife() leaves svc.context.move = 0 when a step's own
@@ -1109,7 +1111,8 @@ export async function travel_adjacent_step(tx, ty) {
         // hack.c:1279 — the fast path zeroes travelcc before taking the step.
         (game.iflags = game.iflags || {}).travelcc = { x: 0, y: 0 };
         await travel_step(dx, dy, true);
-        if (c.move) await takeTurn();
+        if (c.move)
+            await takeTurn();              // the elapsed turn, taken inline
         // C: reset_cmd_vars() at the top of the next rhack().
         c.run = 0; c.travel = c.travel1 = c.mv = 0;
         // C: nopick is cleared by rhack()'s reset_cmd_vars, not by the end of travel; a hero
@@ -3700,7 +3703,8 @@ export async function reveal_terrain(which_subset) {
             // Sokoban hole) becomes back_to_glyph() of the LAST SEEN terrain,
             // STONE (blank) if never set.
             if (!full && rg && ((rg.objotyp != null && !keep_objs) || (!keep_traps && remembered_trap))
-                && !isHero && !loc.invisMon
+                && !isHero
+                && !loc.invisMon
                 && (game.lastseentyp?.[x]?.[y] ?? loc.typ) !== loc.typ) {
                 const dg = { kind: 'cmap', sym: ' ', cell: { ch: ' ', color: NO_COLOR, dec: false } };
                 const g = reveal_terrain_getglyph(x, y, swallowed, dg, which_subset);

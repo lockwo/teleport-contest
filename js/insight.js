@@ -3760,7 +3760,8 @@ export async function doborn() {
     const fmt = (died, born, ch, name) =>
         `${String(died).padStart(4)} ${String(born).padStart(4)} ${ch} ${
             String(name).padEnd(30)}`;
-    let i, nborn = 0, ndied = 0;
+    let i;
+    let nborn = 0, ndied = 0;
     const datawin = [];
     let buf;
 

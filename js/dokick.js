@@ -2040,7 +2040,8 @@ hooks.deliver_obj_to_mon = deliver_obj_to_mon;
 // order, which is why this must not be reordered.
 export async function container_impact_dmg(obj, x, y) {
     /* only consider normal containers */
-    if (!obj || !is_container_otyp(obj.otyp) || !Has_contents(obj)) return;
+    if (!obj || !is_container_otyp(obj.otyp)
+        || !Has_contents(obj)) return;
     if (obj.otyp === BAG_OF_HOLDING || obj.otyp === BAG_OF_TRICKS) return;
 
     const shkp = shop_keeper(in_rooms(x, y, SHOPBASE)[0]);

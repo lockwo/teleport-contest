@@ -635,7 +635,8 @@ export async function gulp_blnd_check() {
 export async function gulpmu(mtmp, mattk) {
     const u = game.u || {};
     let tmp = d(mattk.damn | 0, mattk.damd | 0);
-    let physical_damage = false, total_digestion = false;
+    let physical_damage = false;
+    let total_digestion = false;
     const { Monnam } = await import('./uhitm.js');
 
     if (!u.uswallow) {

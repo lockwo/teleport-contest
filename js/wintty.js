@@ -7,7 +7,8 @@
 // state and behavior that callers can move to incrementally.
 
 import { menuHeadAttr, menuHeadColor } from './menuattr.js';
-import { game, register_process_static } from './gstate.js';
+import { game } from './gstate.js';
+import { register_process_static } from './gstate.js';
 import { raw_print } from './rawprint.js';
 import { panic } from './panic.js';
 import { nhgetch } from './input.js';

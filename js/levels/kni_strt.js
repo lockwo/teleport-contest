@@ -5,8 +5,9 @@ import { artifact_exists } from '../artifact.js';
 import { ONAME_LEVEL_DEF, ROOM } from '../const.js';
 import { game } from '../gstate.js';
 import {
-    makemon, mongets_pub, monster_by_pmidx, mpickobj, name_to_pmidx, set_malign,
+    makemon, mongets_pub, monster_by_pmidx, name_to_pmidx, set_malign,
 } from '../makemon.js';
+import { mpickobj } from '../makemon.js';
 import { CHEST, mksobj } from '../mkobj.js';
 import { mk_mplayer } from '../mplayer.js';
 import {

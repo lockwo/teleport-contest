@@ -44,7 +44,8 @@ import {
 } from './const.js';
 import { NO_COLOR } from './terminal.js';
 import { selection_new, selection_setpoint, selection_getpoint } from './selvar.js';
-import { newsym, wall_angle, show_glyph_cell, curs_map } from './display.js';
+import { newsym, wall_angle, show_glyph_cell } from './display.js';
+import { curs_map } from './display.js';
 import { cansee } from './vision.js';
 import { invocation_pos } from './trap.js';
 

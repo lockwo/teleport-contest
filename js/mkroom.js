@@ -4,11 +4,12 @@
 import { game } from './gstate.js';
 import { rn1, rnd } from './rng.js';
 import {
-    ROOM, CORR, ICE, SDOOR, ROOMOFFSET, MON_PARKED, MON_MIGRATING,
+    ROOM, CORR, ICE, SDOOR, ROOMOFFSET,
     IS_DOOR, IS_FURNITURE, IS_POOL, IS_WALL,
     isok, LAVAPOOL, LAVAWALL, POOL, MOAT, WATER,
     is_pool, is_lava, ANY_TYPE, ANY_SHOP, SHOPBASE, OROOM
 } from './const.js';
+import { MON_PARKED, MON_MIGRATING } from './const.js';
 
 // C ref: trap.c:6502 t_at — return the trap at (x,y), or null.
 export function t_at(x, y) {

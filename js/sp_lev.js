@@ -9,7 +9,8 @@
 // fill_special_room, flip_level, and the `quest_*`/`bigrm_*`/`vly_*`/`soko_*`/
 // `tower_*`/`splev_*` families that several levels call.  A helper that only one
 // level uses belongs in that level's file.
-import { game, hooks, register_process_static } from './gstate.js';
+import { game, hooks } from './gstate.js';
+import { register_process_static } from './gstate.js';
 import { depth as depth_of_level, dist2, distmin } from './hacklib.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { somexyspace } from './mkroom.js';
@@ -72,12 +73,13 @@ import { mkgold, mksobj, mksobj_at, set_corpsenm, obj_resists_rng,
          GEM_CLASS, COIN_CLASS, stop_object_timer,
          start_object_timer, start_level_timer, stamp_fobj } from './mkobj.js';
 import { MEATBALL, MEAT_STICK, ENORMOUS_MEATBALL, MEAT_RING, GLASS } from './mkobj.js';
-import { monster_by_pmidx, name_to_pmidx, canonicalMonsterName, makemon,
+import { monster_by_pmidx, name_to_pmidx, makemon,
          mkclass, mkclass_aligned, mm_mon_at, mongets_pub,
          name_gender_hint, MGEND_NEUTRAL, MM_ASLEEP, MM_NOGRP,
          set_mimic_sym, propagate, mpickobj, set_malign,
          can_saddle, put_saddle_on_mon,
          newcham  } from './makemon.js';
+import { canonicalMonsterName } from './makemon.js';
 import { enexto_gpflags } from './teleport.js';
 import { level_difficulty } from './dungeon.js';
 import { somexy, inside_room, occupied } from './mkroom.js';
@@ -1859,7 +1861,9 @@ export function fill_special_room(croom) {
 }
 
 export function lspo_region(spec, fill) {
-    const { region, irregular = false, filled = 0, joined = true, lit = -1, contents } = spec;
+    const { region, irregular = false,
+        filled = 0, joined = true, lit = -1,
+        contents } = spec;
     let [dx1, dy1, dx2, dy2] = region;
     const rtype = get_table_roomtype_opt(spec, 'type', OROOM);
     const rlit = litstate_rnd(lit);
@@ -1871,7 +1875,8 @@ export function lspo_region(spec, fill) {
 
     // C ref: sp_lev.c:5651 room_not_needed — a plain rectangular ordinary
     // region only sets lighting (light_region()); no room is created.
-    const room_not_needed = rtype === OROOM && !irregular && !spec.arrival_room
+    const room_not_needed = rtype === OROOM && !irregular
+        && !spec.arrival_room
                             && !game.in_mk_themerooms;
     // C: `if (room_not_needed || svn.nroom >= MAXNROFROOMS)` — a full rooms[]
     // array (impossible("Too many rooms on new level!")) also degrades to a
@@ -4305,7 +4310,8 @@ const EXT_NAMES = [
     'selection_floodfill', 'set_selection_floodfillchk',
     'back_to_glyph', 'glyph_is_cmap', 'count_level_features', 'fixup_special',
     'makemap_prepost', 'oinit', 'clear_level_structures', 'load_lua',
-    'In_W_tower', 'set_wall_state',
+    'In_W_tower',
+    'set_wall_state',
     'defsyms_explanation',
 ];
 const EXT = {};
@@ -6258,7 +6264,8 @@ export async function lspo_object(...args) {
             if (get_table_boolean_opt(t, 'historic', 0)) lflags |= CORPSTAT_HISTORIC;
             if (get_table_boolean_opt(t, 'male', 0)) lflags |= CORPSTAT_MALE;
             if (get_table_boolean_opt(t, 'female', 0)) lflags |= CORPSTAT_FEMALE;
-            if (lflags) tmpobj.spe = lflags;
+            if (lflags)
+                tmpobj.spe = lflags;
         } else if (tmpobj.id === O_EGG) {
             tmpobj.spe = get_table_boolean_opt(t, 'laid_by_you', 0) ? 1 : 0;
         } else if (!nonpmobj) {   /* spe is already set for nonpmobj */

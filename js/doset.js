@@ -1461,7 +1461,8 @@ async function dosetSimpleLoop() {
             // PICK_ONE boolean: parseoptions toggles it.  The simple menu emits
             // no top-line "toggled" message (give_opt_msg is FALSE) — the menu
             // simply re-renders with the new value.
-            const wasCustomColors = game.flags?.customcolors, wasCustomSymbols = game.flags?.customsymbols;
+            const wasCustomColors = game.flags?.customcolors;
+            const wasCustomSymbols = game.flags?.customsymbols;
             toggleSimpleBool(it.name);
             // C ref: options.c reset_needed_visuals() -> reset_customcolors(),
             // reset_customsymbols()
@@ -1710,7 +1711,8 @@ async function dosetPass(skiphelp) {
                 continue;
             }
             const wasOff = !liveOptValue(e.name, e.body).on;
-            const wasCustomColors = game.flags?.customcolors, wasCustomSymbols = game.flags?.customsymbols;
+            const wasCustomColors = game.flags?.customcolors;
+            const wasCustomSymbols = game.flags?.customsymbols;
             applyBooleanToggle(e.name, wasOff);
             if (e.name === 'customcolors' || e.name === 'customsymbols')
                 reglyph_remembered_terrain(false, game.symset, wasCustomColors, undefined, wasCustomSymbols);

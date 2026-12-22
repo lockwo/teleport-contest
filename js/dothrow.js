@@ -24,7 +24,8 @@ import { m_at, newsym, update_topl, map_invisible, tmp_at_flash, tmp_at_flash_ce
 import { cansee, Blind } from './vision.js';
 import { TELEDS_ALLOW_DRAG, NO_KILLER_PREFIX, M_AP_TYPE, Is_airlevel, Is_waterlevel,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL,
-    is_pool, is_lava, is_moat, Sokoban } from './const.js';
+    is_pool, is_lava, is_moat } from './const.js';
+import { Sokoban } from './const.js';
 import { BRK_FROM_INV, BRK_KNOWN_OUTCOME, BRK_KNOWN2BREAK, BRK_KNOWN2NOTBREAK,
          Trap_Effect_Finished, Trap_Caught_Mon, Trap_Killed_Mon, Trap_Moved_Mon } from './const.js';
 import { isok, IS_FURNITURE, IS_SINK, LAVAWALL, WATER, POOL, MOAT, IRONBARS, DOOR, TREE, IS_STWALL, W_NONPASSWALL,

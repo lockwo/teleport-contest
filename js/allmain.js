@@ -13,19 +13,21 @@ import { rn2, rnd, rn1 } from './rng.js';
 import { nhgetch } from './input.js';
 import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
 import { mklev, l_nhcore_init, u_on_upstairs, makelevel_fill_and_mineralize } from './mklev.js';
-import { makedog, update_mlstmv } from './dog.js';
+import { makedog } from './dog.js';
+import { update_mlstmv } from './dog.js';
 import { rhack, domove, dosearch, dosearch0, donull, monster_nearby, finish_do_repeat } from './cmd.js';
 import { Hallucination_u, docrt, cls, bot, flush_screen, pline, topl_more, update_topl, have_warning, m_at, status_hold, bot_snapshot } from './display.js';
 import { disp_cell_color } from './display.js';
 import { vision_recalc, vision_reset, init_vision_globals, Blind } from './vision.js';
 import { phase_of_the_moon, friday_13th, NEW_MOON, FULL_MOON, night } from './calendar.js';
 import { init_objects } from './o_init.js';
-import { init_dungeons, mark_level_saved } from './dungeon.js';
+import { init_dungeons } from './dungeon.js';
+import { mark_level_saved, recalc_mapseen } from './dungeon.js';
 import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import { movemon, mcalcdistress, mcalcmove, base_mmove, fmonOrder } from './mon.js';
 import { terrain_effects } from './mon.js';
 import { run_regions, clear_regions } from './region.js';
-import { makemon_rnd_spawn, flush_group_newsyms } from './makemon.js';
+import { makemon_rnd_spawn, makemon_appears_msg, flush_group_newsyms } from './makemon.js';
 import { objects } from './mkobj.js';
 import { mflags1_of, M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE }
     from './monflags_data.js';
@@ -43,7 +45,7 @@ import { Unaware,
          ROLE_MALE, ROLE_FEMALE, NORMAL_SPEED, A_STR, A_WIS, A_INT, A_DEX, A_CON,
     SLT_ENCUMBER, MOD_ENCUMBER, HVY_ENCUMBER, EXT_ENCUMBER,
     A_ORIGINAL, A_CURRENT, Upolyd,
-    Is_waterlevel, Is_airlevel, ismnum, POLY_NOFLAGS, TT_LAVA, In_endgame, TIMEOUT, INTRINSIC,
+    Is_waterlevel, Is_airlevel, ismnum, POLY_NOFLAGS, TT_LAVA, In_endgame, TIMEOUT, INTRINSIC, WRITING,
     is_pool } from './const.js';
 import { near_capacity, reroll_menu, setnotworn, freeinv, clear_splitobjs, worn_extrinsic, Slow_digestion, paintMenuLine, Breathless_hero } from './invent.js';
 import { describe_decor } from './invent.js';
@@ -52,7 +54,7 @@ import { exercise, acurr_eff, change_luck } from './attrib.js';
 import { settrack } from './track.js';
 import { nh_timeout, do_storms } from './timeout.js';
 import { genTutorialLevel } from './tutorial.js';
-import { find_level, recalc_mapseen } from './dungeon.js';
+import { find_level } from './dungeon.js';
 import { livelog_printf, LL_ACHIEVE, LL_DEBUG } from './livelog.js';
 import { check_special_room } from './shkroom.js';
 import { runtime_info_init } from './mdlib.js';
@@ -1991,7 +1993,8 @@ export async function end_turn_callbacks() {
         && (!g.context.travel ? !(g.multi % 7) : !((g.moves | 0) % 7))) {
         if (g.flags?.time && svc_context_run()) g.botl = true;
     }
-    if (g._tutorial_active) await (await import('./nhlua.js')).tutorial_turn();
+    if (g._tutorial_active)
+        await (await import('./nhlua.js')).tutorial_turn();
     if (!g.program_state?.gameover && g.extensions?.listeners.has('end_turn')) {
         await (await import('./extensions.js')).extensionEvent('end_turn', { timeSpent: !!g.context.move });
         await flush_screen(1);

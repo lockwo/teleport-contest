@@ -11,8 +11,8 @@ import { game, hooks, svc_context_run, register_process_static } from './gstate.
 import { Blind } from './vision.js';
 import { read_engr_at } from './engrave.js';
 import { rn2, rnd, d } from './rng.js';
-import { pline, bot, m_at, newsym, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u, display_nhwindow_message } from './display.js';
-import { newsym_force } from './display.js';
+import { pline, bot, m_at, newsym, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u } from './display.js';
+import { display_nhwindow_message, newsym_force } from './display.js';
 import { rndmonnam } from './do_name.js';
 import { short_oname, thesimpleoname, the, The } from './objnam.js';
 import {
@@ -23,7 +23,7 @@ import {
     T_LOOTED, MENU_TRADITIONAL, MENU_COMBINATION, MENU_FULL, MENU_PARTIAL, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT,
     ROT_CORPSE, REVIVE_MON, SHRINK_GLOB, OMONST,
     is_pool, is_lava, A_WIS, HAND } from './const.js';
-import { OBJ_FREE, OBJ_DELETED } from './const.js';
+import { OBJ_FREE, OBJ_DELETED, Sokoban } from './const.js';
 import {
     COIN_CLASS, MAXOCLASSES, CORPSE, STATUE, BOULDER, LOADSTONE, GOLD_PIECE,
     SCR_SCARE_MONSTER, WAN_CANCELLATION, AMULET_OF_YENDOR, BELL_OF_OPENING,
@@ -36,7 +36,7 @@ import { extensionEvent, extensionObjectEvent, toObjectView } from './extensions
 import {
     invlet_basic, inventoryArray, near_capacity, inv_weight, xname, corpse_xname, killer_xname,
     obj_doname as doname, otense, currency, merge_choice, addinv, freeinv, flush_artitouch,
-    prinv, is_worn, count_unpaid, look_here, tally_BUCX,
+    obj_here, prinv, is_worn, count_unpaid, count_buc, look_here, tally_BUCX,
     ansimpleoname, display_inventory_interactive, Stone_resistance_hero,
     describe_decor, sortloot, unsortloot, will_feel_cockatrice,
     SORTLOOT_LOOT, SORTLOOT_INVLET, SORTLOOT_PACK, SORTLOOT_PETRIFY,
@@ -51,13 +51,14 @@ import {
 } from './invent.js';
 import { setuwep as setuwep_c } from './wield.js';
 import { touch_artifact } from './artifact.js';
-import { monster_by_pmidx, add_to_minv, name_to_pmidx } from './makemon.js';
+import { monster_by_pmidx, add_to_minv } from './makemon.js';
+import { name_to_pmidx } from './makemon.js';
 import { mflags1_of, mflags2_of, M1_NOTAKE, M1_NOHANDS, M1_NOLIMBS,
          M2_ROCKTHROW, hides_under_flag } from './monflags_data.js';
 import { makesingular } from './plural.js';
 import { costly_spot } from './shk.js';
 import { hliquid, surface } from './dungeon.js';
-import { Sokoban, FOOT } from './const.js';
+import { In_sokoban, FOOT } from './const.js';
 import { can_reach_floor } from './engrave.js';
 
 /* pickup.c:12 */

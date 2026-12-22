@@ -498,7 +498,8 @@ const BUFSZ = 256;  /* global.h:389 */
 const NUMOBUF = 12; /* objnam.c:11 */
 
 /* hack.h:61-66 */
-const CXN_NORMAL = 0, CXN_SINGULAR = 1, CXN_ARTICLE = 8, CXN_NOCORPSE = 16, CXN_ADDGNDR = 32;
+const CXN_NORMAL = 0, CXN_SINGULAR = 1, CXN_ARTICLE = 8, CXN_NOCORPSE = 16;
+const CXN_ADDGNDR = 32;
 /* objnam.c:1217-1219 */
 const DONAME_WITH_PRICE = 1, DONAME_VAGUE_QUAN = 2, DONAME_FOR_MENU = 4;
 
@@ -1712,7 +1713,8 @@ export function doname_base(obj, doname_flags, corpseGender = false) {
     }
 
     /* "empty" goes at the beginning, but item count goes at the end */
-    if (cknown && objects[obj.otyp]?.holds !== false
+    if (cknown
+        && objects[obj.otyp]?.holds !== false
         && ((obj.otyp === BAG_OF_TRICKS_ || obj.otyp === HORN_OF_PLENTY_)
             ? (obj.spe === 0 && !known)
             : ((Is_container(obj) || obj.otyp === STATUE_)

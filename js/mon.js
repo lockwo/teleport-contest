@@ -54,13 +54,14 @@ import { mhim, mhis, hcolor as hcolor_mon } from './do_name.js';
 // evaluation order) is unchanged; anything from a module mon.js does not
 // already import is reached with `await import()` inside the function body.
 import { isok } from './hacklib.js';
-import { NON_PM, LOW_PM, G_GENOD, mon_offmap, MON_OFF_MAP_BITS, MON_OFFMAP, MON_DETACH, MON_LIMBO,
+import { NON_PM, LOW_PM, G_GENOD, MON_FLOOR, MON_OFFMAP, MON_DETACH, MON_LIMBO,
     MON_ENDGAME_FREE, MON_ENDGAME_MIGR, MON_OBLITERATE, STRAT_WAITMASK,
     W_SADDLE, DISMOUNT_FELL, MIGR_APPROX_XY, MIGR_RANDOM, POOL, MOAT, LAVAPOOL, LAVAWALL, FOUNTAIN,
     ACCESSIBLE, thats_enough_tries, ismnum, engulfing_u, Has_contents,
     M_AP_TYPE, M_AP_NOTHING, M_AP_FURNITURE, M_AP_OBJECT, M_AP_MONSTER, OBJ_AT, EDOG, MGIVENNAME, has_eshk, has_epri, has_emin,
     has_egd, has_edog, In_endgame, Is_astralevel, NC_SHOW_MSG, OBJ_FREE, OBJ_FLOOR, PLNMSG_GROWL,
     LARGEST_INT } from './const.js';
+import { mon_offmap, MON_OFF_MAP_BITS } from './const.js';
 import { M1_NOHEAD, M2_UNDEAD, M2_ELF, M2_DWARF, M2_GNOME, M2_ORC,
     M2_SHAPESHIFTER } from './monflags_data.js';
 import { AT_GAZE, AT_EXPL, AT_BOOM, mattk_of } from './monattk_data.js';

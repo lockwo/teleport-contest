@@ -24,14 +24,15 @@
 import { makeplural } from './plural.js';
 import { Levitation_hero, Fumbling_hero, Passes_walls_hero, Wounded_legs_hero, Deaf_hero, Stunned_hero, See_invisible_hero, Stone_resistance_hero } from './youprop.js';
 import { HBlinded_hero, Blinded_hero, Blindfolded_hero } from './youprop.js';
-import { game, svc_context_run } from './gstate.js';
+import { game } from './gstate.js';
+import { svc_context_run } from './gstate.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { Blind as Blind_vision } from './vision.js';
 import { Hallucination_u } from './display.js';
 import { s_suffix, plur, an } from './hacklib.js';
 import { CQ_CANNED, CMDQ_KEY, CMDQ_EXTCMD, NO_KILLER_PREFIX, KILLED_BY, PARANOID_BREAKWAND, COST_SPLAT,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, Trap_Killed_Mon } from './const.js';
-import { clear_flags, SUPPRESS_IT, SUPPRESS_INVISIBLE, SUPPRESS_MAPPEARANCE } from './const.js';
+import { clear_flags, SUPPRESS_IT, SUPPRESS_INVISIBLE, SUPPRESS_MAPPEARANCE, PLNMSG_enum } from './const.js';
 import { rn2, rnd, rn1, rnl, d } from './rng.js';
 import { shuffle_int_array } from './rnd.js';
 import { begin_burn, end_burn } from './timeout.js';
@@ -2204,7 +2205,8 @@ async function ap_tele_to_rnd_pet() {
 async function ap_bhit_beam(dx, dy, range, obj, flashed) {
     const A = await ap_load();
     const D = A.display;
-    let x = game.u.ux, y = game.u.uy, hit = null;
+    let x = game.u.ux, y = game.u.uy;
+    let hit = null;
     if (flashed)
         await D.tmp_at(DISP_BEAM_A, D.fn_cmap_to_glyph(79 /* S_flashbeam */));
     while (range-- > 0) {
@@ -2219,7 +2221,9 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
         if (mon) {
             game.notonhead = (x !== mon.mx || y !== mon.my);
             if (flashed) {
-                if (!mon.minvis) { hit = mon; break; }
+                if (!mon.minvis) {
+                    hit = mon; break;
+                }
                 obj.ox = game.u.ux; obj.oy = game.u.uy;
                 await A.uhitm.flash_hits_mon(mon, obj);
             } else if (!mon.minvis || ap_perceives(mon.data)) {
@@ -2324,7 +2328,6 @@ function ap_The(s) { return ap_upstart(ap_the(s)); }
 import { vtense } from './plural.js';
 import { invocation_pos } from './trap.js';
 import { M_AP_TYPE, MCORPSENM, is_pool, is_lava, is_pool_or_lava } from './const.js';
-import { PLNMSG_enum } from './const.js';
 import { change_luck } from './attrib.js';
 const ap_vtense = (subj, verb) => (!subj ? verb : vtense(subj, verb));
 // C ref: do_name.c mhis(mtmp) / mhe(mtmp).

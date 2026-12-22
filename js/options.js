@@ -399,7 +399,7 @@ function escapes(cp) {
 const KEY_M = (c) => String.fromCharCode((c.charCodeAt(0) | 0x80) & 0xff);
 const KEY_C = (c) => String.fromCharCode(c.charCodeAt(0) & 0x1f);
 
-export function txt2key(txtIn) {
+function txt2key(txtIn) {
     let txt = trimspaces(txtIn);
     if (!txt) return '';
     if (txt.length === 1) return txt;
@@ -4466,7 +4466,8 @@ export async function parseNethackrc(rc, reread = false) {
             continue;
         }
         // cfgfiles.c:2062: the deferred pass heeds only OPTIONS=mention_decor.
-        if (!reread) parse_config_line(buf, result);
+        if (!reread)
+            parse_config_line(buf, result);
         else if (match_optname(buf, 'OPTIONS', 4, true) && find_optparam(buf) >= 0)
             cnf_line_OPTIONS(buf, result);
         if (symfile_read) {
@@ -7522,4 +7523,4 @@ export function initoptions() {
     /* gd.deferred_showpaths: -showpaths is never passed by the harness */
     initoptions_finish();
 }
-export { PERMINV_MODE_DESCR };
+export { PERMINV_MODE_DESCR, txt2key };

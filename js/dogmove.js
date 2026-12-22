@@ -26,7 +26,8 @@ import { is_quest_artifact } from './questpgr.js';
 import { canseemon_shared, Deaf_hero, newsym, display_nhwindow_message, vobj_at, object_glyph, see_with_infrared, worm_seg_owner_at, You_feel } from './display.js';
 import { couldsee as visCouldsee, clear_path, cansee, view_from } from './vision.js';
 import { Monnam, x_monnam, canspotmon } from './uhitm.js';
-import { noit_Monnam, noit_or_your_Monnam, y_monnam } from './do_name.js';
+import { noit_Monnam, y_monnam } from './do_name.js';
+import { noit_or_your_Monnam } from './do_name.js';
 import { splitobj, floor_object_name, obj_doname, distant_name_pub, sobj_at, stackobj, report_merge_discovery } from './invent.js';
 import { dist2, mfndpos, m_avoid_kicked_loc,
     mon_allowflags, set_apparxy, onscary, mon_wield_item, should_displace, undesirable_disp,

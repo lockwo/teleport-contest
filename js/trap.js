@@ -13,7 +13,8 @@ import { level_difficulty } from './dungeon.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { sokoName } from './extension-branch.js';
 import { cant_squeeze_thru_hero, set_msg_xy } from './hack.js';
-import { s_suffix, upstart, is_in_usignarr } from './hacklib.js';
+import { s_suffix, upstart } from './hacklib.js';
+import { is_in_usignarr } from './hacklib.js';
 import { rn2, rnl, rn1, rnd, d } from './rng.js';
 import { newsym, pline, m_at, update_topl, urgent_topl, topl_more, impossible, canseemon_shared, Hallucination_u,
          feel_location, feel_newsym, docrt, under_water, You_feel, You_see, You_hear, set_msg_mon, have_warning, update_lastseentyp, hold_botl_hp,
@@ -27,7 +28,8 @@ import { corpse_xname, Tobjnam, yname, body_part, near_capacity, update_inventor
          Ring_off, off_msg, obj_doname, carried, otense, obj_extract_self,
          obj_resists, useupall, remove_worn_item, is_plural, simpleonames,
          stackobj, freeinv, inventoryArray, welded, worn_extrinsic, worn_blocked,
-         splitobj, dropx, carried_weight, youmonst_data_pub, bimanual, useup, Free_action, Yname2, Yobjnam2, setnotworn, currency, o_on } from './invent.js';
+         splitobj, dropx, carried_weight, youmonst_data_pub, bimanual, useup, Free_action, Yname2, Yobjnam2, setnotworn, currency } from './invent.js';
+import { o_on } from './invent.js';
 import { locomotion, bad_rock as bad_rock_hero } from './monmove.js';
 import { the } from './objnam.js';
 import { makeplural } from './plural.js';
@@ -77,7 +79,7 @@ import {
 } from './const.js';
 import {
     objects, mksobj, weight, place_object, BOULDER, STATUE as STATUE_OTYP, CORPSE,
-    is_lockbox_otyp as Is_box_otyp, /* obj.h Is_box() */
+    LARGE_BOX, CHEST,
     mkcorpstat, add_to_container, ROCK, ARROW,
     WEAPON_CLASS, ARMOR_CLASS, SCROLL_CLASS, POTION_CLASS, SPBOOK_CLASS,
     POT_WATER, POT_OIL, COIN_CLASS, GEM_CLASS, LOADSTONE, LEASH, uncurse, blessorcurse,
@@ -85,6 +87,7 @@ import {
     SPE_NOVEL, has_omonst, remove_object, HEAVY_IRON_BALL, KICKING_BOOTS,
     erosion_matters, is_flammable, obj_ice_effects, stop_object_timer,
 } from './mkobj.js';
+import { is_lockbox_otyp as Is_box_otyp } from './mkobj.js';
 import { spot_stop_timers } from './timeout.js';
 // C ref: objects.h IRON_SHOES (js/do_wear.js:66).
 const IRON_SHOES_OTYP = 164;

@@ -9,7 +9,8 @@
 
 import { game } from './gstate.js';
 import { rn2, rnd } from './rng.js';
-import { update_topl, Deaf_hero } from './display.js';
+import { update_topl } from './display.js';
+import { Deaf_hero } from './display.js';
 import { ORACLES_B64 } from './oracles_data.js';
 import { outrumor, BY_ORACLE } from './engrave.js';
 
@@ -74,7 +75,8 @@ export function oracle_offsets() {
 // C saves oracle_cnt and oracle_loc in savegamestate(). Keep the table on
 // game so it survives a real process boundary and resets for a new game.
 function init_oracles() {
-    if (game.oracles) return game.oracles;
+    if (game.oracles)
+        return game.oracles;
     const loc = oracle_offsets();
     return (game.oracles = { cnt: loc.length, loc });
 }

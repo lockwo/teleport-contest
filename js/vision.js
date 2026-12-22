@@ -3,7 +3,8 @@
 // mimics, underwater, blindness, or pit handling.
 // Contestants should port the full vision.c for complete parity.
 
-import { game, hooks, register_process_static } from './gstate.js';
+import { game, hooks } from './gstate.js';
+import { register_process_static } from './gstate.js';
 import { undo_roots } from './undo.js';
 import {
     COLNO, ROWNO, DOOR, SDOOR, POOL, ROOMOFFSET, isok,

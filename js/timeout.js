@@ -2217,7 +2217,8 @@ function _object_timer_queue() {
             for (const t of obj_timer_list(obj)) {
                 timers.push({
                     timeout: t.when,
-                    tid: t.tid, seq: t.seq,
+                    tid: t.tid,
+                    seq: t.seq,
                     kind: TIMER_OBJECT,
                     func_index: t.action,
                     arg: { a_void: obj },

@@ -32,7 +32,7 @@ import { splev_init_seen } from './sp_lev.js';
 import { create_maze, walkfrom, mz, reset_maze_bounds, mkportal, makemaz, mazexy,
          check_ransacked, stolen_booty, gr as mm_gr } from './mkmaze.js';
 import { is_pool_or_lava, G_UNIQ, G_EXTINCT, G_GONE } from './const.js';
-import { clear_flags } from './const.js';
+import { clear_flags, INEDIBLE_AGE } from './const.js';
 import { setgemprobs } from './o_init.js';
 import {
     selection_new, selection_clone, selection_clear, selection_setpoint,
@@ -112,7 +112,6 @@ import {
     DUST, MARK, HEADSTONE,
     TAINT_AGE,
     COULD_SEE, IN_SIGHT, OBJ_FLOOR, OBJ_BURIED, STRAT_WAITFORU } from './const.js';
-import { INEDIBLE_AGE } from './const.js';
 
 const XLIM = 4;
 const YLIM = 3;
@@ -6835,7 +6834,8 @@ function find_okay_roompos(croom, crd) {
 // set_mktrap_victim() is handed over.  This is the ONE binding call in the
 // tree; anything sp_lev.js can import without cycling is imported directly
 // there instead of going through EXT.
-bind_sp_lev_externs({ topologize, mkstairs, add_door, stairway_add, count_level_features, set_wall_state,
+bind_sp_lev_externs({ topologize, mkstairs, add_door, stairway_add, count_level_features,
+    set_wall_state,
     induced_align, wallification, level_finalize_topology, mineralize, create_room, create_subroom, mktrap,
     // sp_lev.c:1985 create_monster(): `PM_ARCHEOLOGIST <= id <= PM_WIZARD` -> mk_mplayer(pm, x, y, FALSE)
     mk_mplayer: (pm, x, y, special) => mk_mplayer(pm, x, y, special, { mongets: mongets_pub }) });

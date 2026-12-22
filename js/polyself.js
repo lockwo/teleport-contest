@@ -1541,7 +1541,9 @@ function def_char_to_monclass(ch) {
 import { NUMMONS as NATIVE_MONSTER_COUNT } from './disprng.js';
 const LOW_PM_IDX = 0, NON_PM = -1;
 let _SPECIAL_PM = -1;
-function NUMMONS() { return NATIVE_MONSTER_COUNT; }
+function NUMMONS() {
+    return NATIVE_MONSTER_COUNT;
+}
 function SPECIAL_PM() {
     if (_SPECIAL_PM < 0) _SPECIAL_PM = name_to_pmidx('long worm tail');
     return _SPECIAL_PM;
