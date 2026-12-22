@@ -22,8 +22,8 @@
 //
 // Observation capture
 //   jsmain.js calls game._preNhgetchHook (-> _capture()) before every key
-//   read: it snapshots phase (game.input_phase), turn, screen (decoded from
-//   serializeGrid() into 24x80 cells), the PRNG calls since the last read
+//   read: it snapshots phase (game.input_phase), turn, screen (24x80 cells
+//   from the display grid), the PRNG calls since the last read
 //   (_takeRng) and the animation frames captured at each nh_delay_output()
 //   (_captureFrame).  An unread capture's rng and frames carry into the next.
 //
@@ -41,13 +41,11 @@ import { moveloop_core } from './allmain.js';
 import { GameDisplay } from './game_display.js';
 import { getRngLog } from './rng.js';
 import { warmupBotlStatusFns, overlay_topline } from './display.js';
-import { serializeGrid } from './screen_serialize.js';
+import { snapshotCells } from './screen_serialize.js';
 import { NetHackGameOver, NetHackPanic } from './panic.js';
-import { DEC_TO_UNICODE } from './terminal.js';
 import { History, take_pending_history_request, undo_enabled } from './undo.js';
 import { applyLivesnap, exportLivesnap, bootOptions, loadRecordModules, withDefaults } from './livesnap.js';
 
-const ROWS = 24, COLS = 80;
 const DEFAULT_HISTORY_LIMIT = 100;
 // Engine reads end on this message (jsmain.js runSegment); close() reuses it.
 const CLOSED = 'Input queue empty - session closed';
@@ -56,76 +54,9 @@ const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
 // ---------------------------------------------------------------- screens
 // README "Launch config and observation": an observation's screen is 24x80
 // cells plus the cursor.
-// A recorded screen string (the serializeGrid() / recorder wire format:
-// rows split by '\n', SGR runs, ESC[nC skips, SO/SI around DEC graphics) as
-// 24 rows of 80 { ch, color, attr } cells.  Callers keep every observation
-// (phase2/run-example.mjs does), so screens share what they can: one cell
-// object per distinct { ch, color, attr }, and a row equal to the previous
-// screen's is that row.  New objects for each screen outgrow the judge's
-// 768 MiB heap within one long game.
-const cellsByStyle = new Map();
-function styleCells(color, attr) {
-    const key = `${color}/${attr}`;
-    let byCh = cellsByStyle.get(key);
-    if (!byCh) cellsByStyle.set(key, byCh = new Map());
-    return byCh;
-}
-const BLANK = { ch: ' ', color: 'default', attr: 0 };
-styleCells('default', 0).set(' ', BLANK);
-let lastCells = [];
-
-export function decodeScreenCells(text) {
-    const cells = [];
-    for (let r = 0; r < ROWS; r++) cells.push(new Array(COLS).fill(BLANK));
-    let row = 0, col = 0, color = 'default', attr = 0, dec = false, style = styleCells(color, attr);
-    for (let i = 0; i < text.length; i++) {
-        const ch = text[i];
-        if (ch === '\n') { row++; col = 0; continue; }
-        if (ch === '\x0e') { dec = true; continue; }
-        if (ch === '\x0f') { dec = false; continue; }
-        if (ch === '\x1b' && text[i + 1] === '[') {
-            let j = i + 2;
-            while (j < text.length && /[0-9;]/.test(text[j])) j++;
-            const params = text.slice(i + 2, j);
-            if (text[j] === 'C') col += parseInt(params, 10) || 1;
-            else if (text[j] === 'm') {
-                for (const tok of (params || '0').split(';')) {
-                    const n = parseInt(tok || '0', 10);
-                    if (n === 0) { color = 'default'; attr = 0; }
-                    else if (n === 1) attr |= 2;
-                    else if (n === 4) attr |= 4;
-                    else if (n === 7) attr |= 1;
-                    else if (n === 22) attr &= ~2;
-                    else if (n === 24) attr &= ~4;
-                    else if (n === 27) attr &= ~1;
-                    else if (n === 39) color = 'default';
-                    else if (n >= 30 && n <= 37) color = n - 30;
-                    else if (n >= 90 && n <= 97) color = n - 90 + 8;
-                }
-                style = styleCells(color, attr);
-            }
-            i = j;
-            continue;
-        }
-        if (row < ROWS && col < COLS) {
-            const c = dec ? (DEC_TO_UNICODE[ch] ?? ch) : ch;
-            let cell = style.get(c);
-            if (!cell) style.set(c, cell = { ch: c, color, attr });
-            cells[row][col] = cell;
-        }
-        col++;
-    }
-    for (let r = 0; r < ROWS; r++) {
-        const last = lastCells[r];
-        if (last?.every((cell, c) => cell === cells[r][c])) cells[r] = last;
-    }
-    return lastCells = cells;
-}
-
 function screenNow(cursor) {
-    const display = game.nhDisplay, term = display?.terminal || display;
     return {
-        cells: decodeScreenCells(term ? serializeGrid(term) : ''),
+        cells: snapshotCells(game.nhDisplay?.grid),
         cursor: { row: cursor.row, col: cursor.col, visible: true },
     };
 }
