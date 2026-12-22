@@ -6,7 +6,9 @@
 // reachable when the endgame discards those levels.
 
 import { game } from './gstate.js';
-import { Is_container } from './mkobj.js';
+import { Is_container, add_to_migration } from './mkobj.js';
+import { MIGR_RANDOM } from './const.js';
+import { within_bounded_area } from './rect.js';
 import { undo_levels_changed } from './undo.js';
 
 // These queries only read the installed declaration and saved module state.
@@ -15,17 +17,14 @@ import { undo_levels_changed } from './undo.js';
 // last declaration is the top floor at dlevel 1.
 export const sokobanIndexAndDlevel = (levels, n) => levels.length - n;
 export function extensionLevel(lev = game.u?.uz) {
-    const branch = game.extensions?.branch;
-    return branch && lev?.dnum === game.sokoban_dnum
-        ? branch.definition.levels[sokobanIndexAndDlevel(branch.definition.levels, lev.dlevel)] : null;
+    const levels = game.extensions?.branch?.definition.levels;
+    return levels && lev?.dnum === game.sokoban_dnum
+        ? levels[sokobanIndexAndDlevel(levels, lev.dlevel)] : null;
 }
 
 export function branchWaterName(x, y) {
-    const names = extensionLevel()?.waterNames;
-    if (names) for (const { name, area } of names) {
-        if (!area || (x >= area[0] && x <= area[2] && y >= area[1] && y <= area[3]))
-            return name;
-    }
+    for (const { name, area } of extensionLevel()?.waterNames ?? [])
+        if (!area || within_bounded_area(x, y, ...area)) return name;
     return null;
 }
 
@@ -87,9 +86,7 @@ export function* contentsTree(items) {
 // Preserve the container and contents on the migration chain at endgame entry.
 // Stop their timers before removing the box from its level chain.
 export async function retainStashes() {
-    const { add_to_migration } = await import('./mkobj.js');
     const { obj_stop_timers } = await import('./timeout.js');
-    const { MIGR_RANDOM } = await import('./const.js');
     undo_levels_changed();   // the boxes leave their stored levels
     for (const { box, chain, dnum, dlevel } of stashRecords()) {
         if (chain === game.migrating_objs) continue;

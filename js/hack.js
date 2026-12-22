@@ -30,7 +30,9 @@ import { A_CON, PICK_ONE, is_pool_or_lava, is_pool, CQ_CANNED, CQ_REPEAT, CMDQ_K
 import { objects } from './mkobj.js';
 import { Known_wwalking, Known_lwalking } from './zap.js';
 import { pending_glyph_cursor, cls_flush_messages, m_at, vobj_at, covers_objects, object_glyph, trap_glyph, flush_screen, newsym, pline, update_topl, topl_more, display_nhwindow_message, wrap_topl, topl_rows, y_n, docrt, show_glyph_cell, terrain_background_glyph, getpos_is_feature_sym, getpos_find_feature, is_cmap_engraving_at, engraving_glyph, bg_attr, feel_location, canspotself, mimic_object_glyph, furniture_mimic_glyph, obj_is_generic, remember_topl, note_topl, Hallucination_u, remembered_glyph_otyp, terrain_glyph, displayed_doormask, You_feel, note_dec_prefix_msg, nh_delay_output } from './display.js';
-import { putstr_message, remembered_cell, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells, getpos_cliparound, curs_map } from './display.js';
+import { putstr_message, is_litcorr_cell, corr_glyph_cell, utf8_marker_bytes, note_topl_cells, getpos_cliparound, curs_map, glyph_to_cmap } from './display.js';
+import { S_stone, S_ndoor, S_vcdbridge, S_hcdbridge, S_vodbridge, S_hodbridge, S_pool, S_lava } from './symbols.js';
+import { gloc_is_door } from './getpos.js';
 import { do_screen_description, look_at_object, look_at_monster, decode_mixed, set_pager_deps, lookat, self_seen_suffix, trap_description, glyph_prefix_is_symset_meta } from './pager.js';
 import { mhidden_description } from './pager.js';
 import { MHID_PREFIX, MHID_ARTICLE, MHID_REGION } from './const.js';
@@ -1805,23 +1807,25 @@ function terrain_description(x, y, full = false) {
     if (loc.remembered_glyph?.nothing
         && loc.disp_ch === loc.remembered_glyph.ch) return 'dark part of a room';
     if (!loc.seenv && loc.remembered_glyph == null) return 'unexplored area';
-    // A square drawn BLANK is S_stone (S_darkroom's symbol is '.', not ' ', so
-    // it can't collide here).  Reading levl[][].typ instead of the displayed
-    // glyph made an unfelt corridor under a blind hero read "corridor".
-    // (an AIR square is drawn blank too, but as S_air -> "air", handled below)
-    // A felt-from-above (levitating) ROOM/CORR square keeps GLYPH_UNEXPLORED
-    // even though feel_location() set seenv (display.c:775-870), and
-    // glyph_is_unexplored beats the S_stone seenv test.
-    // A remembered base-element glyph (mkmaze.js setup_waterlevel()/movebubbles())
-    // is what glyph_at() reports whatever the terrain under it is now.
-    const rcm = loc.remembered_glyph?.cmap;
-    if (loc.disp_ch === ' ' && loc.typ !== AIR && rcm !== S_air && !(loc.typ === DOOR && loc.seenv)) {
+    // As in pager.c lookat(), a displayed trap is not the underlying terrain.
+    const tm = game.iflags?.terrainmode | 0;
+    const trap = t_at_hk(x, y);
+    const glyph = trap?.tseen && trap_glyph(trap);
+    const shown = glyph && loc.disp_ch === glyph.ch;
+    if (!tm || (tm & TER_TRP) || (shown && loc.disp_color === glyph.color)) {
+        if (loc.mapped_trap_ttyp && loc.remembered_glyph?.ch === loc.disp_ch)
+            return trap_description(loc.mapped_trap_ttyp, x, y);
+        if (glyph && (tm || shown) && !covers_objects(loc))
+            return trap_description(trap.ttyp, x, y);
+    }
+    const description = game.level.mapDescriptions?.[`${x},${y}`];
+    if (description) return description.text;
+    // Even stairs and doorways draw as spaces in the Blank symbol set.
+    // The remembered cmap identifies stone independently of the symbol.
+    const rcm = glyph_to_cmap(loc.glyph);
+    if (loc.disp_ch === ' ' && loc.typ !== AIR && (!loc.remembered_glyph || rcm === S_stone)) {
         if ((loc.typ === ROOM || loc.typ === CORR) && loc.remembered_glyph == null)
             return 'unexplored area';
-        /* the remembered glyph is S_darkroom (explanation "dark part of a
-           room"), merely drawn blank when !dark_room */
-        if (loc.typ === ROOM && loc.remembered_glyph?.darkroom)
-            return game.level?.mapDescriptions?.[`${x},${y}`]?.text ?? 'dark part of a room';
         return loc.seenv ? 'stone' : 'unexplored';
     }
     // C ref: display.c _map_location() tail / newsym() show_region(): a visible
@@ -1835,7 +1839,7 @@ function terrain_description(x, y, full = false) {
     // C ref: pager.c lookat() cmap arms: S_water goes through waterbody_name()
     // on the CURRENT terrain (an AIR square under a remembered S_water reads
     // plain "water"), S_cloud and S_air keep their own wording.
-    if (rcm != null && loc.remembered_glyph.ch === loc.disp_ch) {
+    if (loc.remembered_glyph?.ch === loc.disp_ch) {
         if (rcm === S_water) return waterbody_name(x, y);
         if (rcm === S_cloud)
             return Is_airlevel(game.u?.uz) ? 'cloudy area' : 'fog/vapor cloud';
@@ -1846,7 +1850,7 @@ function terrain_description(x, y, full = false) {
     // through while out of sight (typ now CORR/DOOR) still reads "wall".
     if (loc.remembered_glyph?.wall && loc.remembered_glyph.ch === loc.disp_ch
         && !is_cmap_engraving_at(x, y))
-        return game.level?.mapDescriptions?.[`${x},${y}`]?.text ?? 'wall';
+        return 'wall';
     // C ref: display.c back_to_glyph() DRAWBRIDGE_UP — the span of a raised
     // drawbridge is DISPLAYED as the S_pool/S_lava/S_ice/S_room beneath it, so
     // lookat() describes that terrain, not "raised drawbridge".
@@ -1854,25 +1858,13 @@ function terrain_description(x, y, full = false) {
         : (loc.drawbridgemask & DB_UNDER) === DB_MOAT ? MOAT
         : (loc.drawbridgemask & DB_UNDER) === DB_LAVA ? LAVAPOOL
         : (loc.drawbridgemask & DB_UNDER) === DB_ICE ? ICE : ROOM;
-    // C ref: pager.c lookat() dispatches on glyph_at(), the REMEMBERED glyph, and the
-    // bridge squares change state (raise/lower/destroy) while the hero cannot see
-    // them (blind, far away): what is described is what was last drawn there.
-    // [back_to_glyph(): DBWALL S_?cdbridge '#', open portcullis S_ndoor, span
-    // S_?odbridge '.' ('~' DEC), moat S_pool]
-    if (!_td_full && loc.disp_ch != null) {
-        const memdot = loc.disp_ch === '.' || (loc.disp_ch === '~' && loc.disp_decgfx);
-        if (loc.typ === DOOR && loc.disp_ch === '#')
-            return 'raised drawbridge';
-        if (loc.typ === DBWALL && memdot)
-            return 'open drawbridge portcullis';
-        /* a span still remembered as lowered, now moat again (raised or destroyed) */
-        if ((typ === MOAT || typ === LAVAPOOL) && memdot
-            && (loc.typ === DRAWBRIDGE_UP || loc.db_destroyed_span))
-            return 'lowered drawbridge';
-        /* S_pool glyph over a span that is now DRAWBRIDGE_DOWN: waterbody_name()
-           finds no liquid terrain and answers its default "water" */
-        if (loc.typ === DRAWBRIDGE_DOWN && (loc.disp_ch === '}' || loc.disp_ch === '`'))
-            return waterbody_name(x, y);
+    // Bridges can change out of sight. A custom '#' does not make a
+    // closed door into a portcullis.
+    if (!_td_full && loc.remembered_glyph?.ch === loc.disp_ch) {
+        if (rcm === S_hcdbridge || rcm === S_vcdbridge) return 'raised drawbridge';
+        if (rcm === S_hodbridge || rcm === S_vodbridge) return 'lowered drawbridge';
+        if (rcm === S_ndoor && typ === DBWALL) return 'open drawbridge portcullis';
+        if (rcm === S_pool || rcm === S_lava) return waterbody_name(x, y);
     }
     // The same holds for a remembered iron-bars glyph whose bars were dissolved
     // out of sight (dissolve_bars(): typ now ROOM/CORR).
@@ -1888,31 +1880,6 @@ function terrain_description(x, y, full = false) {
     //         never reads "dark part of a room" or "solid stone" (the latter
     //         is hack.c's movement message).
     if (typ === STONE) return game.level?.flags?.arboreal ? 'tree' : loc.seenv ? 'stone' : 'unexplored';
-    // C ref: detect.c reveal_terrain_getglyph() keeps a seen trap only when
-    // `which_subset & TER_TRP`; otherwise the browsed glyph is the background.
-    // But pager.c do_screen_description() reads glyph_at(), the DISPLAYED
-    // glyph: once something during the browse (the first-use tip window's
-    // docrt()) has redrawn the remembered map, the trap glyph is back on screen
-    // and is what gets described.
-    // C ref: pager.c lookat() glyph_is_trap -> trap_description(), whose
-    // trapname(tnum, FALSE) draws the hallucinated name from the display RNG.
-    { const _tm = game.iflags?.terrainmode | 0;
-      const _tt = t_at_hk(x, y);
-      const _shown = !!_tt?.tseen && loc.disp_ch === trap_glyph(_tt).ch
-          && loc.disp_color === trap_glyph(_tt).color;
-      const _t = (!_tm || (_tm & TER_TRP) || _shown) ? _tt : null;
-      // C ref: pager.c:1267, lookat(): the displayed trap glyph can still be
-      // a land mine after an unseen explosion has replaced the live trap.
-      if ((!_tm || (_tm & TER_TRP) || _shown) && loc.mapped_trap_ttyp
-          && loc.remembered_glyph?.ch === loc.disp_ch)
-          return trap_description(loc.mapped_trap_ttyp, x, y);
-      // C ref: pager.c lookat() describes glyph_at(): a seen trap that pool or
-      // lava covers (display.h covers_traps), or that terrain made over it
-      // hides, shows the terrain glyph and is described as that terrain.
-      if (_t && _t.tseen && !covers_objects(loc) && (_tm || loc.disp_ch === trap_glyph(_t).ch))
-          return trap_description(_t.ttyp, x, y); }
-    const description = game.level?.mapDescriptions?.[`${x},${y}`];
-    if (description) return description.text;
     // C ref: defsym.h rows 21/24 — a revealed engraving is DISPLAYED as
     // S_engroom/S_engrcorr, whose explanation is "engraving", so
     // do_screen_description() reports that rather than the floor/corridor
@@ -1929,10 +1896,10 @@ function terrain_description(x, y, full = false) {
       const _objShown = _rg && (_rg.objotyp != null || _rg.hallucotyp != null || _rg.pile);
       if (is_cmap_engraving_at(x, y) && !_objShown && !loc.invisMon) return 'engraving'; }
     // C ref: display.c back_to_glyph() DBWALL -> S_vcdbridge/S_hcdbridge.
-    if (typ === 12 /*DBWALL*/) return 'raised drawbridge';
+    if (typ === DBWALL) return 'raised drawbridge';
     if (IS_WALL(typ)) return 'wall';
     if (typ === DOOR) {
-        const dm = displayed_doormask(loc);
+        const dm = _td_full ? loc.doormask : displayed_doormask(loc);
         if (dm & (D_CLOSED | D_LOCKED)) return 'closed door';
         if (dm & D_ISOPEN) return 'open door';
         /* C ref: pager.c lookat() case S_ndoor: the open portcullis of a drawbridge */
@@ -2471,35 +2438,6 @@ function gloc_trap_glyph_shown(x, y, loc) {
 const GLOC_MONS = 0, GLOC_OBJS = 1, GLOC_DOOR = 2, GLOC_EXPLORE = 3,
       GLOC_INTERESTING = 4, GLOC_VALID = 5;
 
-// C ref: display.c unmap_object() — `lev->glyph = cmap_to_glyph(S_stone)` on a
-// never-seen spot (and the "dark room remembered dark" case).  S_stone is a
-// cmap glyph that is_cmap_wall() covers (sym.h), so getpos.c's DOOR/EXPLORE
-// arms do not see a door/room/corridor there and the INTERESTING arm
-// excludes it.  Our remembered_glyph keeps it as a blank cell.
-// C ref: getpos.c GLOC_DOOR tests is_cmap_door()/S_ndoor on glyph_at(), the
-// REMEMBERED glyph.  A door a monster tunnelled (mdig_tunnel) or a wall that
-// became a door out of the hero's sight keeps its old wall glyph until it is
-// seen again, so the terrain alone is not enough.  The remembered cell must
-// draw like some door state (closed/open/broken/doorless, either orientation).
-function gloc_remembers_door(loc, x, y) {
-    const rg = loc.remembered_glyph;
-    if (!rg) return true; // no memory kept: fall back to the terrain
-    for (const doormask of [D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED])
-        for (const horizontal of [false, true]) {
-            const g = terrain_glyph({ typ: DOOR, doormask, horizontal }, x, y);
-            if (g.ch === rg.ch && !!g.dec === !!rg.decgfx && g.color === rg.color)
-                return true;
-        }
-    return false;
-}
-// A remembered dark room square (rg.darkroom) also draws as a blank, but its
-// glyph is S_darkroom, which getpos.c is_cmap_room() accepts for GLOC_EXPLORE.
-// Under a blank symset a remembered door also draws ' ', but its glyph is a door.
-function gloc_remembers_stone(loc, x, y) {
-    const rg = loc.remembered_glyph;
-    return !!rg && rg.ch === ' ' && !rg.darkroom && !rg.objotyp && !rg.hallucotyp
-        && !(loc.typ === DOOR && gloc_remembers_door(loc, x, y));
-}
 export function gather_locs_interesting(x, y, gloc, validfn, detectMode = false) {
     // C ref: getpos.c:444 — the '"'/travel filters restrict the scan before any
     // gloc-specific test runs.  #lookaround sets GFILTER_VIEW for its per-cell
@@ -2580,27 +2518,16 @@ export function gather_locs_interesting(x, y, gloc, validfn, detectMode = false)
     // DISPLAYED glyph.  back_to_glyph() shows a drawbridge as S_?cdbridge on its
     // DBWALL portcullis and S_?odbridge on DRAWBRIDGE_DOWN; the DRAWBRIDGE_UP
     // span itself displays the water/ice/lava/room beneath it.
-    const stoneGlyph = !terrainFull && gloc_remembers_stone(loc, x, y);
+    const cmap = glyph_to_cmap(loc.glyph);
+    const stoneGlyph = !terrainFull && cmap === S_stone;
     // #terrain without TER_OBJ: a remembered object/'I' glyph is browsed as the
     // background of lastseentyp[][] (or the seen trap), not as the object.
     const strip = !terrainFull ? gloc_terrain_strip(x, y, loc) : null;
     const shownTyp = strip === 'background' ? (game.lastseentyp?.[x]?.[y] ?? loc.typ) : loc.typ;
-    // A bridge square that changed state out of the hero's sight keeps its
-    // remembered glyph, so the displayed cmap (not levl typ) decides: a portcullis
-    // still drawn '#' is a drawbridge cmap, a span still drawn as moat is not.
-    let dbShown = null;
-    if (!terrainFull && !strip && loc.disp_ch != null) {
-        const memdot = loc.disp_ch === '.' || (loc.disp_ch === '~' && loc.disp_decgfx);
-        if (loc.typ === DOOR && loc.disp_ch === '#') dbShown = true;
-        else if (loc.typ === DRAWBRIDGE_DOWN) dbShown = !(loc.disp_ch === '}' || loc.disp_ch === '`');
-        else if (((loc.typ === MOAT || loc.typ === LAVAPOOL) ? !!loc.db_destroyed_span : loc.typ === DRAWBRIDGE_UP) && memdot)
-            dbShown = true;
-    }
-    const isDoorSym = explored && !stoneGlyph && strip !== 'trap'
-                      && (dbShown != null ? dbShown
-                          : ((shownTyp === DOOR && (strip || gloc_remembers_door(loc, x, y)))
-                             || shownTyp === 12 /*DBWALL*/
-                             || shownTyp === 34 /*DRAWBRIDGE_DOWN*/));
+    const isDoorSym = explored && strip !== 'trap'
+        && (terrainFull || strip || !loc.remembered_glyph
+            ? shownTyp === DOOR || shownTyp === DBWALL || shownTyp === DRAWBRIDGE_DOWN
+            : gloc_is_door(cmap));
     const terrainmode = game.iflags?.terrainmode || 0;
     const showMonsters = !terrainmode || (terrainmode & 0x08 /* TER_MON */) !== 0;
     const mtmp = showMonsters ? m_at(x, y) : null;
@@ -4025,29 +3952,12 @@ function look_prefix_char(loc) {
 // byte-valued code point each).  redotoplin() sends a high first byte of a
 // putmixed() line through g_putch(): `cell` is what the capture shows there.
 function look_pick_description(x, y) {
-    // API.md §4 map_description farlook
-    const loc = game.level.at(x, y), d = game.level.mapDescriptions, k = `${x},${y}`, t = d?.[k], was = { ...loc };
-    if (t && loc.disp_ch === remembered_cell(loc.glyph, x, y)?.ch) {
-        d[k] = { text: t.text };
-        ({ ch: loc.disp_ch, decgfx: loc.disp_decgfx } = remembered_cell(loc.glyph, x, y) ?? {});
-    }
     const r = look_pick_description_raw(x, y);
-    if (t) d[k] = t;
-    Object.assign(loc, was);
     if (!r.text) return r;
     const utf8 = utf8_marker_bytes(r.text[0]), raw = utf8 ?? glyph_prefix_is_symset_meta(x, y);
     r.cell = !utf8 && raw ? r.text[0] : null;
     r.text = (raw ?? r.text[0]) + decode_mixed(r.text.slice(1));
     return r;
-}
-
-// The primary symset in effect has Handling IBM, MAC or UTF8 (dat/symbols):
-// what it draws is not the default-symbol table look_pick_description_raw()'s
-// quick lists assume.
-function meta_symset_active() {
-    if (Is_rogue_level(game.u?.uz)) return false;
-    const h = SYMSET_META[String(game.symset || '').toLowerCase()]?.handling;
-    return h === 1 || h === 4 || h === 5;
 }
 
 function look_pick_description_raw(x, y) {
@@ -4227,7 +4137,6 @@ function look_pick_description_raw(x, y) {
         return { text: text.s, firstmatch: firstmatch.s, found };
     }
     const loc = game.level?.at(x, y);
-    const typ = loc ? loc.typ : STONE;
     const prefix = `${look_prefix_char(loc)}        `;
     const floorObject = vobj_at(x, y);
     // C ref: pager.c lookat() — a seen trap on the cell (no object on top of it)
@@ -4298,139 +4207,10 @@ function look_pick_description_raw(x, y) {
         };
     }
 
-    // C ref: pager.c do_screen_description() compares gs.showsyms[] bytes.  A
-    // meta-bit symset (IBMgraphics*, MACgraphics: Handling IBM or MAC) moves
-    // cmap rows such as S_ndoor and S_corr to high bytes, so which rows share
-    // the drawn symbol is not what the default-symbol lists below assume; the
-    // full port, whose showsym() returns those bytes, decides.
-    if (meta_symset_active()) {
-        const text = { s: '' }, firstmatch = { s: '' };
-        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-        return { text: text.s, firstmatch: firstmatch.s, found };
-    }
-
-    // C ref: pager.c do_screen_description() is_swallow_sym(sym) branch — sym
-    // is the CURRENTLY DISPLAYED symbol (glyph_at), not the terrain type: a
-    // secret door drawn as a wall, or a wall that has since become a doorway
-    // (remembered_glyph.wall), collides with the swallow symbols exactly like a
-    // real wall.  Plain ASCII has no collision split: every wall glyph is
-    // literally '-' or '|', and dat/symbols' default (no symset) table repeats
-    // both on the swallow block, so ANY wall glyph collides there.
-    // dat/symbols' "DECgraphics"/"curses" blocks are NOT that uniform though:
-    // S_sw_ml/S_sw_mr copy ONLY S_vwall's VT100 code (\xf8, this port's
-    // wall_cmap_glyph 'x'); S_hwall and every corner/tee/cross wall glyph
-    // ('q','l','k','m','j','n','v','w','u','t') get DIFFERENT codes that the
-    // swallow block never repeats.  This port renders decgraphics walls via
-    // its own hand-coded table (display.js wall_cmap_glyph), not through
-    // gs.showsyms, so `loc.disp_ch` (the same char actually drawn) plus the
-    // `disp_decgfx` flag it already carries stand in for sym/is_swallow_sym.
-    const wallShown = look_prefix_char(loc) !== ' '
-        // A DBWALL portcullis is drawn as S_vcdbridge/S_hcdbridge ('#'), never as a wall
-        // (display.c back_to_glyph()), so it does not share the swallow block's '-'/'|'.
-        && ((IS_WALL(typ) && typ !== DBWALL)
-            || (loc.remembered_glyph?.wall && loc.remembered_glyph.ch === loc.disp_ch));
-    if (wallShown && (!loc.disp_decgfx || loc.disp_ch === 'x')) {
-        // A meta-bit symset (IBMgraphics) gives walls high-byte ttychars that collide
-        // with the swallow block only through S_sw_ml/S_sw_mr (== S_vwall), so the
-        // ASCII-wide collision list below does not apply: the full port compares real bytes.
-        if (Is_rogue_level(game.u?.uz) /* doors are '+' there: '-' / '|' share with fewer cmap rows */
-            || (!loc.disp_decgfx && glyph_prefix_is_symset_meta(x, y))) {
-            const text = { s: '' }, firstmatch = { s: '' };
-            const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-            return { text: text.s, firstmatch: firstmatch.s, found };
-        }
-        const look = terrain_description(x, y);
-        // C ref: pager.c do_screen_description()'s defsyms[] scan lists every
-        // cmap entry drawn with the same ASCII symbol, in defsyms order: '-'
-        // is also S_vodoor ("open door"); '|' is also S_hodoor and S_grave.
-        let alts = '';
-        let found = 2;
-        if (!loc.disp_decgfx) {
-            if (loc.disp_ch === '-') { alts = ' or an open door'; found = 3; }
-            else if (loc.disp_ch === '|') { alts = ' or an open door or a grave'; found = 4; }
-        }
-        return {
-            text: `${prefix}the interior of a monster or ${an(look)}${alts} (${look})`,
-            firstmatch: look,
-            found,
-        };
-    }
-
-    if (typ === STAIRS) {
-        // '<'/'>': the cmap loop matches every stair/ladder/branch cmap entry
-        // drawn with the same symbol ("a staircase up or a ladder up or a
-        // branch staircase up or a branch ladder up"); lookat() then appends
-        // the actual glyph's description.  C: do_screen_description.
-        const text = { s: '' }, firstmatch = { s: '' };
-        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-        return { text: text.s, firstmatch: firstmatch.s, found };
-    }
-
-    // C ref: do_screen_description cmap loop — squares whose display symbol is
-    // shared by several cmap entries enumerate them all with " or ".  The DEC
-    // floor symbol '~' ('.' in ASCII) is shared by S_ndoor/S_room/S_darkroom/
-    // S_ice; the corridor '#' is shared by enough entries to read "can be many
-    // things" (found>4).  lookat() then appends the actual terrain noun.
-    // A lowered drawbridge span (S_vodbridge/S_hodbridge) and the span of a raised
-    // bridge over ice/floor are drawn with the same DECgraphics code (\xfe) as
-    // floor, doorway and ice, so they share the list too (pager.c add_cmap_descr()
-    // drops the drawbridge entries themselves once found >= 3).
-    if (typ === ROOM || typ === ICE
-        || (loc.disp_decgfx && (typ === DRAWBRIDGE_DOWN || typ === DRAWBRIDGE_UP))
-        /* a raised portcullis still remembered as the open doorway, a raised or
-           destroyed span still remembered as the lowered bridge */
-        || ((typ === DBWALL || ((typ === MOAT || typ === LAVAPOOL) && loc.db_destroyed_span))
-            && loc.disp_decgfx && loc.disp_ch === '~')
-        /* a portcullis still remembered as the raised bridge ('#') shares '#' instead */
-        || (typ === DOOR && loc.disp_ch !== '#' && !(loc.doormask & (D_CLOSED | D_LOCKED | D_ISOPEN)))) {
-        // C ref: pager.c do_screen_description() builds the symbol-sharing list from
-        // the live symbol table; the Rogue level draws doorways '+', so the shared
-        // list is the one the full port computes (pager.js showsym()).
-        if (Is_rogue_level(game.u?.uz)) {
-            const text = { s: '' }, firstmatch = { s: '' };
-            const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-            return { text: text.s, firstmatch: firstmatch.s, found };
-        }
-        // doorway / floor / dark room / ice all share the '.'/'~' symbol.
-        const look = terrain_description(x, y);
-        return {
-            // C ref: display.c:1850 — S_darkroom shares S_room's symbol only
-            // with `flags.dark_room && iflags.use_color`; otherwise it takes
-            // the (blank) "nothing" symbol and drops out of this list.
-            text: `${prefix}a doorway or the floor of a room${
-                game.flags?.dark_room && game.iflags?.use_color
-                    ? ' or the dark part of a room' : ''} or ice (${look})`,
-            firstmatch: look,
-            found: 1,
-        };
-    }
-    if (typ === CORR) {
-        // '#' matches many cmap entries (>4) -> "can be many things".  The
-        // curses set's \xe1 is shared only by the three corridor entries.
-        if (loc.disp_decgfx) {
-            const text = { s: '' }, firstmatch = { s: '' };
-            const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-            return { text: text.s, firstmatch: firstmatch.s, found };
-        }
-        const look = terrain_description(x, y);
-        return {
-            text: `${prefix}can be many things (${look})`,
-            firstmatch: look,
-            found: 1,
-        };
-    }
-
-    // C ref: pager.c do_screen_description() — every monster class, object
-    // class and cmap entry sharing the displayed symbol ("a spellbook or a
-    // closed door (closed door)").  Cells drawn with DEC line-drawing keep the
-    // single-description fallback, except the altar and the DEC diamond (\xe0,
-    // shared by pool, moat, water, lava and wall of lava).
-    if ((!loc.disp_decgfx || typ === ALTAR || loc.disp_ch === '`')
-        && loc.disp_ch && loc.disp_ch !== ' ') {
-        const text = { s: '' }, firstmatch = { s: '' };
-        const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
-        if (found) return { text: text.s, firstmatch: firstmatch.s, found };
-    }
+    // Let the pager enumerate alternatives in the active symbol set.
+    const text = { s: '' }, firstmatch = { s: '' };
+    const found = do_screen_description({ x, y }, true, '', text, firstmatch, {});
+    if (found) return { text: text.s, firstmatch: firstmatch.s, found };
     // Fallback: single terrain description with the cmap symbol prefix.
     const desc = terrain_description(x, y);
     return { text: `${prefix}${an(desc)}`, firstmatch: desc, found: 1 };
@@ -4440,7 +4220,6 @@ function look_pick_description_raw(x, y) {
 import { an } from './hacklib.js';
 import { youmonst_data } from './invent.js';
 import { mapped_menu_cmds } from './options.js';
-import { SYMSET_META } from './symset-data.js';
 
 
 // ── data.base lookup (pager.c checkfile) ──────────────────────────────────

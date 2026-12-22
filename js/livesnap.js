@@ -76,7 +76,7 @@
 
 import { game, svc_context_run } from './gstate.js';
 import { WEAPON_CLASS, TOOL_CLASS, FOOD_CLASS, GEM_CLASS, POTION_CLASS, SPBOOK_CLASS, WAND_CLASS, BALL_CLASS, CHAIN_CLASS,
-    objects, obj_timer_list, set_obj_timer_list, continue_fobj_stamps, get_mtraits, newestPlacedFirst, Is_pudding, GLOB_OF_GRAY_OOZE } from './mkobj.js';
+    objects, obj_timer_list, set_obj_timer_list, continue_fobj_stamps, get_mtraits, fobj, Is_pudding, GLOB_OF_GRAY_OOZE } from './mkobj.js';
 import { artilist } from './artifact.js';
 import { near_capacity } from './invent.js';
 import { money_cnt_invent } from './shk.js';
@@ -95,7 +95,7 @@ import { cls, docrt, flush_screen, bot_snapshot, status_hold, msghist, remembere
 import { NO_COLOR } from './terminal.js';
 import { tempHL, condtests } from './botl.js';
 import { def_oc_syms } from './symbols.js';
-import { COLNO, ROWNO, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
+import { COLNO, ROWNO, Is_rogue_level, STAIRS, VWALL, DBWALL, TREE, SDOOR, DRAWBRIDGE_UP, IRONBARS, DOOR, LADDER, FOUNTAIN, THRONE, SINK,
     GRAVE, ALTAR, ICE, DRAWBRIDGE_DOWN, VISITED, NON_PM, OBJ_FREE, OBJ_CONTAINED, OBJ_FLOOR, OBJ_BURIED, OBJ_MINVENT,
     OBJ_INVENT, OBJ_ONBILL, MV_KNOWS_EGG, TIMEOUT, FROMOUTSIDE, TIMER_OBJECT, MELT_ICE_AWAY, materialnm, CMDQ_KEY, CMDQ_EXTCMD, CMDQ_DIR,
     CMDQ_USER_INPUT, CMDQ_INT, PREFIXCMD, MCORPSENM, set_mcorpsenm, W_ARM, MON_OFFMAP, MON_MIGRATING, MON_LIMBO, MON_DETACH, OBJ_MIGRATING, I_SPECIAL,
@@ -326,7 +326,8 @@ const CODECS = {
     travelTarget: codec((c) => (c?.x > 0 ? [c.x, c.y] : null), (t) => (t ? { x: t[0], y: t[1] } : { x: 0, y: 0 })),
     propertyKey: codec((id) => PROPERTIES[id - 1][0], (key) => PROPERTIES.findIndex(([k]) => k === key) + 1),
     // a special level (s_level) by the level it describes
-    specialLevelId: codec((s) => (s ? levelIdOf(s.dlevel) : null), (id) => (id && specialList().find((s) => levelIdOf(s.dlevel) === id)) || null),
+    specialLevelId: codec((s) => (s ? levelIdOf(s.dlevel) : null),
+        (id) => (id && chainItems(game.sp_levchn).find((s) => levelIdOf(s.dlevel) === id)) || null),
     // FIELDS.md 14 display options
     symsetName: codec((v) => v || null, (k) => k ?? ''),
     // the boulder option's symoverride.S_boulder, default '`'
@@ -1034,12 +1035,13 @@ const SPE_MAX = { corpse: 3, figurine: 3, statue: 7, egg: 2, towel: 7, candelabr
 const TIMER_ACTIONS = words('rot organic|rot corpse|revive monster|zombify monster|burn object|hatch egg|transform figurine|shrink glob|melt ice');
 // Containers precede their contents in the native object chains.
 function visitObjects(list, visit, placement) {
-    for (const o of list ?? []) {
-        visit(o, placement);
-        if (o.cobj?.length) visitObjects(o.cobj, visit, placement && {
-            kind: 'contained', container: ref('objects', objectId(o)),
-        });
-    }
+    for (const o of list ?? []) visitObject(o, visit, placement);
+}
+function visitObject(o, visit, placement) {
+    visit(o, placement);
+    if (o.cobj?.length) visitObjects(o.cobj, visit, placement && {
+        kind: 'contained', container: ref('objects', objectId(o)),
+    });
 }
 function exportTimers(bundles) {
     const out = [];
@@ -1109,18 +1111,24 @@ function exportLightSources(bundles, levelParts, globalEntities) {
 // The current level's chain is the global order's own batch: global lights and
 // the current level's, in order; other levels keep their part's order.
 function importLightSources(record, bundles) {
-    const { parts, manifest } = record.game, g = parts.global;
-    const make = (r, partId) => {
-        const key = r.target?.$ref.split('/').pop();
-        const id = !r.target ? YOU : r.target.$ref.includes('/objects/') ? objectsById.get(key)
+    const { parts, manifest } = record.game;
+    const make = (partId, lightId) => {
+        const { radius, target } = parts[partId || 'global'].entities.lightSources[lightId];
+        const object = target?.$ref.includes('/objects/'), key = refId(target);
+        const id = !target ? YOU : object ? objectsById.get(key)
             : (partId ? bundles.get(partId).level.monsters : game.migrating_mons).find((m) => monsterId(m) === key);
-        return { next: null, x: 0, y: 0, range: r.radius, type: r.target?.$ref.includes('/objects/') ? LS_OBJECT : LS_MONSTER, id, flags: 0 };
+        return { next: null, x: 0, y: 0, range: radius, type: object ? LS_OBJECT : LS_MONSTER, id, flags: 0 };
     };
-    for (const [levelId, b] of bundles) {
-        const refs = levelId === manifest.currentLevel
-            ? (g.ordering?.lightSources ?? []).map((r) => r.$ref.split('#')).filter(([p]) => !p || p === levelId)
-            : (parts[levelId].ordering?.lightSources ?? []).map((id) => [levelId, `/entities/lightSources/${id}`]);
-        b.level.light_base = refs.map(([p, path]) => make((p ? parts[p] : g).entities.lightSources[path.split('/').pop()], p));
+    for (const [levelId, { level }] of bundles) {
+        if (levelId !== manifest.currentLevel) {
+            level.light_base = (parts[levelId].ordering?.lightSources ?? []).map((id) => make(levelId, id));
+            continue;
+        }
+        level.light_base = [];
+        for (const r of parts.global.ordering?.lightSources ?? []) {
+            const partId = refPart(r);
+            if (!partId || partId === levelId) level.light_base.push(make(partId, refId(r)));
+        }
     }
 }
 
@@ -1128,9 +1136,11 @@ const objectId = (o) => `object:${o.o_id}`;
 const monsterId = (m) => `monster:${m.m_id}`;
 // The imported object a $ref names (the record's objects, by id).
 let objectsById = new Map();
-const objectOf = (r) => (r ? objectsById.get(r.$ref.split('/').pop()) ?? null : null);
+const refId = (r) => (r?.$ref ?? r)?.split('/').pop();
+const refPart = (r) => r.$ref.split('#')[0];
+const objectOf = (r) => (r ? objectsById.get(refId(r)) ?? null : null);
 // Entity records keyed by their ids.
-const entityMap = (list, id, rec) => Object.fromEntries(list.map((x) => [id(x), rec(x)]));
+const entityMap = (list, id, rec = (x) => x) => Object.fromEntries(list.map((x) => [id(x), rec(x)]));
 const SPECIES_OBJECTS = new Set(['corpse', 'statue', 'figurine', 'egg', 'tin']);
 const artifactKey = (i) => (i ? modKey(artilist[i]) ?? artilist[i]?.name ?? null : null);
 const artifactIndex = key => artilist.findIndex((_, i) => artifactKey(i) === key);
@@ -1342,7 +1352,7 @@ deathReason how string
 deathDatetime when string
 position frpx,frpy coord
 known bonesknown bool`);
-const graves = (h) => (Array.isArray(h) ? h : chain(h)).map((c) => exportFields(c, CemeteryEntry));
+const graves = (h) => chainItems(h).map((c) => exportFields(c, CemeteryEntry));
 const ungraves = (a = []) => a.map((rec) => importFields({}, CemeteryEntry, rec));
 
 // Squares in cell order: y outer, x inner (FIELDS.md `row-major-yx`).
@@ -1744,7 +1754,10 @@ visible visible bool
 damage arg
 `);
 // A monster of `lev` by its id or a $ref to it.
-const monsterIn = (lev, r) => lev.monsters.find((m) => monsterId(m) === (r?.$ref ?? r)?.split('/').pop());
+const monsterIn = (lev, r) => {
+    const id = refId(r);
+    return lev.monsters.find((m) => monsterId(m) === id);
+};
 function exportRegion(r, id, moves, onCurrentLevel) {
     return exportFields(r, Region, { id, kind: 'gas cloud', rectangles: r.rects.map((x) => exportFields(x, Rectangle)),
         attachment: r.attach2u ? { kind: 'hero' }
@@ -1820,9 +1833,17 @@ function levelAddress(ledger) {
     return { levelId: `level:${ledger}`, dungeon: d.dname, depth: d.depth_start + dlevel - 1, ledger };
 }
 const chain = (head, link = 'next') => { const out = []; for (let s = head; s; s = s[link]) out.push(s); return out; };
-// C fobj order: newest placement first (mkobj.js fobj() for the live level).
-const fobjOrder = (lev) => lev.objects.map((o, i) => [o.fobj_seq ?? i - lev.objects.length, o, i])
-    .sort(newestPlacedFirst).map(([, o]) => o);
+const chainItems = (head) => Array.isArray(head) ? head : chain(head);
+// Engine floor arrays keep the top object of each pile last.
+function exportPiles(objects) {
+    const piles = [];
+    for (let i = objects.length - 1; i >= 0; i--) {
+        const o = objects[i], x = o.ox, y = o.oy;
+        const pile = piles[y * COLNO + x] ??= { at: [x, y], objects: [] };
+        pile.objects.push(objectId(o));
+    }
+    return piles.filter(Boolean);
+}
 const roomOrderIds = (lev) => [...lev.rooms.slice(0, lev.nroom).map((_, i) => i),
     ...(lev.subrooms ?? []).slice(0, lev.nsubroom ?? 0).map((_, i) => SUBROOM_ID_BASE + i)];
 // Room ids past MAXNROFROOMS name subrooms.
@@ -1842,22 +1863,18 @@ const installLevelBundle = (b) => Object.entries(LIVE_LEVEL).forEach(([k, member
 function exportLevelDocument(b, ledger) {
     const lev = b.level, levelId = `level:${ledger}`;
     const monsters = [...lev.monsters].reverse();
-    const floor = fobjOrder(lev), buried = lev.buriedobjlist ?? [];
+    const floor = fobj(lev), buried = lev.buriedobjlist ?? [];
     const traps = [...(lev.traps ?? [])].reverse(), engravings = lev.engravings ?? [];
     const stairs = chain(b.stairs), regions = b.regions ?? [], worms = wormsOf(lev), moves = Number(b.omoves ?? game.moves);
     const regionId = (r) => `region:${regions.indexOf(r) + 1}`, wormId = (m) => `worm:${m.wormno}`;
-    const piles = [];
-    forCells(lev, (l, x, y) => {
-        const here = lev.objects.filter((o) => o.ox === x && o.oy === y).reverse();
-        if (here.length) piles.push({ at: [x, y], objects: here.map(objectId) });
-    });
-    const rooms = roomOrderIds(lev).map((n) => {
-        const r = roomAt(lev, n);
-        return exportFields({ roomnoidx_c: r.roomnoidx, ...r }, Room, { id: `room:${n}`,
+    const rooms = {};
+    for (const n of roomOrderIds(lev)) {
+        const r = roomAt(lev, n), id = `room:${n}`;
+        rooms[id] = exportFields({ roomnoidx_c: r.roomnoidx, ...r }, Room, { id,
             ...(r.needfill === FILL_LVFLAGS && { fillingMode: 'level flags only' }),
             subrooms: (r.sbrooms ?? []).map((sr) => `room:${SUBROOM_ID_BASE + lev.subrooms.indexOf(sr)}`),
             resident: r.resident ? ref('monsters', monsterId(r.resident)) : null });
-    });
+    }
     const engrId = (e) => `engraving:${e.engr_x}:${e.engr_y}`, stairId = (s) => `stair:${s.sx}:${s.sy}`;
     return {
         format: 'nethack-livesnap-level-1', partId: levelId, schemaVersion: 1, ruleset: RULESET, levelId,
@@ -1867,7 +1884,7 @@ function exportLevelDocument(b, ledger) {
         arrival: { upDestination: exportFields(b.updest, ArrivalDestination), downDestination: exportFields(b.dndest, ArrivalDestination) },
         map: exportMap(lev, b.lastseentyp),
         doors: (lev.doors ?? []).slice(0, lev.doorindex).map((d) => [d.x, d.y]),
-        rooms: Object.fromEntries(rooms.map((r) => [r.id, r])), roomOrder: rooms.map((r) => r.id),
+        rooms, roomOrder: Object.keys(rooms),
         entities: {
             monsters: entityMap(monsters, monsterId, exportMonster),
             objects: exportObjects((visit) => {
@@ -1885,7 +1902,7 @@ function exportLevelDocument(b, ledger) {
         },
         ordering: {
             monsters: monsters.map(monsterId), floorObjects: floor.map(objectId),
-            buriedObjects: buried.map(objectId), piles, traps: traps.map(trapId), engravings: engravings.map(engrId),
+            buriedObjects: buried.map(objectId), piles: exportPiles(lev.objects), traps: traps.map(trapId), engravings: engravings.map(engrId),
             stairs: stairs.map(stairId), regions: regions.map(regionId), worms: worms.map(wormId),
         },
         heroTrack: { capacity: UTSZ, count: b.utcnt | 0, nextIndex: b.utpnt | 0,
@@ -1935,11 +1952,13 @@ function importLevelDocument(part) {
     importObjects(ent.objects);
     // Floor objects: the array keeps C's per-square pile order (top last),
     // fobj order rides on the placement stamps.
-    const floor = (ord.floorObjects ?? []).map(byId);
-    floor.forEach((o, i) => { o.where = OBJ_FLOOR; o.fobj_seq = floor.length - i; });
-    lev.objects = [];
-    for (const pile of ord.piles ?? []) lev.objects.push(...pile.objects.map(byId).reverse());
-    lev.objects.sort((a, b) => a.oy - b.oy || a.ox - b.ox);
+    ord.floorObjects?.forEach((id, i, floor) => {
+        const o = byId(id);
+        o.where = OBJ_FLOOR;
+        o.fobj_seq = floor.length - i;
+    });
+    lev.objects = (ord.piles ?? []).flatMap((pile) => pile.objects.map(byId).reverse())
+        .sort((a, b) => a.oy - b.oy || a.ox - b.ox);
     lev.buriedobjlist = (ord.buriedObjects ?? []).map((id) => Object.assign(byId(id), { where: OBJ_BURIED }));
     lev.monsters = (ord.monsters ?? []).map((id) => importMonster(ent.monsters[id])).reverse();
     lev.pending_terrain_effects = lev.monsters.some((m) => m.terrain_fallout); // restore.c getlev()
@@ -2042,8 +2061,8 @@ const DUNGEON_ROLES = { minesDungeon: 'mines_dnum', questDungeon: 'quest_dnum', 
 // A branch whose entrance dungeon.c has not placed yet names no dungeon.
 const branchEndpoint = (dlev) => (dlev.dnum < game.dungeons.length ? { kind: 'level', level: levelIdOf(dlev) } : { kind: 'unplaced' });
 const branchEndpointLevel = (e) => (e.kind === 'level' ? ledgerLevel(entityNumber(e.level)) : { dnum: game.dungeons.length, dlevel: 0 });
-const branchList = () => (Array.isArray(game.branches) ? game.branches : chain(game.branches));
-const specialList = () => (Array.isArray(game.sp_levchn) ? game.sp_levchn : chain(game.sp_levchn));
+const branchId = (b) => `branch:${b.id}`;
+const branchList = () => chainItems(game.branches);
 // Chain records in list order through their `next` members.
 const linked = (list) => {
     list.forEach((x, i) => { x.next = list[i + 1] ?? null; });
@@ -2057,14 +2076,13 @@ function exportDungeonState(levelIds) {
     const ids = new Set([...levelIds, ...seen.keys()]);
     for (const [n, info] of Object.entries(game.level_info ?? {})) if (info?.flags & VISITED) ids.add(`level:${n}`);
     const dname = (dnum) => game.dungeons[dnum].dname;
-    const spList = specialList();
+    const branches = entityMap(branchList(), branchId, (b) => exportFields(b, Branch, { id: branchId(b) }));
+    const specialLevels = Object.fromEntries(chainItems(game.sp_levchn).map((sp, i) => [`special:${i + 1}`, exportFields(sp, SpecialLevelAssignment)]));
     return {
         dungeons: Object.fromEntries(game.dungeons.map((d, i) => [d.dname, exportFields(d, Dungeon,
             { themedRoomsAlignmentOrder: game._luathemes_loaded?.[i]?.map?.(THEME_ALIGNS.toWire) ?? null })])),
-        branches: Object.fromEntries(branchList().map((b) => [`branch:${b.id}`, exportFields(b, Branch, { id: `branch:${b.id}` })])),
-        branchOrder: branchList().map((b) => `branch:${b.id}`),
-        specialLevels: Object.fromEntries(spList.map((sp, i) => [`special:${i + 1}`, exportFields(sp, SpecialLevelAssignment)])),
-        specialLevelOrder: spList.map((_, i) => `special:${i + 1}`),
+        branches, branchOrder: Object.keys(branches),
+        specialLevels, specialLevelOrder: Object.keys(specialLevels),
         generatedLevels: Object.fromEntries(Array.from(ids, id => {
             const n = entityNumber(id), partExists = levelIds.includes(id), visited = !!(game.level_info?.[n]?.flags & VISITED);
             const annotation = seen.get(id)?.custom || game._level_annotations?.[levelStoreKey(ledgerLevel(n))] || null;
@@ -2235,13 +2253,14 @@ function importStaticOverlays(so) {
 // shk.c record_price_quote(): min above max until a price is seen
 const PRICE_BOUNDS = [['sellPriceMinimumSeen', 'sellPriceMaximumSeen', 'oc_sell_minseen', 'oc_sell_maxseen'],
     ['buyPriceMinimumSeen', 'buyPriceMaximumSeen', 'oc_buy_minseen', 'oc_buy_maxseen']];
+const isGenericClass = (i) => i > 0 && i < GENERIC_OBJECTS;
 function exportKnowledgeState() {
     const typeKnowledge = {};
     objects.forEach((o, i) => {
         if (isAppearance(i) || o.oclass == null) return;
         // the generic per-class rows have no name to know (objects.h)
-        const known = i === 0 || i >= GENERIC_OBJECTS ? o : { ...o, oc_name_known: 0 };
-        const rec = typeKnowledge[objectKey(i)] = exportFields(known, OBJECT_KNOWLEDGE, o.oc_uname ? { userName: o.oc_uname } : {});
+        const rec = typeKnowledge[objectKey(i)] = exportFields(o, OBJECT_KNOWLEDGE, o.oc_uname ? { userName: o.oc_uname } : {});
+        if (isGenericClass(i)) rec.nameKnown = false;
         for (const [minimumSeen, maximumSeen, min, max] of PRICE_BOUNDS)
             if (o[min] <= o[max]) Object.assign(rec, { [minimumSeen]: String(o[min]), [maximumSeen]: String(o[max]) });
     });
@@ -2254,7 +2273,7 @@ function exportKnowledgeState() {
         // solved status from its completion state, not the native flag.
         const flags = { ...ms.flags, sokosolved: levelSolved(ms.lev, ms.flags.sokosolved) };
         overview[id] = exportFields({ ...ms, flags }, LevelMemory, { customName: ms.custom || game._level_annotations?.[key] || null,
-            knownBranch: br ? `branch:${br.id}` : null,
+            knownBranch: br ? branchId(br) : null,
             // FIELDS.md 11.2: the level's cemetery until recalc_mapseen() copies it,
             // which goto_level() does before leaving, so only the current level's
             finalRestingPlaces: graves(ms.final_resting_place ?? (id === levelIdOf(game.u.uz) && game.level.bonesinfo)),
@@ -2271,7 +2290,7 @@ function exportKnowledgeState() {
 function importKnowledgeState(k) {
     for (const [key, rec] of Object.entries(k.objectTypeKnowledge)) {
         const i = objectByKey(key), o = objects[i];
-        if (!o || i < GENERIC_OBJECTS && i > 0) continue;
+        if (!o || isGenericClass(i)) continue;
         importFields(o, OBJECT_KNOWLEDGE, rec);
         o.oc_uname = rec.userName ?? null;
         for (const [minimumSeen, maximumSeen, min, max] of PRICE_BOUNDS)
@@ -2285,7 +2304,7 @@ function importKnowledgeState(k) {
             msrooms: Array.from({ length: MSROOMS }, () => ({ seen: 0, untended: 0 })) }, LevelMemory, rec);
         const key = levelStoreKey(ms.lev);
         if (rec.customName) game._level_annotations[key] = rec.customName;
-        if (rec.knownBranch) game._mapseen[key] = { msrooms: {}, br: branchList().find((b) => `branch:${b.id}` === rec.knownBranch) };
+        if (rec.knownBranch) game._mapseen[key] = { msrooms: {}, br: branchList().find((b) => branchId(b) === rec.knownBranch) };
         for (const r of rec.rooms ?? []) Object.assign(ms.msrooms[entityNumber(r.room)], { seen: +r.seen, untended: +r.untended });
         ms.final_resting_place = linked(ungraves(rec.finalRestingPlaces))[0] ?? null;
         return ms;
@@ -2435,6 +2454,8 @@ rush context.stale_rush bool
 function exportPresentation() {
     const tty = exportFields(game, TTY_INPUT);
     for (const k in tty) if (!tty[k]) delete tty[k];
+    // switch_symbols() can display the primary set until the hero leaves Rogue.
+    if (Is_rogue_level() && game._rogueSet === false) tty.primarySymbols = true;
     const h = game._statusHold, gold = h?.gold;
     if (h?.glib) tty.glib = true;
     if (gold != null && gold !== money_cnt_invent()) tty.statusGold = gold;
@@ -3165,7 +3186,7 @@ function exportBillObjects(bundles) {
 // A used-up billed object goes back to its shopkeeper's level.
 function importBillObjects(ordering, entities, bundles) {
     for (const id of ordering?.billObjects ?? []) {
-        const levelId = entities.objects[id].placement.shopkeeper.$ref.split('#')[0];
+        const levelId = refPart(entities.objects[id].placement.shopkeeper);
         bundles.get(levelId).billobjs.push(Object.assign(objectsById.get(id), { where: OBJ_ONBILL }));
     }
 }
@@ -3178,12 +3199,12 @@ function exportGlobalEntities(timers, globalLights, bills) {
         objects: exportObjects((visit) => {
             visitObjects(game.invent, visit, { kind: 'hero-inventory' });
             visitObjects(game.gg?.gmst_invent, visit, { kind: 'free' });
-            for (const [o, placement] of bills) visitObjects([o], visit, placement);
+            for (const [o, placement] of bills) visitObject(o, visit, placement);
             for (const m of migrating) visitInventory(m, visit);
-            for (const o of game.migrating_objs ?? []) visitObjects([o], visit, migrationPlacement(o));
+            for (const o of game.migrating_objs ?? []) visitObject(o, visit, migrationPlacement(o));
         }),
         monsters: entityMap(migrating, monsterId, exportMonster),
-        timers: entityMap(timers, (t) => t.id, (t) => t), lightSources: globalLights,
+        timers: entityMap(timers, (t) => t.id), lightSources: globalLights,
     };
 }
 
@@ -3350,6 +3371,7 @@ export async function applyLivesnap(record) {
     const statusLines = game.iflags.wc2_statuslines ?? 2;
     importFields(game, VIEW_OPTIONS, p ?? {});
     if (p) importDisplayLists(p.displayOptions);
+    if (Is_rogue_level() && p?.extensions?.[TTY_STATE]?.primarySymbols) game._rogueSet = false;
     // wintty.c tty_preference_update(): a statuslines change made in game
     // rebuilt the status window and the map clipping
     if (game.iflags.wc2_statuslines !== statusLines) tty_preference_update('statuslines');

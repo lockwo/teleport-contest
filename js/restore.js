@@ -29,7 +29,7 @@ import { monster_by_pmidx, name_to_pmidx, propagate, set_malign, adj_erinys,
          peace_minded_bigrm } from './makemon.js';
 import { docrt, bot, cls, flush_screen, pline, topl_more, y_n, see_monsters,
          impossible, stairway_at, display_nhwindow_message, Hallucination_u,
-         note_topl, putmsghistory, reglyph_remembered_darkroom, reglyph_remembered_terrain,
+         note_topl, putmsghistory, reglyph_darkroom,
          status_restored_init } from './display.js';
 import { init_vision_globals, vision_reset, vision_recalc } from './vision.js';
 import { phase_of_the_moon, friday_13th, FULL_MOON, NEW_MOON } from './calendar.js';
@@ -487,10 +487,6 @@ export async function dorestore() {
     const keepIflags = game.iflags;
     const keepSeed = game.currentSeed;
     const fresh = { ...game };
-    const saved_symset = saved.symset, saved_roguesymset = saved.roguesymset;
-    const saved_symoverride = saved.symoverride || {}, saved_roguesymoverride = saved.roguesymoverride || {};
-    const saved_customcolors = saved.flags?.customcolors;
-    const saved_customsymbols = saved.flags?.customsymbols;
     Object.assign(game, saved);
     game.extensions = keepExtensions;
     if (keepExtensions?.modules.length) restoreExtensionReflections();
@@ -685,12 +681,8 @@ export async function dorestore() {
        (a lit_corridor S_litcorr memory that is not in sight re-darkens to S_corr
        under dark_room).  The fresh process's viz_array is all zero, so cansee()
        is false everywhere. */
-    /* C stores remembered squares as glyph numbers, so a restoring process whose
-       symset (or customcolors) differs from the saving one draws them with its own.
-       This port stores rendered cells: re-render them from the saved process's names. */
-    reglyph_remembered_terrain(false, saved_symset, saved_customcolors, saved_symoverride, saved_customsymbols);
-    reglyph_remembered_terrain(true, saved_roguesymset, saved_customcolors, saved_roguesymoverride, saved_customsymbols);
-    reglyph_remembered_darkroom();
+    delete game._rogueSet;
+    reglyph_darkroom();
     vision_reset();
     /* C ref: restore.c dorecover() — vision_reset() (which sets
        vision_full_recalc = 1) and NO vision_recalc(): the first recompute is

@@ -56,6 +56,8 @@ import { extensionLevel, branchState, sokoName, sokobanIndexAndDlevel, extension
 export { extensionLevel };
 import { rn2 } from './rng.js';
 import { rn2_on_display_rng, NUMMONS } from './disprng.js';
+import { dist2 } from './hacklib.js';
+import { within_bounded_area } from './rect.js';
 import { MFLAGS1, MFLAGS2, MFLAGS3, MSOUND, mflags1_of, mflags2_of, mflags3_of, msound_of,
     M1_FLY, M1_BREATHLESS, M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE, M1_OMNIVORE } from './monflags_data.js';
 import * as attackConstants from './monattk_data.js';
@@ -72,9 +74,33 @@ import { validateContent, validateDefinition, extensionEvents, rewriteModuleImpo
     boxPrototypes } from './extension-validate.js';
 import { undo_rebuild } from './undo.js';
 import { NO_COLOR } from './terminal.js';
+import * as artifactModule from './artifact.js';
+import * as makemon from './makemon.js';
+import * as sp from './sp_lev.js';
+import * as symbols from './symbols.js';
+import * as sel from './selvar.js';
+import * as vision from './vision.js';
+import * as teleport from './teleport.js';
+import * as dungeon from './dungeon.js';
+import * as invent from './invent.js';
+import { levltyp_to_name, obstructed } from './cmd.js';
+import { Blind_hero } from './youprop.js';
+import { pooleffects } from './trap.js';
+import { fmonOrder, minliquid, mongone } from './mon.js';
+import { schedule_goto } from './do.js';
+import { canspotmon } from './uhitm.js';
+import { nhl_getmap } from './nhlua.js';
+import { yn_function } from './extcmd-handlers.js';
+import { acurr_eff as ACURR } from './attrib.js';
+import { match_str2clr } from './options.js';
+import { fixup_special } from './mkmaze.js';
+import { delete_contents } from './shk.js';
+import { mdrop_special_objs } from './steal.js';
+import { bury_an_obj, liquid_flow } from './dig.js';
+import { hurtle, tamedog } from './dothrow.js';
+import { vampshifted } from './insight.js';
+import { mstrength } from './mondata.js';
 
-// Engine modules with startup cycles are loaded only after configuration.
-let makemon, artifactModule;
 const MANIFEST_FILE = 'module.json';
 
 const cloneJSON = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
@@ -236,16 +262,15 @@ async function importTree(record) {
 // Snapshot the branch declaration (API.md §2 "definition"). An install
 // function may retain the exported object, but cannot change the registered
 // branch later.
-async function registerBranchDefinition(host, installed, fail) {
+function registerBranchDefinition(host, installed, fail) {
     const { levels, ...metadata } = installed.definition;
     const def = installed.definition = {
         ...structuredClone(metadata),
         levels: levels.map(({ build, ...fields }) => ({ ...structuredClone(fields), build })),
     };
     if (host.branch) fail(`branch already replaced by ${host.branch.id}`);
-    const { nativeSpecialLevel } = await import('./dungeon.js');
     for (const level of def.levels)
-        if (nativeSpecialLevel(level.id)) fail(`native level id ${level.id}`);
+        if (dungeon.nativeSpecialLevel(level.id)) fail(`native level id ${level.id}`);
     host.branch = installed;
     for (const level of def.levels) host.builders.set(level.id, { module: installed, ...level });
 }
@@ -261,31 +286,29 @@ function validateLevelBuilders(host, installed, levels, fail) {
 }
 
 // API.md §1 "Persistent State" and §3 "Event Hooks": during install only
-// api.on() and api.state work; once install returns (phase.playing) on() is
-// refused and the captured gameplay functions work in callbacks.
-function installPhaseApi(api, fail) {
-    const phase = { playing: false };
-    function guarded(object, path = '') {
-        return Object.fromEntries(Object.entries(object).map(([key, value]) => {
+// api.on() and api.state work. Afterwards the gameplay functions work and
+// registration is refused, even for a captured reference to api.on.
+function installApi(mod, api, fail) {
+    let playing = false;
+    function guard(object, path = '') {
+        for (const [key, value] of Object.entries(object)) {
+            if (!path && key === 'state') continue;
             const name = path + key;
-            if (name === 'state') return [key, value];
-            if (typeof value === 'function') return [key, (...args) => {
-                if (name === 'on' ? phase.playing : !phase.playing)
-                    fail(phase.playing ? 'on() is only available during install' : `${name}() is unavailable during install`);
+            if (typeof value !== 'function') guard(value, name + '.');
+            else object[key] = (...args) => {
+                if (name === 'on' ? playing : !playing)
+                    fail(playing ? 'on() is only available during install' : `${name}() is unavailable during install`);
                 return value(...args);
-            }];
-            return [key, guarded(value, name + '.')];
-        }));
+            };
+        }
     }
-    return { api: guarded(api), phase };
-}
-
-function runInstall(mod, api, fail) {
+    guard(api);
     const result = mod.install(api);
     if (result && typeof result.then === 'function') {
         Promise.resolve(result).catch(() => {}); // the startup error below owns this failure
         fail('install must be synchronous');
     }
+    playing = true;
 }
 
 // API.md §2 "notices": pager.js adds these to the help menu.
@@ -312,41 +335,42 @@ async function installModule(host, choice) {
     validateContent(installed);
     installed.definition = mod.definition;
     validateDefinition(installed);
-    installed.api = await extensionAPI(installed);
+    installed.api = extensionAPI(installed);
     host.modules.push(installed);
     game.moduleState[choice.id] = { __host_enabled: true };
-    if (mod.definition) await registerBranchDefinition(host, installed, fail);
+    if (installed.definition) registerBranchDefinition(host, installed, fail);
     validateLevelBuilders(host, installed, mod.levels, fail);
-    const { api, phase } = installPhaseApi(installed.api, fail);
-    installed.api = api;
-    runInstall(mod, api, fail);
-    phase.playing = true;
+    installApi(mod, installed.api, fail);
     if (mod.notices !== undefined) installed.notices = readLicenseNotices(mod.notices, fail);
 }
 
 // Install-time declarations (API.md §2): keep builders, listeners and type
 // registries on the runtime host, and initialize the separately saved state map.
 export async function loadExtensions() {
-    artifactModule = await import('./artifact.js');
     artifactModule.reset_module_artifacts();
     const host = game.extensions;
     const enabled = host.choices.filter(c => c.enabled);
     game.extensionModules = enabled.map(c => c.record);
     if (enabled.length) {
-        host.matchColor = (await import('./options.js')).match_str2clr;
-        makemon = await import('./makemon.js');
+        host.matchColor = match_str2clr;
+        host.symbols = symbols;
+        sp.bind_sp_lev_externs({ fixup_special, def_char_to_monclass: monClass,
+            oname: invent.oname, artifact_exists: artifactModule.artifact_exists, delete_contents,
+            mdrop_special_objs, bury_an_obj, vampshifted, rndmonnum: mkobj.rndmonnum });
     }
     for (const choice of enabled) await installModule(host, choice);
-    for (const mod of host.modules) await registerContent(mod);
+    for (const mod of host.modules) registerContent(mod);
 }
 
 // Event dispatch (API.md §3): await listeners in registration order and give
 // each a fresh copy of the payload, including data from native entity views.
 export async function extensionEvent(event, payload) {
-    const stopsLoop = typeof event === 'string' && Object.hasOwn(extensionEvents, event) ? extensionEvents[event] : null;
-    for (const fn of game.extensions?.listeners.get(event) || []) {
+    const listeners = game.extensions?.listeners.get(event);
+    if (!listeners) return;
+    const stops = extensionEvents[event];
+    for (const fn of listeners) {
         const result = await fn(cloneJSON(payload));
-        if (stopsLoop?.(result, payload)) return result;
+        if (stops?.(result, payload)) return result;
     }
 }
 
@@ -354,8 +378,6 @@ export async function extensionEvent(event, payload) {
 // pointers. Resolve saved state and IDs against the live game on each call.
 // extensionAPI assigns each api path where it is implemented
 // (api.state.get, api.monster.create, ...), closing over the module.
-let sp, maze, symbols, sel, cmd, vision, teleport, dungeon, invent, youprop, trapModule, monModule, doModule;
-let nhl_getmap, yn_function, ACURR, dist2, within_bounded_area, canspotmon;
 const monClass = ch => {
     const i = symbols.def_monsyms.findIndex(m => m.sym === ch || m.sym === String.fromCharCode(ch));
     return i < 0 ? symbols.def_monsyms.length : i;
@@ -372,8 +394,8 @@ function itemType(spec) {
     if (otyp <= 0) throw new TypeError(`Unknown object id ${spec.id}`);
     return otyp;
 }
-function makeItem(spec) {
-    const obj = mkobj.mksobj(itemType(spec), false, false);
+function makeItem(spec, otyp = itemType(spec)) {
+    const obj = mkobj.mksobj(otyp, false, false);
     const { quantity, spe, buc } = spec;
     if (quantity !== undefined) obj.quan = quantity;
     if (spe !== undefined) obj.spe = spe;
@@ -384,15 +406,24 @@ function makeItem(spec) {
     return obj;
 }
 const accessibleObject = oid => invent.o_on(oid, game.invent) || invent.o_on(oid, game.level.objects);
-const anyObject = oid => accessibleObject(oid) || invent.o_on(oid, game.level.buriedobjlist)
-    || game.level.monsters.map(m => invent.o_on(oid, m.minvent)).find(Boolean);
-function destination(mod, id) {
-    const level = mod.definition?.levels.findIndex(l => l.id === id) ?? -1;
-    const match = typeof id === 'string' && /^dungeon:(\d+):(\d+)$/.exec(id);
-    const dest = level >= 0 ? {dnum:game.sokoban_dnum,dlevel:sokobanIndexAndDlevel(mod.definition.levels,level)}
-        : match ? {dnum:Number(match[1]),dlevel:Number(match[2])} : null;
-    if (!dest || !game.dungeons[dest.dnum] || dest.dlevel < 1
-        || dest.dlevel > game.dungeons[dest.dnum].num_dunlevs) throw new TypeError(`Unknown extension destination ${id}`);
+function anyObject(oid) {
+    const obj = accessibleObject(oid) || invent.o_on(oid, game.level.buriedobjlist);
+    if (obj) return obj;
+    for (const mon of game.level.monsters) {
+        const carried = invent.o_on(oid, mon.minvent);
+        if (carried) return carried;
+    }
+}
+function destination(mod, id, branchOnly = false) {
+    const levels = mod.definition?.levels;
+    const index = levels?.findIndex(level => level.id === id) ?? -1;
+    const place = index < 0 && typeof id === 'string' && /^dungeon:(\d+):(\d+)$/.exec(id);
+    const dest = place ? { dnum: Number(place[1]), dlevel: Number(place[2]) }
+        : index >= 0 ? { dnum: game.sokoban_dnum, dlevel: sokobanIndexAndDlevel(levels, index) } : null;
+    const dungeon = dest && game.dungeons[dest.dnum];
+    if (!dungeon || dest.dlevel < 1 || dest.dlevel > dungeon.num_dunlevs)
+        throw new TypeError(`Unknown extension destination ${id}`);
+    if (branchOnly && index < 0) throw new TypeError('Object destination must be in module branch');
     return dest;
 }
 const liveMonster = mid => game.level.monsters.find(m => m.m_id === mid && m.mhp > 0);
@@ -404,8 +435,26 @@ function mobileMonster(mid) {
     const mon = liveMonster(mid);
     return mon && !mon.wormno && !mon.mtrapped && mon !== game.u.usteed && mon !== game.u.ustuck ? mon : null;
 }
-const redraw = (x, y) => { vision.vision_recalc(0); display.newsym(x, y); return true; };
+function redraw(x, y) {
+    vision.vision_recalc(0);
+    display.newsym(x, y);
+    return true;
+}
+
 const ordinaryTerrain = [C.STONE, C.VWALL, C.HWALL, C.ROOM, C.CORR, C.POOL, C.MOAT];
+const structures = { 'vertical wall': [C.VWALL, 0], 'horizontal wall': [C.HWALL, 0],
+    'iron bars': [C.IRONBARS, 0], 'secret door': [C.SDOOR, 0], 'closed door': [C.DOOR, C.D_CLOSED],
+    'locked door': [C.DOOR, C.D_LOCKED], 'open door': [C.DOOR, C.D_ISOPEN] };
+const terrain = { floor: C.ROOM, pool: C.POOL, moat: C.MOAT };
+
+function setLevltyp(x, y, loc, typ, doormask, horizontal) {
+    sp.set_levltyp_lit(x, y, typ, sp.SET_LIT_NOCHANGE);
+    loc.doormask = doormask;
+    loc.wall_info = loc.flags = 0;
+    loc.horizontal = horizontal;
+    if (typ === C.DOOR || typ === C.SDOOR) sp.set_door_orientation(x, y);
+    vision.recalc_block_point(x, y);
+}
 
 // For des calls during play, use a temporary coder and absolute coordinates.
 // Restore the previous coder, map origin and dimensions even on failure.
@@ -425,36 +474,7 @@ const wrapDesForRuntime = fn => async (...args) => {
     }
 };
 
-async function extensionAPI(mod) {
-    sp = await import('./sp_lev.js');
-    maze = await import('./mkmaze.js');
-    symbols = await import('./symbols.js');
-    ({ dist2 } = await import('./hacklib.js'));
-    ({ within_bounded_area } = await import('./rect.js'));
-    game.extensions.symbols = symbols;
-    sel = await import('./selvar.js');
-    cmd = await import('./cmd.js');
-    vision = await import('./vision.js');
-    teleport = await import('./teleport.js');
-    dungeon = await import('./dungeon.js');
-    invent = await import('./invent.js');
-    youprop = await import('./youprop.js');
-    trapModule = await import('./trap.js');
-    ({ canspotmon } = await import('./uhitm.js'));
-    monModule = await import('./mon.js');
-    doModule = await import('./do.js');
-    sp.bind_sp_lev_externs({
-        fixup_special: maze.fixup_special, def_char_to_monclass: monClass,
-        oname:invent.oname, artifact_exists:artifactModule.artifact_exists,
-        delete_contents:(await import('./shk.js')).delete_contents,
-        mdrop_special_objs:(await import('./steal.js')).mdrop_special_objs,
-        bury_an_obj:(await import('./dig.js')).bury_an_obj,
-        vampshifted:(await import('./insight.js')).vampshifted,
-        rndmonnum:mkobj.rndmonnum,
-    });
-    ({ nhl_getmap } = await import('./nhlua.js'));
-    ({ yn_function } = await import('./extcmd-handlers.js'));
-    ({ acurr_eff: ACURR } = await import('./attrib.js'));
+function extensionAPI(mod) {
     const api = { des: {}, map: {} };
 
     // Map queries and mutations (API.md §5, api.map.*). Runtime coordinates are absolute.
@@ -483,7 +503,7 @@ async function extensionAPI(mod) {
     api.map.getmap = (x, y) => {
         coordinate(x, y);
         const view = nhl_getmap(x - sp.gx.xstart, y - sp.gy.ystart);
-        view.typ_name = cmd.levltyp_to_name(view.typ);
+        view.typ_name = levltyp_to_name(view.typ);
         const stair = display.stairway_at(x, y);
         if (stair && (view.typ === C.STAIRS || view.typ === C.LADDER)) view.flags.up = !!stair.up;
         return view;
@@ -491,7 +511,7 @@ async function extensionAPI(mod) {
     api.map.canSee = async (x, y) => {
         coordinate(x, y);
         if (game.vision_full_recalc) vision.vision_recalc(0);
-        return !youprop.Blind_hero() && !!vision.cansee(x, y);
+        return !Blind_hero() && !!vision.cansee(x, y);
     };
     api.map.isLit = (x, y) => {
         coordinate(x, y);
@@ -516,38 +536,30 @@ async function extensionAPI(mod) {
     };
     api.map.setStructure = async (x, y, kind) => {
         coordinate(x, y);
-        const kinds = { 'vertical wall':[C.VWALL, 0], 'horizontal wall':[C.HWALL, 0],
-            'iron bars':[C.IRONBARS, 0], 'secret door':[C.SDOOR, 0],
-            'closed door':[C.DOOR, C.D_CLOSED], 'locked door':[C.DOOR, C.D_LOCKED], 'open door':[C.DOOR, C.D_ISOPEN] };
-        if (!kinds[kind]) invalid('structure');
-        const [typ, doormask] = kinds[kind], loc = game.level.at(x, y);
+        const structure = structures[kind];
+        if (!structure) invalid('structure');
+        const [typ, doormask] = structure, loc = game.level.at(x, y);
         if (!ordinaryTerrain.includes(loc.typ) && ![C.SDOOR, C.DOOR, C.IRONBARS].includes(loc.typ)) return false;
-        const occupied = C.u_at(x, y) || makemon.mm_mon_at(x, y) || display.vobj_at(x, y);
-        if ((water(loc.typ) && (occupied || extension_water_support_at(x, y)))
-            || (loc.typ === typ && (loc.doormask || loc.wall_info || loc.flags || 0) === doormask)) return false;
-        if (kind !== 'open door' && (C.u_at(x, y) || await cmd.obstructed(x,y,true))) return false;
-        sp.set_levltyp_lit(x, y, typ, sp.SET_LIT_NOCHANGE);
-        loc.doormask = doormask;
-        loc.wall_info = loc.flags = 0;
-        loc.horizontal = typ === C.HWALL;
-        if (typ === C.DOOR || typ === C.SDOOR) sp.set_door_orientation(x, y);
-        vision.recalc_block_point(x, y);
+        if (water(loc.typ) && (C.u_at(x, y) || makemon.mm_mon_at(x, y) || display.vobj_at(x, y)
+            || extension_water_support_at(x, y))) return false;
+        if (loc.typ === typ && (loc.doormask || loc.wall_info || loc.flags || 0) === doormask) return false;
+        if (kind !== 'open door' && (C.u_at(x, y) || await obstructed(x, y, true))) return false;
+        setLevltyp(x, y, loc, typ, doormask, typ === C.HWALL);
         return redraw(x, y);
     };
     api.map.setTerrain = async (x, y, kind) => {
         coordinate(x, y);
-        const typ = { floor:C.ROOM, pool:C.POOL, moat:C.MOAT }[kind];
+        const typ = terrain[kind];
         if (typeof typ !== 'number') invalid('terrain');
         const loc = game.level.at(x, y);
         if (typ === loc.typ || !ordinaryTerrain.includes(loc.typ)) return false;
-        sp.set_levltyp_lit(x, y, typ, sp.SET_LIT_NOCHANGE);
-        loc.flags = loc.doormask = loc.wall_info = loc.horizontal = 0;
-        vision.recalc_block_point(x, y); game.vision_full_recalc = 1;
-        if (typ !== C.ROOM) await (await import('./dig.js')).liquid_flow(x, y, typ, null);
+        setLevltyp(x, y, loc, typ, 0, 0);
+        game.vision_full_recalc = 1;
+        if (typ !== C.ROOM) await liquid_flow(x, y, typ, null);
         else {
-            if (C.u_at(x, y)) await trapModule.pooleffects(false);
+            if (C.u_at(x, y)) await pooleffects(false);
             const mon = makemon.mm_mon_at(x, y);
-            if (mon) await monModule.minliquid(mon);
+            if (mon) await minliquid(mon);
         }
         return redraw(x, y);
     };
@@ -609,14 +621,15 @@ async function extensionAPI(mod) {
             invalid('monster specification');
         const type=game.extensions.monsters.find(m=>m.mod_id===spec.id&&ownsType(m,mod.id));
         if(!type) throw new TypeError('Monster type is not owned by module');
-        for(const entry of spec.inventory||[]) itemType(entry);
+        const inventory = spec.inventory ?? [];
+        for (const entry of inventory) itemType(entry);
         if(!teleport.goodpos(x,y,{data:type},C.GP_AVOID_MONPOS)) return null;
         const mon=makemon.makemon(type,x,y,C.NO_MINVENT|C.MM_NOMSG|(spec.peaceful===false?C.MM_ANGRY:0));
         if(!mon) return null;
         if(spec.tame) {
-            if(!await (await import('./dothrow.js')).tamedog(mon,null,false)) { await monModule.mongone(mon); return null; }
+            if (!await tamedog(mon, null, false)) { await mongone(mon); return null; }
         } else if(spec.peaceful) { mon.mpeaceful=1; makemon.set_malign(mon); }
-        for(const entry of spec.inventory||[]) makemon.mpickobj(mon,makeItem(entry));
+        for (const entry of inventory) makemon.mpickobj(mon, makeItem(entry));
         display.newsym(x,y); return toMonsterView(mon);
     };
     api.monster.take = async (mid,oid) => {
@@ -666,22 +679,28 @@ async function extensionAPI(mod) {
     api.monster.remove = async (mid, drop) => {
         const m = ownedMonster(mod,mid); if (!m) return false;
         if (drop === true) await (await import('./dogmove.js')).relobj(m, 1, false);
-        await monModule.mongone(m); return true;
+        await mongone(m); return true;
     };
     // api.step and api.shove move any ordinary monster, not only owned ones.
     api.step = async (mid, x, y) => {
         const m = mobileMonster(mid);
         if (!m) return false;
-        let distance = dist2(m.mx,m.my,x,y), target = null;
-        for (let dy=-1; dy<=1; dy++) for (let dx=-1; dx<=1; dx++) {
-            const nx=m.mx+dx, ny=m.my+dy, d=dist2(nx,ny,x,y);
-            if (!C.isok(nx,ny) || d >= distance || !teleport.goodpos(nx,ny,m,0)
-                || (dx && dy && (game.level.at(nx,ny).typ === C.DOOR || game.level.at(m.mx,m.my).typ === C.DOOR))) continue;
-            distance=d; target=[nx,ny];
+        const { mx, my } = m;
+        let distance = dist2(mx, my, x, y), tx, ty;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const nx = mx + dx, ny = my + dy, d = dist2(nx, ny, x, y);
+            if (!C.isok(nx, ny) || d >= distance || !teleport.goodpos(nx, ny, m, 0)
+                || (dx && dy && (game.level.at(nx, ny).typ === C.DOOR || game.level.at(mx, my).typ === C.DOOR))) continue;
+            distance = d;
+            tx = nx;
+            ty = ny;
         }
-        if (!target) return false;
-        const [ox,oy]=[m.mx,m.my]; m.mx=target[0]; m.my=target[1];
-        display.newsym(ox,oy); display.newsym(m.mx,m.my); return true;
+        if (tx === undefined) return false;
+        m.mx = tx;
+        m.my = ty;
+        display.newsym(mx, my);
+        display.newsym(tx, ty);
+        return true;
     };
     api.shove = async (mid,x,y) => {
         coordinate(x,y); const m = mobileMonster(mid);
@@ -691,18 +710,19 @@ async function extensionAPI(mod) {
     api.moveObject = async (oid,x,y) => {
         coordinate(x,y); const obj=game.level.objects.find(o=>o.o_id===oid);
         if (!obj || obj.otyp===mkobj.BOULDER || obj===game.uball || obj===game.uchain || !C.ACCESSIBLE(game.level.at(x,y).typ)) return false;
-        const [ox,oy]=[obj.ox,obj.oy];
+        const { ox, oy } = obj;
         mkobj.obj_extract_self_mkobj(obj); mkobj.place_object(obj,x,y); display.newsym(ox,oy); display.newsym(x,y); return true;
     };
-    api.hurtle = async (...args) => (await import('./dothrow.js')).hurtle(...args,false);
+    api.hurtle = async (...args) => hurtle(...args, false);
     api.createObject = async (spec,x,y) => {
         if(x!==undefined||y!==undefined) coordinate(x,y);
         const otyp=itemType(spec);
-        const artifact=spec.artifact && game.extensions.artifacts?.get(spec.artifact);
-        if(spec.artifact && !artifact) throw new TypeError('Unknown module artifact');
+        const type = spec.artifact && game.extensions.types.get(spec.artifact);
+        if (spec.artifact && type?.kind !== 'artifact') throw new TypeError('Unknown module artifact');
+        const artifact = type?.value.index;
         const record=artifact ? artifactModule.artilist[artifact] : null;
         if(record && record.otyp!==otyp) throw new TypeError('Artifact has a different object type');
-        const obj=makeItem(spec);
+        const obj=makeItem(spec, otyp);
         if(artifact) {
             const info=game.artiinfo?.[artifact];
             const kept = info?.exists && !artifactOrigins.some(key => info[key]);
@@ -750,8 +770,7 @@ async function extensionAPI(mod) {
         return true;
     };
     api.sendObject = async (oid,id) => {
-        const dest=destination(mod,id), obj=invent.o_on(oid,game.level.objects);
-        if(!mod.definition?.levels.some(l=>l.id===id)) throw new TypeError('Object destination must be in module branch');
+        const dest = destination(mod, id, true), obj = invent.o_on(oid, game.level.objects);
         if (!obj || here(dest)) return false;
         invent.obj_extract_self(obj); mkobj.add_to_migration(obj);
         obj.ox=dest.dnum; obj.oy=dest.dlevel; obj.owornmask=C.MIGR_RANDOM|C.MIGR_NOBREAK; return true;
@@ -767,7 +786,7 @@ async function extensionAPI(mod) {
         }
         if(game.context.extensionTransfer) return false;
         game.context.extensionTransfer={...dest,at:at??null};
-        doModule.schedule_goto(dest,0,null,message||null); return true;
+        schedule_goto(dest,0,null,message||null); return true;
     };
     api.teleport = async (x,y) => {
         if (x === undefined && y === undefined) {
@@ -795,7 +814,7 @@ async function extensionAPI(mod) {
     api.hero = oid => {
         const u = game.u, level = extensionLevel();
         const inventory = (game.invent || []).map(o => ({ ...toObjectView(o), lit: !!o.lamplit }));
-        const hero = { x: u.ux, y: u.uy, blind: !!youprop.Blind_hero(), hallucinating: !!display.Hallucination_u(),
+        const hero = { x: u.ux, y: u.uy, blind: !!Blind_hero(), hallucinating: !!display.Hallucination_u(),
             dex: ACURR(C.A_DEX), cha: ACURR(C.A_CHA), female: !!game.flags.female,
             role: game.urole?.name?.m ?? '', inventory, amulet: !!u.uhave?.amulet,
             dungeon: level ? sokoName() : game.dungeons[u.uz.dnum].dname,
@@ -806,7 +825,7 @@ async function extensionAPI(mod) {
         if (oid != null) hero.carries = !!invent.o_on(oid, game.invent);
         return hero;
     };
-    api.monsters = () => monModule.fmonOrder().filter(m => m.mhp > 0 && canspotmon(m)).map(toMonsterView);
+    api.monsters = () => fmonOrder().filter(m => m.mhp > 0 && canspotmon(m)).map(toMonsterView);
     api.monsterAt = (x, y) => {
         if (!coordinateValid(x, y)) return null;
         const m = display.m_at(x, y);
@@ -846,38 +865,34 @@ const CLASS_NAME_PREFIXES = { [RING_CLASS]:'ring', [POTION_CLASS]:'potion', [SCR
 const F_CONTAINER = 8, F_UNIQUE = 64, NODIR = 1;
 const nativeObjectName = o => (!CLASS_NAME_PREFIXES[o.oclass] || o.name === 'novel'
     ? o.name : `${CLASS_NAME_PREFIXES[o.oclass]} of ${o.name}`);
-function registerObjectTypes(mod, objectSpecs, fail) {
-    const host = game.extensions;
-    for (const spec of objectSpecs) {
-        const name = typeName(spec);
-        if (reuseOrRejectContentTypeDeclaration(spec,mod.id,'object')) continue;
-        const prototype = nativeObjectTypes.find(o => o.name && nativeObjectName(o) === spec.like);
-        if (!prototype) fail(`invalid object prototype ${spec.like}`);
-        if (objects.some(o => o.name?.toLowerCase() === name.toLowerCase())) fail(`duplicate object name ${name}`);
-        if ([COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(prototype.oclass)
-            || (prototype.oclass === SPBOOK_CLASS && prototype.name !== 'novel'))
-            fail('forbidden object prototype');
-        const otyp = objects.length;
-        const object = { ...prototype, otyp, mod_id: spec.id, mod_owner: mod.id, mod_like: prototype.otyp,
-            name, sym: spec.id, // its own identity, also for native enum-symbol lookups
-            oc_prob: 0, oc_unique: 0, oc_name_known: 1, oc_encountered: 1,
-            oc_uname: null, oc_descr_idx: otyp, oc_name_idx: otyp,
-            oc_weight: spec.weight ?? base_oc_weight({ otyp: prototype.otyp }),
-            oc_cost: spec.cost ?? base_oc_cost(prototype.otyp), fixed: spec.fixed,
-            invokable: !!spec.invokable, holds: spec.holds !== false,
-            mod_box: boxPrototypes.includes(spec.like),
-        };
-        if (spec.material !== undefined) {
-            object.material = C.materialnm.indexOf(spec.material);
-            if (object.material < 0) fail('invalid material');
-        }
-        if (!object.mod_box) object.flags &= ~F_CONTAINER;
-        object.flags &= ~F_UNIQUE;
-        if (prototype.oclass === WAND_CLASS) object.dir = NODIR;
-        objects.push(object);
-        host.objects.push(object);
-        recordContentTypeDeclaration(spec,mod.id,'object',object);
+function registerObjectType(spec, fail) {
+    const name = typeName(spec);
+    const prototype = nativeObjectTypes.find(o => o.name && nativeObjectName(o) === spec.like);
+    if (!prototype) fail(`invalid object prototype ${spec.like}`);
+    const lowerName = name.toLowerCase();
+    if (objects.some(o => o.name?.toLowerCase() === lowerName)) fail(`duplicate object name ${name}`);
+    if ([COIN_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS].includes(prototype.oclass)
+        || (prototype.oclass === SPBOOK_CLASS && prototype.name !== 'novel'))
+        fail('forbidden object prototype');
+    const otyp = objects.length;
+    const object = { ...prototype, otyp, mod_id: spec.id, mod_like: prototype.otyp,
+        name, sym: spec.id, // its own identity, also for native enum-symbol lookups
+        oc_prob: 0, oc_unique: 0, oc_name_known: 1, oc_encountered: 1,
+        oc_uname: null, oc_descr_idx: otyp, oc_name_idx: otyp,
+        oc_weight: spec.weight ?? base_oc_weight({ otyp: prototype.otyp }),
+        oc_cost: spec.cost ?? base_oc_cost(prototype.otyp), fixed: spec.fixed,
+        invokable: !!spec.invokable, holds: spec.holds !== false,
+        mod_box: boxPrototypes.includes(spec.like),
+    };
+    if (spec.material !== undefined) {
+        object.material = C.materialnm.indexOf(spec.material);
+        if (object.material < 0) fail('invalid material');
     }
+    object.flags &= ~(F_UNIQUE | (object.mod_box ? 0 : F_CONTAINER));
+    if (prototype.oclass === WAND_CLASS) object.dir = NODIR;
+    objects.push(object);
+    game.extensions.objects.push(object);
+    return object;
 }
 
 const DIET_FLAGS = { none:0, carnivore:M1_CARNIVORE, herbivore:M1_HERBIVORE, omnivore:M1_OMNIVORE, metal:M1_METALLIVORE };
@@ -891,66 +906,75 @@ function monsterFlags1(prototype, spec) {
     }
     return f1;
 }
-async function registerMonsterTypes(mod, monsterSpecs, fail) {
-    const { mstrength } = await import('./mondata.js');
-    const host = game.extensions;
-    for (const spec of monsterSpecs) {
-        const name = typeName(spec);
-        if (reuseOrRejectContentTypeDeclaration(spec,mod.id,'monster')) continue;
-        const prototype = makemon.monster_by_pmidx(makemon.name_to_pmidx(spec.like));
-        if (!prototype || prototype.mod_id || (prototype.geno & C.G_UNIQ)
-            || (prototype.name !== spec.like && makemon.pmname_of_pmidx(prototype.pmidx, C.MALE) !== spec.like))
-            fail(`invalid monster prototype ${spec.like}`);
-        if (makemon.hasNativeMonsterName(name) || makemon.name_to_pmidx(name) >= 0) fail(`duplicate monster name ${name}`);
-        const pmidx = NUMMONS + host.monsters.length;
-        const monster = { ...prototype, pmidx, mr:mon_mr(prototype),
-            mod_id: spec.id, mod_owner: mod.id, mod_like: prototype.pmidx,
-            name,
-            geno: (prototype.geno & ~C.G_GENO) | C.G_NOGEN, killer: spec.killer };
-        for (const [field, [native]] of Object.entries(monsterNumbers))
-            if (spec[field] !== undefined) monster[native] = spec[field];
-        if (spec.no_corpse !== undefined) monster.geno = spec.no_corpse ? monster.geno | C.G_NOCORPSE : monster.geno & ~C.G_NOCORPSE;
-        if (spec.color !== undefined) monster.mcolor = extensionColor(spec.color);
-        if (spec.resistances)
-            monster.mresists = spec.resistances.reduce((bits, r) => bits | (1 << resistances.indexOf(r)), 0);
-        const f1 = monsterFlags1(prototype, spec);
-        MFLAGS1[pmidx] = f1;
-        monster.carnivore = !!(f1 & M1_CARNIVORE);
-        monster.herbivore = !!(f1 & M1_HERBIVORE);
-        MFLAGS2[pmidx] = mflags2_of(prototype);
-        MFLAGS3[pmidx] = mflags3_of(prototype);
-        MSOUND[pmidx] = spec.sound === undefined ? msound_of(prototype) : sounds.indexOf(spec.sound);
-        MATTK[pmidx] = spec.attacks ? spec.attacks.map(a => [
-            attackConstants['AT_' + attacks[a.type]], attackConstants['AD_' + damages[a.damage ?? 'physical']], a.dice, a.sides,
-        ]) : cloneJSON(MATTK[prototype.pmidx]);
-        monster.difficulty = mstrength(monster);
-        MON_MR[pmidx] = monster.mr;
-        (game.mvitals ??= [])[pmidx] ??= { born: 0, died: 0, mvflags: monster.geno & C.G_NOCORPSE };
-        host.monsters.push(monster);
-        recordContentTypeDeclaration(spec,mod.id,'monster',monster);
+function registerMonsterType(spec, fail) {
+    const monsters = game.extensions.monsters;
+    const name = typeName(spec);
+    const prototype = makemon.monster_by_pmidx(makemon.name_to_pmidx(spec.like));
+    if (!prototype || prototype.mod_id || (prototype.geno & C.G_UNIQ)
+        || (prototype.name !== spec.like && makemon.pmname_of_pmidx(prototype.pmidx, C.MALE) !== spec.like))
+        fail(`invalid monster prototype ${spec.like}`);
+    if (makemon.hasNativeMonsterName(name) || makemon.name_to_pmidx(name) >= 0) fail(`duplicate monster name ${name}`);
+    const pmidx = NUMMONS + monsters.length;
+    const monster = { ...prototype, pmidx, mr: mon_mr(prototype),
+        mod_id: spec.id, mod_like: prototype.pmidx, name,
+        geno: (prototype.geno & ~C.G_GENO) | C.G_NOGEN, killer: spec.killer };
+    for (const [field, [native]] of Object.entries(monsterNumbers))
+        if (spec[field] !== undefined) monster[native] = spec[field];
+    if (spec.no_corpse !== undefined) monster.geno = spec.no_corpse ? monster.geno | C.G_NOCORPSE : monster.geno & ~C.G_NOCORPSE;
+    if (spec.color !== undefined) monster.mcolor = extensionColor(spec.color);
+    if (spec.resistances)
+        monster.mresists = spec.resistances.reduce((bits, r) => bits | (1 << resistances.indexOf(r)), 0);
+    const f1 = monsterFlags1(prototype, spec);
+    MFLAGS1[pmidx] = f1;
+    monster.carnivore = !!(f1 & M1_CARNIVORE);
+    monster.herbivore = !!(f1 & M1_HERBIVORE);
+    MFLAGS2[pmidx] = mflags2_of(prototype);
+    MFLAGS3[pmidx] = mflags3_of(prototype);
+    MSOUND[pmidx] = spec.sound === undefined ? msound_of(prototype) : sounds.indexOf(spec.sound);
+    MATTK[pmidx] = spec.attacks ? spec.attacks.map(a => [
+        attackConstants['AT_' + attacks[a.type]], attackConstants['AD_' + damages[a.damage ?? 'physical']], a.dice, a.sides,
+    ]) : cloneJSON(MATTK[prototype.pmidx]);
+    monster.difficulty = mstrength(monster);
+    MON_MR[pmidx] = monster.mr;
+    (game.mvitals ??= [])[pmidx] ??= { born: 0, died: 0, mvflags: monster.geno & C.G_NOCORPSE };
+    monsters.push(monster);
+    return monster;
+}
+
+function registerArtifactType(spec, fail, object) {
+    if (artifactModule.artifact_name(spec.name)) fail('duplicate artifact name');
+    const cost = spec.cost ?? object.oc_cost;
+    return { index: artifactModule.add_module_artifact({ ...spec, cost }, object.otyp) };
+}
+
+// Several modules may own one type if their declarations match.
+function registerTypes(specs, owner, kind, fail, register) {
+    const { types } = game.extensions;
+    for (const spec of specs) {
+        let object;
+        if (kind === 'artifact') {
+            const base = types.get(spec.object);
+            if (base?.kind !== 'object' || !ownsType(base.value, owner)) fail('artifact must use an owned object type');
+            object = base.value;
+        }
+        const previous = types.get(spec.id), text = canonicalJSON(spec);
+        if (previous) {
+            if (previous.kind !== kind || previous.text !== text) fail(`conflicting declaration ${spec.id}`);
+            if (!ownsType(previous.value, owner)) previous.value.mod_owners.push(owner);
+        } else {
+            const value = register(spec, fail, object);
+            value.mod_owners = [owner];
+            types.set(spec.id, { kind, text, value });
+        }
     }
 }
 
-function registerArtifactTypes(mod, artifactSpecs, fail) {
-    const host = game.extensions;
-    for (const spec of artifactSpecs) {
-        const object = host.objects.find(o => o.mod_id === spec.object && ownsType(o, mod.id));
-        if (!object) fail('artifact must use an owned object type');
-        const shared = reuseOrRejectContentTypeDeclaration(spec,mod.id,'artifact');
-        if (!shared && artifactModule.artifact_name(spec.name)) fail('duplicate artifact name');
-        const index = shared?.index ?? artifactModule.add_module_artifact({ ...spec, cost: spec.cost ?? object.oc_cost }, object.otyp);
-        if (!shared) recordContentTypeDeclaration(spec, mod.id, 'artifact', { index });
-        (host.artifacts ||= new Map()).set(spec.id, index);
-    }
-}
-
-async function registerContent(mod) {
-    if (mod.content === undefined) return;
-    const fail = extensionError(mod.id);
-    const { objects: objectSpecs, monsters: monsterSpecs, artifacts = [] } = mod.content;
-    registerObjectTypes(mod, objectSpecs, fail);
-    await registerMonsterTypes(mod, monsterSpecs, fail);
-    registerArtifactTypes(mod, artifacts, fail);
+function registerContent({ id, content }) {
+    if (content === undefined) return;
+    const fail = extensionError(id);
+    registerTypes(content.objects, id, 'object', fail, registerObjectType);
+    registerTypes(content.monsters, id, 'monster', fail, registerMonsterType);
+    registerTypes(content.artifacts ?? [], id, 'artifact', fail, registerArtifactType);
 }
 
 function extensionColor(name) {
@@ -964,7 +988,7 @@ function extensionColor(name) {
 function toMonsterView(mon) {
     if (!mon) return null;
     const { data } = mon;
-    const name = data.mod_id ? data.name : makemon?.pmname_of_pmidx(data.pmidx, C.MALE) ?? data.name;
+    const name = data.mod_id ? data.name : makemon.pmname_of_pmidx(data.pmidx, C.MALE) ?? data.name;
     return { mid: mon.m_id, name, type: data.mod_id ?? name,
         called: mon.mextra?.mgivenname ?? mon.mgivenname ?? null, x: mon.mx, y: mon.my,
         peaceful: !!mon.mpeaceful, tame: !!mon.mtame };
@@ -977,7 +1001,7 @@ export function toObjectView(obj) {
         quantity: obj.quan, class: game.extensions.symbols.def_oc_syms[type.oclass].sym,
         material: C.materialnm[type.material] ?? 'mysterious',
         called: obj.oextra?.oname ?? null, eroded: obj.oeroded || 0,
-        artifact: artifactModule?.artilist[obj.oartifact]?.mod_id ?? null, locked: !!obj.olocked, broken: !!obj.obroken };
+        artifact: artifactModule.artilist[obj.oartifact]?.mod_id ?? null, locked: !!obj.olocked, broken: !!obj.obroken };
 }
 
 function clearLanding(x, y) {
@@ -1011,7 +1035,7 @@ export async function extensionObjectEvent(obj, how) {
     if (!game.extensions?.listeners.has('object_used')) return;
     const result = await extensionEvent('object_used', { ...toObjectView(obj), how });
     if (result === 'used_up' && !(how === 'read' && obj.oclass === SCROLL_CLASS))
-        (await import('./invent.js')).useup(obj);
+        invent.useup(obj);
     return result === true || result === 'used_up';
 }
 
@@ -1041,15 +1065,14 @@ export async function extensionTransferLanding() {
     if (!pending?.at || !here(pending)) return;
     let [x,y] = pending.at;
     if (!clearLanding(x,y)) {
-        const cc = (await import('./teleport.js')).enexto_gpflags(x,y,null,0);
+        const cc = teleport.enexto_gpflags(x,y,null,0);
         if (!cc) { await display.impossible('extension hero transfer could not use its requested landing'); return; }
         x=cc.x; y=cc.y;
     }
     const ox=game.u.ux, oy=game.u.uy;
-    await (await import('./dungeon.js')).u_on_newpos(x,y);
+    await dungeon.u_on_newpos(x,y);
     display.newsym(ox,oy);
-    (await import('./vision.js')).vision_recalc(0);
-    display.newsym(x,y);
+    redraw(x, y);
 }
 
 export async function extensionPickLock(tool, box, x, y) {
@@ -1117,22 +1140,6 @@ export function wrapExtensionText(text, width) {
     return lines;
 }
 
-// API.md "Several modules for one branch": sharing requires matching kind
-// and declaration content (canonicalJSON ignores key order).
 function ownsType(type, owner) {
-    return !!type && (type.mod_owner === owner || !!type.mod_owners?.includes(owner));
-}
-
-function reuseOrRejectContentTypeDeclaration(spec, owner, kind) {
-    const previous = game.extensions.types.get(spec.id);
-    if (!previous) return null;
-    if (previous.kind !== kind || previous.text !== canonicalJSON(spec))
-        throw new TypeError(`Extension ${owner}: conflicting declaration ${spec.id}`);
-    if (!previous.value.mod_owners.includes(owner)) previous.value.mod_owners.push(owner);
-    return previous.value;
-}
-
-function recordContentTypeDeclaration(spec, owner, kind, value) {
-    value.mod_owners = [owner];
-    game.extensions.types.set(spec.id,{kind,text:canonicalJSON(spec),value});
+    return !!type?.mod_owners?.includes(owner);
 }

@@ -128,18 +128,23 @@ export async function permuteRectangles(rectangles, order, options = {}) {
                 pile:loc.disp_pile,open:displaysOpenGround(loc,isHero)});
         }
         const d = deltas[i];
-        return {r,cells,hero,moving:terrain && !!(d.x || d.y),d,open:cells.every(c=>c.open)};
+        return { r, cells, hero, moving: terrain && !!(d.x || d.y), d };
     });
     const moving = images.filter(im => im.moving);
     if(moving.length) {
-        const landing = new Map(moving.map(im => [at(im.r.x + im.d.x, im.r.y + im.d.y), im]));
         await display_nhwindow_message();
-        const previous=new Set();
-        // The unshifted images on screen are the previous positions for frame one.
-        for (const im of moving) for (const c of im.cells)
-            previous.add((im.r.y + c.y) * COLNO + im.r.x + c.x);
-        const total=steps?.reduce((a,b)=>a+b,0);
-        const frames=steps?.length??Math.ceil(Math.max(...moving.map(im=>Math.max(Math.abs(im.d.x),Math.abs(im.d.y))))/step);
+        const landing = [], previous = new Set(), background = [], foreground = [];
+        let distance = 0;
+        for (const im of moving) {
+            const { r, d, cells } = im;
+            landing[at(r.x + d.x, r.y + d.y)] = cells;
+            (cells.every(c => c.open) ? background : foreground).push(im);
+            distance = Math.max(distance, Math.abs(d.x), Math.abs(d.y));
+            // The unshifted images are the previous positions for frame one.
+            for (const c of cells) previous.add((r.y + c.y) * COLNO + r.x + c.x);
+        }
+        const total = steps?.reduce((a, b) => a + b, 0);
+        const frames = steps?.length ?? Math.ceil(distance / step);
         let progress=0;
         const paint=(im,ox,oy,pass)=> {
             for(const c of im.cells) if(pass===undefined||c.open===pass) {
@@ -147,8 +152,7 @@ export async function permuteRectangles(rectangles, order, options = {}) {
                 if (isok(x,y)) { paintCell(x,y,c); previous.add(y * COLNO + x); }
             }
         };
-        const background = moving.filter(im => im.open);
-        const foreground = moving.filter(im => !im.open).sort((a,b) => Number(a.hero) - Number(b.hero));
+        foreground.sort((a, b) => Number(a.hero) - Number(b.hero));
         for(let frame=0;frame<frames;frame++) {
             progress+=steps?.[frame]??step;
             for(const key of previous) {
@@ -165,7 +169,7 @@ export async function permuteRectangles(rectangles, order, options = {}) {
                     }
                 } else {
                     const r = rectangles[i];
-                    const c = landing.get(i)?.cells[(y - r.y) * width + x - r.x];
+                    const c = landing[i]?.[(y - r.y) * width + x - r.x];
                     if (c?.open) paintCell(x,y,c);
                     else show_glyph_cell(x,y,' ');
                 }
@@ -209,10 +213,12 @@ export async function permuteRectangles(rectangles, order, options = {}) {
     }
     for(const engraving of map.engravings||[]) point(engraving,'engr_x','engr_y');
     for(let stair=game.stairs;stair;stair=stair.next) point(stair,'sx','sy');
-    for (const p of [map.upstair, map.dnstair, ...(map.doors || [])]) point(p);
-    for (const r of [...rooms, ...arrivals]) {
-        point(r,'lx','ly'); point(r,'hx','hy');
-        if(r.nlx!==undefined) { point(r,'nlx','nly'); point(r,'nhx','nhy'); }
+    point(map.upstair);
+    point(map.dnstair);
+    for (const door of map.doors || []) point(door);
+    for (const r of rooms.concat(arrivals)) {
+        point(r, 'lx', 'ly'); point(r, 'hx', 'hy');
+        if (r.nlx !== undefined) { point(r, 'nlx', 'nly'); point(r, 'nhx', 'nhy'); }
     }
     // An exclusion zone may split across translations. Emit horizontal runs
     // in the reference's LevelDocument.exclusions order (phase2/state/FIELDS.md).

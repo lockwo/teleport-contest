@@ -175,7 +175,8 @@ const monsterRules = {
     attacks: [values => Array.isArray(values) && values.length <= 6],
     color: null,
 };
-const artifactRules = { object: null, cost: [integer(0, 100000), 'artifact cost'], identified: [boolean] };
+const contentRules = { object: objectRules, monster: monsterRules,
+    artifact: { object: null, cost: [integer(0, 100000), 'artifact cost'], identified: [boolean] } };
 
 // Content declarations (API.md §2): check namespaced IDs across all type kinds,
 // admissible overrides, and artifact ownership. registerContent resolves the
@@ -188,28 +189,28 @@ export function validateContent({ id, content }) {
     if (!stateKey(content.namespace)) fail('invalid namespace');
     const prefix = content.namespace + ':';
     const ids = new Set();
-    for (const kind of ['objects', 'monsters', 'artifacts']) {
-        const specs = content[kind];
-        if (kind === 'artifacts' && specs === undefined) continue;
-        if (!Array.isArray(specs)) fail(`${kind} must be an array`);
+    for (const [kind, rules] of Object.entries(contentRules)) {
+        const specs = content[kind + 's'];
+        if (kind === 'artifact' && specs === undefined) continue;
+        if (!Array.isArray(specs)) fail(`${kind}s must be an array`);
         for (const spec of specs) {
             if (typeof spec?.id !== 'string' || !spec.id.startsWith(prefix)
                 || !stateKey(spec.id.slice(prefix.length)) || ids.has(spec.id))
                 fail('invalid or duplicate type id');
             ids.add(spec.id);
             if (!name(typeName(spec))) fail('invalid type name');
-            if (kind === 'artifacts') {
-                typeFields(spec, artifactRules, 'artifact', fail);
-                if (!plain(spec.name, 1, 40)) fail('invalid artifact name');
+            typeFields(spec, rules, kind, fail);
+            if (kind === 'artifact') {
+                if (spec.name === undefined) fail('invalid artifact name');
                 if (!content.objects.some(object => object.id === spec.object)) fail('artifact must use an owned object type');
                 continue;
             }
-            const object = kind === 'objects', label = object ? 'object' : 'monster';
-            typeFields(spec, object ? objectRules : monsterRules, label, fail);
-            if (!plain(spec.like, 1, 80)) fail(`invalid ${label} prototype`);
-            if (object && spec.holds !== undefined && !boxPrototypes.includes(spec.like))
-                fail('holds requires a box prototype');
-            for (const attack of object ? [] : spec.attacks || []) {
+            if (!plain(spec.like, 1, 80)) fail(`invalid ${kind} prototype`);
+            if (kind === 'object') {
+                if (spec.holds !== undefined && !boxPrototypes.includes(spec.like)) fail('holds requires a box prototype');
+                continue;
+            }
+            for (const attack of spec.attacks || []) {
                 checkClosedRecord(attack, ['type', 'damage', 'dice', 'sides'], 'attack', fail);
                 if (!hasName(attacks, attack.type)) fail('invalid attack type');
                 if (attack.damage !== undefined && !hasName(damages, attack.damage)) fail('invalid attack damage');

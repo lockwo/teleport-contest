@@ -131,14 +131,28 @@ function readContents(o, old) {
     return { keys, vals, refs, mark: 0, cur: true };
 }
 
-// Whether o still has the contents c.
+function sameKeys(o, keys) {
+    let i = 0;
+    for (const key in o) {
+        if (key !== keys[i]) {
+            if (Object.hasOwn(o, key)) return false;
+            break;
+        }
+        i++;
+    }
+    // Own keys come first. If the last match is own, the earlier matches are too.
+    return i === keys.length && (!i || Object.hasOwn(o, keys[i - 1]));
+}
+
+// Whether o still has the contents c. Only Maps and ordinary objects save keys.
 function unchanged(o, { keys, vals }) {
+    if (keys) {
+        if (o instanceof Map) return sameList([...o.values()], vals) && sameList([...o.keys()], keys);
+        return sameList(Object.values(o), vals) && sameKeys(o, keys);
+    }
     if (Array.isArray(o)) return sameArray(o, vals);
     if (ArrayBuffer.isView(o)) return sameTyped(o, vals);
-    if (o instanceof Vars) return sameList(o.get(), vals);
-    if (o instanceof Set) return sameList([...o], vals);
-    if (o instanceof Map) return sameList([...o.values()], vals) && sameList([...o.keys()], keys);
-    return sameList(Object.values(o), vals) && sameList(Object.keys(o), keys);
+    return sameList(o instanceof Vars ? o.get() : [...o], vals);
 }
 
 // Append to a part every object reachable from todo that this walk (number
@@ -220,7 +234,7 @@ function restoreContents(o, { keys, vals }) {
     } else {
         // Different keys: rebuild, so key order (which iteration sees) is
         // the saved one.
-        if (!sameList(Object.keys(o), keys)) for (const k of Object.keys(o)) delete o[k];
+        if (!sameKeys(o, keys)) for (const k of Object.keys(o)) delete o[k];
         for (let i = 0; i < keys.length; i++) o[keys[i]] = vals[i];
     }
 }

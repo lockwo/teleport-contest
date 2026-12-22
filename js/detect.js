@@ -19,7 +19,7 @@ import { COLNO, ROWNO, BOLT_LIM, SDOOR, SCORR, DOOR, CORR, A_WIS, IS_FURNITURE,
 import { room_discovered } from './dungeon.js';
 import { update_lastseentyp, under_water, under_ground } from './display.js';
 import { disp_cell_color, cmap_to_glyph, trap_to_glyph, engraving_to_glyph, seen_obj_to_glyph, is_litcorr_cell,
-         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING } from './display.js';
+         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_remembered_cell } from './display.js';
 import { BOULDER, COIN_CLASS, GOLD_PIECE, objects } from './mkobj.js';
 import { NATIVE_OBJECT_COUNT, is_lockbox_otyp } from './mkobj.js';
 import { NO_COLOR, CLR_WHITE, ATR_INVERSE } from './terminal.js';
@@ -765,32 +765,18 @@ function back_to_glyph(x, y) {
     return loc ? terrain_glyph(loc, x, y) : { ch: ' ', color: NO_COLOR, dec: false };
 }
 
-// C ref: display.c magic_map_background(x,y,show) — display.c map_background()
-// plus the "out of sight lit corridors and rooms the hero doesn't remember as
-// lit" correction.  js/display.js terrain_background_glyph() is back_to_glyph only
-// and omits that correction, which is why this is spelled out here.
-// "glyph == cmap_to_glyph(S_litcorr)" is display.js is_litcorr_cell().
-
+// display.c magic_map_background(): choose the glyph before applying
+// the player's symbol set or a module's terrain description.
 function magic_map_background(x, y, show) {
     const loc = game.level?.at(x, y);
     if (!loc) return;
-    let g = back_to_glyph(x, y);
     let glyph = terrain_glyph_num(x, y);
     if (!cansee(x, y) && !loc.waslit) {
-        // back_to_glyph(ROOM) is S_room even when its active symbol is DECgraphics.
-        if (loc.typ === ROOM) {
-            // C ref: display.c:245-247: color is iflags.use_color, and the
-            // no-color arm remembers GLYPH_NOTHING rather than S_stone.
-            g = (game.flags?.dark_room && game.iflags?.use_color)
-                ? (Is_rogue_level(game.u?.uz)
-                    ? { ch: ' ', color: NO_COLOR, dec: false }
-                    : { ...g, color: defsyms[S_darkroom].color, darkroom: true })
-                : { ch: ' ', color: NO_COLOR, dec: false, nothing: true };
-            glyph = g.nothing ? GLYPH_NOTHING : cmap_to_glyph(g.darkroom ? S_darkroom : S_stone);
-        } else if (loc.typ === CORR && is_litcorr_cell(g)) {
-            g = corr_glyph_cell(false);
+        if (loc.typ === ROOM && glyph === cmap_to_glyph(S_room))
+            glyph = game.flags?.dark_room && game.iflags?.use_color
+                ? cmap_to_glyph(Is_rogue_level(game.u?.uz) ? S_stone : S_darkroom) : GLYPH_NOTHING;
+        else if (loc.typ === CORR && glyph === cmap_to_glyph(S_litcorr))
             glyph = cmap_to_glyph(S_corr);
-        }
     }
     // C ref: display.c:251-253 magic_map_background() — only overwrite the
     // remembered glyph when it was unexplored or already a bare cmap/terrain
@@ -801,17 +787,17 @@ function magic_map_background(x, y, show) {
     // show_map_spot()'s tail when the trap still exists and is seen, or when it
     // was the glyph DISPLAYED before mapping (oldglyph); a trap that was deleted
     // meanwhile (arrow trap used up) and sat under a sensed monster is forgotten.
-    if (game.level?.flags?.hero_memory) {
-        const old = glyph_at(x, y, true);
-        if (glyph_is_unexplored(old) || glyph_is_cmap(old)) {
+    const old = game.level.flags.hero_memory && glyph_parts(loc.glyph);
+    const remember = old && (glyph_is_unexplored(old) || glyph_is_cmap(old));
+    if (remember || show) {
+        const cell = remembered_cell(glyph, x, y);
+        if (remember) {
             loc.glyph = glyph;
-            loc.remembered_glyph = { ch: g.ch, color: g.color, decgfx: g.dec, wall: !!g.wall, bars: !!g.bars };
-            if (g.darkroom) loc.remembered_glyph.darkroom = true;
-            if (g.nothing) loc.remembered_glyph.nothing = true;
+            loc.remembered_glyph = cell;
             loc.mapped_trap_ttyp = 0;
         }
+        if (show) draw_remembered_cell(x, y, cell);
     }
-    if (show) show_glyph_cell(x, y, g.ch, g.color, g.dec);
     update_lastseentyp(x, y); /* display.c:257 */
 }
 

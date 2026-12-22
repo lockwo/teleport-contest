@@ -49,7 +49,7 @@ import { find_misc, use_misc, searches_for_item, find_offensive,
     use_offensive as muse_use_offensive } from './muse.js';
 import {
     COLNO, ROWNO, MTSZ, BOLT_LIM, DOOR, ROOM, D_CLOSED, D_LOCKED, D_BROKEN,
-    D_ISOPEN, D_NODOOR, D_TRAPPED,
+    D_ISOPEN, D_NODOOR, D_TRAPPED, D_WARNED,
     IS_OBSTRUCTED, IS_DOOR, IS_POOL, IS_LAVA, isok, OBJ_AT, is_pit,
     IS_STWALL, IS_WALL, IS_TREE, IS_ROOM, W_NONPASSWALL, ALLOW_DIG,
     ARROW_TRAP, DART_TRAP, ROCKTRAP, SQKY_BOARD, BEAR_TRAP, LANDMINE,
@@ -1481,13 +1481,13 @@ async function watch_on_duty(mtmp) {
     const loc = at ? game.level?.at(at.x, at.y) : null;
     if (at && loc && IS_DOOR(loc.typ) && (loc.doormask & D_LOCKED)) {
         if (couldsee(mtmp.mx, mtmp.my)) {
-            const D_WARNED = 0x10;   // C ref: rm.h
-            if ((loc.looted | 0) & D_WARNED) {
+            // rm.h: D_WARNED is the trapped bit in the same door mask.
+            if (loc.doormask & D_WARNED) {
                 await mon_yells(mtmp, "Halt, thief!  You're under arrest!");
                 await angry_guards(!!Deaf_hero());
             } else {
                 await mon_yells(mtmp, 'Hey, stop picking that lock!');
-                loc.looted = (loc.looted | 0) | D_WARNED;
+                loc.doormask |= D_WARNED;
             }
             await stop_occupation();
         }
