@@ -1802,6 +1802,7 @@ export function fill_special_room(croom) {
         if (croom.rtype >= SHOPBASE) {
             // C ref: sp_lev.c fill_special_room() shop case -> stock_room().
             stock_room(croom.rtype - SHOPBASE, croom);
+            game.level.flags.has_shop = true; // dosounds still rolls for an untended shop.
             return;
         }
 
