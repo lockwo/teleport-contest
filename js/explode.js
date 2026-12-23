@@ -236,6 +236,7 @@ export async function explode(x, y, type, dam, olet, expltype) {
     const u = game.u;
     let damu = dam;
     let str = null, unmorphed_str = null, adtyp;
+    const explosion_name = () => (unmorphed_str ? `${s_suffix(unmorphed_str)} explosion` : str);
     let mdef = null;
     let visible = false, didmsg = false, generic = false, do_hallu = false, uhurt = 0;
     let exploding_wand_typ = 0;
@@ -420,7 +421,7 @@ export async function explode(x, y, type, dam, olet, expltype) {
                 } else if (cansee(xx, yy)) {
                     /* C ref: explode.c:506-507 */
                     if (mtmp.m_ap_type) seemimicLocal(mtmp);
-                    await update_topl(`${Monnam(mtmp)} is caught in the ${unmorphed_str ? `${s_suffix(unmorphed_str)} explosion` : str}!`);
+                    await update_topl(`${Monnam(mtmp)} is caught in the ${explosion_name()}!`);
                 }
 
                 itemdmg = await destroy_items(mtmp, adtyp, dam);
@@ -436,7 +437,7 @@ export async function explode(x, y, type, dam, olet, expltype) {
                     let mdam = dam;
                     if (await resist(mtmp, olet, 0, false)) {
                         if (cansee(xx, yy) || inside_engulfer)
-                            await update_topl(`${Monnam(mtmp)} resists the ${unmorphed_str ? `${s_suffix(unmorphed_str)} explosion` : str}!`);
+                            await update_topl(`${Monnam(mtmp)} resists the ${explosion_name()}!`);
                         mdam = Math.floor((dam + 1) / 2);
                     }
                     if (grabbed && mtmp === u?.ustuck && next2u(x, y)) mdam *= 2;
@@ -473,7 +474,7 @@ export async function explode(x, y, type, dam, olet, expltype) {
     if (uhurt) {
         if (game.flags?.verbose !== false && (type < 0 || olet !== SCROLL_CLASS)) {
             if (do_hallu) str = hallucinated_explosion();
-            await update_topl(`You are caught in the ${unmorphed_str ? `${s_suffix(unmorphed_str)} explosion` : str}!`);
+            await update_topl(`You are caught in the ${explosion_name()}!`);
             // C ref: explode.c:603 — the fatal line below reads this back to
             // decide between "It is fatal." and "The <str> is fatal.".
             game.last_msg = PLNMSG_CAUGHT_IN_EXPLOSION;

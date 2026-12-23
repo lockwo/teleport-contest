@@ -242,13 +242,11 @@ export async function getbones() {
 
         // C ref: bones.c:760 — wizard "Unlink bones?" gate.  'n' (default) keeps
         // the file; 'y' deletes it.  Either way the bones stay loaded.
-        if (is_wizard()) {
-            if ((await y_n('Unlink bones?')) !== 'n') {
-                if (storage.removeItem) storage.removeItem(key);
-                else storage.setItem(key, '');
-            }
-        } else if (storage.removeItem) {
-            storage.removeItem(key);
+        if (!is_wizard() || await y_n('Unlink bones?') !== 'n') {
+            if (storage.removeItem) {
+                storage.removeItem(key);
+                if (game.historyRequest !== undefined) (game.unlinkedBones ??= []).push([key, blob]);
+            } else if (is_wizard()) storage.setItem(key, '');
         }
 
         // Commit the graft LAST (after both prompts) so the display kept showing

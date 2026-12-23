@@ -27,11 +27,11 @@ const DEFAULT_FG = 39;
 
 // C ref: win/tty/termcap.c:981 `hilites[CLR_GRAY] = nilstring` — tty never
 // emits an escape for gray (7) or NO_COLOR (8), so both are the default color.
-// With use_darkgray (on by default) CLR_BLACK prints as bright black
-// (006-nomux-capture.patch nomux_set_fg).
+// nomux_set_fg maps black to bright black when use_darkgray is on.
+// Otherwise nomux_capture_screen treats a zero foreground as the default.
 function colorToFg(color) {
+    if (color === 0) return game.flags?.use_darkgray === false ? DEFAULT_FG : 90;
     if (color === 7 || color === 8 || color < 0 || color > 15) return DEFAULT_FG;
-    if (color === 0 && game.flags?.use_darkgray !== false) return 90;
     return color < 8 ? 30 + color : 90 + (color - 8);
 }
 
@@ -84,9 +84,50 @@ function rowFirstMeaningfulCol(term, r, lastCol) {
 
 // Compression groups blanks by their full terminal rendition.
 const ANSI_RLE_MIN_RUN = 5;
-function blankStyle(cell) {
-    const attr = cell.attr | 0;
-    return `${attr}/${colorToFg(cell.color)}`;
+function blankRunEnd(row, start) {
+    const { attr, color } = row[start];
+    const fg = colorToFg(color);
+    let end = start + 1;
+    while (end < row.length && row[end].ch === ' '
+           && row[end].attr === attr && colorToFg(row[end].color) === fg) end++;
+    return end;
+}
+
+// The display has already mapped DEC graphics to Unicode. Snapshot the grid
+// directly, without encoding ANSI and parsing it back on every frame.
+const cellsByStyle = [];
+function recordedCell({ ch, color, attr }) {
+    const fg = colorToFg(color);
+    const chars = cellsByStyle[fg * 8 + attr] ??= new Map();
+    let cell = chars.get(ch);
+    if (!cell) {
+        color = fg === DEFAULT_FG ? 'default' : fg === 90 ? 8 : color;
+        chars.set(ch, cell = { ch, color, attr });
+    }
+    return cell;
+}
+
+const blank = recordedCell({ ch: ' ', color: 7, attr: 0 });
+const emptyScreen = Array(24).fill(Array(80).fill(blank));
+let lastScreen = emptyScreen;
+
+// Retained observations share cells and unchanged rows, never the live grid.
+export function snapshotCells(grid) {
+    if (!grid) return emptyScreen;
+    return lastScreen = grid.map((line, y) => {
+        const previous = lastScreen[y];
+        let row = previous;
+        for (let x = 0; x < line.length;) {
+            const end = line[x].ch === ' ' ? blankRunEnd(line, x) : x + 1;
+            const cell = end - x >= ANSI_RLE_MIN_RUN ? blank : recordedCell(line[x]);
+            for (; x < end; x++) {
+                if (cell === previous[x]) continue;
+                if (row === previous) row = previous.slice();
+                row[x] = cell;
+            }
+        }
+        return row;
+    });
 }
 
 /**
@@ -123,10 +164,7 @@ export function serializeGrid(term) {
             // paints nothing: an inverse/underlined blank run that long is
             // gone from the recording, so it must be gone from ours too.
             if (cell.ch === ' ') {
-                const key = blankStyle(cell);
-                let e = c + 1;
-                while (e <= lastCol && term.grid[r][e].ch === ' '
-                       && blankStyle(term.grid[r][e]) === key) e++;
+                const e = blankRunEnd(term.grid[r], c);
                 if (e - c >= ANSI_RLE_MIN_RUN) {
                     out += `\x1b[${e - c}C`;
                     c = e - 1;

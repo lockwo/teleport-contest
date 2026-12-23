@@ -23,7 +23,8 @@ import { on_qstart_level, ok_to_quest } from './questok.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { worm_known } from './worm.js';
 import { key2txt, displayed_corr_is_lit, mon_to_glyph_pub, render_map_to_grid, match_warn_of_mon, pline, topl_more, flush_screen, canspotself, useDECgraphics, obj_is_generic, remembered_glyph_otyp, remember_topl, yn_prompt_history, yn_cmdq_answer, yn_cmdq_save, displayed_doormask, symOverrideChar, symsetHighByte, wall_angle, page_topline_before_window, docrt, note_corner_window, apply_utf8_forget } from './display.js';
-import { decgfxMapChar, is_utf8_marker, glyph_parts } from './display.js';
+import { decgfxMapChar, is_utf8_marker, glyph_parts, glyph_to_cmap, symbol_overrides,
+         back_to_glyph, native_terrain_glyph } from './display.js';
 import { renderWindowScreen, dismiss_invent_screen, distant_name_pub, floor_object_name, doname_vague_quan, ice_descr, paintMenuLine } from './invent.js';
 import { observe_object } from './o_init.js';
 import { doextversion } from './version.js';
@@ -1123,6 +1124,8 @@ function showsym(idx, fallback) {
     // codes; no plain map character can equal them.
     if (idx >= SYM_OFF_P && idx < SYM_OFF_P + MAXPCHARS) {
         const c = idx - SYM_OFF_P;
+        const override = symbol_overrides()?.[LOADSYMS_PCHAR_NAMES[c]];
+        if (override) return override;
         const hb = symsetHighByte(LOADSYMS_PCHAR_NAMES[c]);
         if (hb != null) return String.fromCharCode(hb);
         if (useDECgraphics('S_pool') && DEC_REMAPPED.has(c))
@@ -1356,19 +1359,12 @@ function pg_glyph_is_body(g) {
 // back_to_glyph() can produce.
 function cmap_index_for(loc, x, y) {
     const t = loc.typ;
-    // The bridge squares change state while the hero cannot see them, and C reads the
-    // remembered glyph: a span/portcullis still drawn as the other state keeps that cmap.
-    if (loc.disp_ch != null) {
-        const memdot = loc.disp_ch === '.' || (loc.disp_ch === '~' && loc.disp_decgfx);
-        if (t === DOOR && loc.disp_ch === '#')
-            return loc.horizontal ? S_hcdbridge : S_vcdbridge;
-        if (t === DBWALL && memdot) return S_ndoor;
-        if (memdot && (((t === MOAT || t === LAVAPOOL) && loc.db_destroyed_span)
-                       || (t === DRAWBRIDGE_UP
-                           && ((loc.drawbridgemask & DB_UNDER) === DB_MOAT
-                               || (loc.drawbridgemask & DB_UNDER) === DB_LAVA))))
-            return loc.horizontal ? S_hodbridge : S_vodbridge;
-        if (t === DRAWBRIDGE_DOWN && (loc.disp_ch === '}' || loc.disp_ch === '`')) return S_pool;
+    // The glyph, not the character, records the original door orientation
+    // and the last state of a drawbridge or its span.
+    if (loc.remembered_glyph?.ch === loc.disp_ch) {
+        const cmap = glyph_to_cmap(loc.glyph);
+        if (is_cmap_drawbridge(cmap) || (cmap >= S_ndoor && cmap < S_bars)
+            || cmap === S_pool || cmap === S_lava) return cmap;
     }
     if (t === STONE || t === SCORR) return S_stone;
     if (t === DBWALL) return loc.horizontal ? S_hcdbridge : S_vcdbridge;
@@ -2132,6 +2128,17 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
 
     if (looked) {
         glyph = pg_glyph_at(cc.x, cc.y);
+        // API.md §4: the landmark changes lookat's explanation, not the
+        // native symbol or the other things that share it.
+        if (glyph.kind === 'cmap' && game.level.mapDescriptions?.[`${cc.x},${cc.y}`]) {
+            need_to_look = true;
+            const loc = game.level.at(cc.x, cc.y);
+            if (loc.glyph === back_to_glyph(cc.x, cc.y) || (loc.typ === ROOM && glyph.cmap === S_darkroom)) {
+                const native = native_terrain_glyph(loc, cc.x, cc.y);
+                glyph.sym = native.ch;
+                glyph.dec = native.dec;
+            }
+        }
         sym = glyph.sym;
         /* C ref: symbols.c:638 — a Handling UTF8 symset's U+ entries become
            custom glyph representations only; gs.showsyms[] (the ttychar compared
@@ -2299,15 +2306,10 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
            explosions; skip all of those */
         if (!x_str) continue;
 
-        /* A DECgraphics-drawn cmap cell carries the symset's own code for that
-           entry (altar \xfb), which this port stores as the bare char ('{'):
-           it matches the entries the symset gives that code (pool, water, lava
-           and wall of lava all \xe0), never an unmapped fountain or sink. */
-        if (looked && glyph?.dec
-            ? (cmap_symset_remapped(alt_i) && cmap_symset_remapped(glyph.cmap)
-               && showsym(alt_i + SYM_OFF_P, '') === showsym(glyph.cmap + SYM_OFF_P, ''))
-            : sym === (looked ? showsym(alt_i + SYM_OFF_P, defsyms[alt_i].sym)
-                              : defsyms[alt_i].sym)) {
+        // Compare tty bytes, including aliases such as S_darkroom using
+        // S_room's symbol even when that symbol is a DEC graphics byte.
+        if (sym === (looked ? showsym(alt_i + SYM_OFF_P, defsyms[alt_i].sym)
+                           : defsyms[alt_i].sym)) {
             /* check if dark part of a room was already included above */
             if (alt_i === S_darkroom && glyph && pg_glyph_is_nothing(glyph)) continue;
 

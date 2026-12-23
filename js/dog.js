@@ -17,6 +17,7 @@ import { finish_meating } from './dogmove.js';
 import { set_apparxy } from './monmove.js';
 import { enexto_gpflags } from './teleport.js';
 import { m_at, set_msg_mon, newsym } from './display.js';
+import { s_suffix } from './hacklib.js';
 
 export const PM_LITTLE_DOG = 16;
 export const PM_KITTEN = 32;
@@ -1206,7 +1207,7 @@ export async function keepdogs(pets_only, leftAt = null) {
             /* can happen if the quest leader ejects you while a leashed pet
                isn't next to you */
             paint_departed();
-            await pline(`${await Monnam_shared(mtmp)}'s leash goes slack.`);
+            await pline(`${s_suffix(await Monnam_shared(mtmp))} leash goes slack.`);
             const { m_unleash } = await import('./apply.js');
             await m_unleash(mtmp, false);
         }

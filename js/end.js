@@ -561,6 +561,7 @@ async function done(how) {
         // C ref: end.c really_done():1167-1168 — latch before disclosure.
         game.iflags.at_night = night();
         game.iflags.at_midnight = midnight();
+        (await import('./insight.js')).record_final_achievements(how === ASCENDED);
         if (game.moves <= 1 && how < PANICKED && !stopprint) {
             const { currency } = await import('./invent.js');
             await d.update_topl(`Do not pass Go.  Do not collect 200 ${currency(200)}.`);

@@ -370,8 +370,11 @@ export function known_vibrating_square_at(x, y) {
 // the symbol tests of its DOOR, EXPLORE and INTERESTING arms.  EXPLORE's
 // unexplored-neighbour test and INTERESTING's known_vibrating_square_at()
 // are the caller's.
+export function gloc_is_door(sym) {
+    return sym === S_ndoor || is_cmap_door(sym) || is_cmap_drawbridge(sym);
+}
 export function gloc_cmap_class(sym) {
-    const door = is_cmap_door(sym) || is_cmap_drawbridge(sym) || sym === S_ndoor;
+    const door = gloc_is_door(sym);
     return {
         door,
         explore: door || is_cmap_room(sym) || is_cmap_corr(sym),

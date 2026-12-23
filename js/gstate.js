@@ -46,6 +46,8 @@ export function svc_context_run() {
     if (!c) return 0;
     return c.run || (c.run_leftover8 ? 8 : 0) || c.stale_run || c.cmd_stale_run || 0;
 }
+// The T: counter on the status line moved since `moves_before` (a run or travel shows it only at its end).
+export const time_shown_changed = (moves_before) => game.flags?.time && !svc_context_run() && game.moves !== moves_before;
 
 // Late-bound entry points for modules that cannot be `import`ed from their
 // caller without reordering ESM evaluation.  js/light.js registers

@@ -1195,6 +1195,9 @@ export function rndmonst() {
 // is the maximum G_FREQ value seen within each class.
 let mongen_order = null;
 let mclass_maxf = null;
+// Sorting captures the erinys difficulty at the first mkclass(), not the
+// hero's current alignment abuse. Rewind that first use along with the turn.
+undo_vars(() => [mongen_order, mclass_maxf], (v) => [mongen_order, mclass_maxf] = v);
 register_process_static(() => {
     // C rebuilds this order in each process. adj_erinys() can change the
     // difficulty used when the preceding process first sorted the table.

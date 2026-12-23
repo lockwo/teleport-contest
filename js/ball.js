@@ -17,8 +17,7 @@
 import { game, register_process_static } from './gstate.js';
 import { in_out_region } from './region.js';
 import { rn2 } from './rng.js';
-import { newsym, object_glyph, You_feel, m_at } from './display.js';
-import { remember_glyph, seen_obj_to_glyph } from './display.js';
+import { newsym, You_feel, m_at, remember_glyph, remembered_cell, seen_obj_to_glyph } from './display.js';
 import { Blind } from './vision.js';
 import { place_object, remove_object } from './mkobj.js';
 import { t_at, reset_utrap } from './trap.js';
@@ -109,16 +108,13 @@ function movobj(obj, ox, oy) {
     newsym(ox, oy);
 }
 
-// This port stores C's `levl[x][y].glyph` map memory as loc.remembered_glyph
-// (drawn) and loc.glyph (its glyph number), which u.bglyph/u.cglyph carry as
-// the cell's `glyph`.
-function memGlyph(x, y) {
-    const loc = at(x, y), rg = loc?.remembered_glyph;
-    if (rg) rg.glyph = loc.glyph;
-    return rg ?? null;
+// u.bglyph and u.cglyph hold glyph numbers, not painted cells. A stair's
+// appearance depends on the square, and the symbol set can change in play.
+const memGlyph = (x, y) => at(x, y)?.glyph;
+function setMemGlyph(x, y, glyph) {
+    const loc = at(x, y);
+    if (loc) remember_glyph(loc, remembered_cell(glyph, x, y), glyph);
 }
-function setMemGlyph(x, y, g) { const loc = at(x, y); if (loc) remember_glyph(loc, g, g?.glyph); }
-const objMemGlyph = (obj) => ({ ...object_glyph(obj), glyph: seen_obj_to_glyph(obj) });
 
 // C ref: ball.c move_bc(before, control, ballx, bally, chainx, chainy).
 // Non-blind: "we need to pick up the ball and chain before the hero moves, then
@@ -153,7 +149,7 @@ export async function move_bc(before, control, ballx, bally, chainx, chainy) {
                     // C: map_object(uchain, 0) — the chain is now the top of
                     // the pile the hero is still feeling.
                     if (u.bc_felt & BC_CHAIN)
-                        setMemGlyph(uchain.ox, uchain.oy, objMemGlyph(uchain));
+                        setMemGlyph(uchain.ox, uchain.oy, seen_obj_to_glyph(uchain));
                     else setMemGlyph(uball.ox, uball.oy, u.bglyph);
                 }
                 u.bc_felt &= ~BC_BALL;
@@ -167,7 +163,7 @@ export async function move_bc(before, control, ballx, bally, chainx, chainy) {
                     setMemGlyph(uchain.ox, uchain.oy, u.cglyph);
                 } else if (u.bc_order === BCPOS_CHAIN) {
                     if (u.bc_felt & BC_BALL)
-                        setMemGlyph(uball.ox, uball.oy, objMemGlyph(uball));
+                        setMemGlyph(uball.ox, uball.oy, seen_obj_to_glyph(uball));
                     else setMemGlyph(uchain.ox, uchain.oy, u.cglyph);
                 }
                 u.bc_felt &= ~BC_CHAIN;

@@ -49,7 +49,7 @@ import { find_misc, use_misc, searches_for_item, find_offensive,
     use_offensive as muse_use_offensive } from './muse.js';
 import {
     COLNO, ROWNO, MTSZ, BOLT_LIM, DOOR, ROOM, D_CLOSED, D_LOCKED, D_BROKEN,
-    D_ISOPEN, D_NODOOR, D_TRAPPED,
+    D_ISOPEN, D_NODOOR, D_TRAPPED, D_WARNED,
     IS_OBSTRUCTED, IS_DOOR, IS_POOL, IS_LAVA, isok, OBJ_AT, is_pit,
     IS_STWALL, IS_WALL, IS_TREE, IS_ROOM, W_NONPASSWALL, ALLOW_DIG,
     ARROW_TRAP, DART_TRAP, ROCKTRAP, SQKY_BOARD, BEAR_TRAP, LANDMINE,
@@ -1481,13 +1481,13 @@ async function watch_on_duty(mtmp) {
     const loc = at ? game.level?.at(at.x, at.y) : null;
     if (at && loc && IS_DOOR(loc.typ) && (loc.doormask & D_LOCKED)) {
         if (couldsee(mtmp.mx, mtmp.my)) {
-            const D_WARNED = 0x10;   // C ref: rm.h
-            if ((loc.looted | 0) & D_WARNED) {
+            // rm.h: D_WARNED is the trapped bit in the same door mask.
+            if (loc.doormask & D_WARNED) {
                 await mon_yells(mtmp, "Halt, thief!  You're under arrest!");
                 await angry_guards(!!Deaf_hero());
             } else {
                 await mon_yells(mtmp, 'Hey, stop picking that lock!');
-                loc.looted = (loc.looted | 0) | D_WARNED;
+                loc.doormask |= D_WARNED;
             }
             await stop_occupation();
         }
@@ -2015,6 +2015,20 @@ function hideunder_decide(mtmp) {
     return { undetected, seenmon, seenobj, seenlocomo };
 }
 
+// restore.c getlev() rechecks hiders after reading the floor. Stored
+// levels are also read during a save. Scope the synchronous decision to
+// the level being loaded, without drawing it over the current one.
+function restore_monster_cover(mon, level) {
+    if (mon === game.u?.usteed || !hides_under_pm(mon.data)) return;
+    const current = game.level;
+    try {
+        game.level = level;
+        mon.mundetected = Number(hideunder_decide(mon).undetected);
+    } finally {
+        game.level = current;
+    }
+}
+
 // Commit the decision and publish the glyph only when hiding changed.
 // A caller announcing the change may already have stored the new flag.
 function hideunder_settle(mtmp, d, oldUndetected = mtmp.mundetected) {
@@ -2079,6 +2093,7 @@ function hideunder_hero_decide() {
     return undetected;
 }
 hooks.hideunder = hideunder;
+hooks.restore_monster_cover = restore_monster_cover;
 hooks.maybe_unhide_at = maybe_unhide_at;
 
 // C ref: trap.c floor_trigger(ttyp) — traps that only fire on a creature

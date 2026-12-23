@@ -2488,6 +2488,9 @@ async function moveloop_core_body() {
         while (g.context._m_seen) await rhack(0);
     }
 
+    // History navigation and a cancelled # prompt aren't moves. In particular
+    // they must not run a deferred transfer or ask for input from end_turn.
+    if (g.historyRequest) return;
     if (!g.extensions?.modules.length) await post_command_goto();
 
     // C ref: allmain.c:541 — `if (gv.vision_full_recalc) vision_recalc(0);`

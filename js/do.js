@@ -68,7 +68,7 @@ import { COLNO, ROWNO, ROOM, CORR, AIR, LR_DOWNTELE, LR_UPTELE, STRAT_WAITFORU,
          MIGR_EXACT_XY, DISMOUNT_FELL, I_SPECIAL, TIMEOUT, INTRINSIC, W_ARTI, LEVITATION, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, TT_BURIEDBALL } from './const.js';
 import { docrt, flush_screen, pline, You_hear, update_topl, urgent_topl, topl_more, y_n, newsym,
          display_nhwindow_message,
-         see_nearby_objects, reglyph_remembered_darkroom, map_location, m_at,
+         see_nearby_objects, reglyph_darkroom, map_location, m_at,
          capture_screen_for_level_change, note_departing_glyph_writes, freeze_screen_for_level_change,
          thaw_screen_for_level_change, Deaf_hero, Hallucination_u, You_feel, You_see, stairway_at } from './display.js';
 import { remember_topl } from './display.js';
@@ -934,7 +934,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // C ref: do.c:1715 reglyph_darkroom() — right after the level is (re)loaded
     // and BEFORE the hero is placed: u_on_newpos()'s map_location() memory of
     // the arrival square must survive it.
-    reglyph_remembered_darkroom();
+    reglyph_darkroom();
 
     // C ref: do.c:1720 flush_screen(-1) — from here on map/status flushes are
     // postponed until docrt(), so the tty keeps showing the departing level.
