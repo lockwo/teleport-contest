@@ -32,7 +32,7 @@ import { paintMenuLine } from './invent.js';
 import { display_file } from './pager.js';
 import { MENU_TRADITIONAL, MENU_COMBINATION, Is_rogue_level } from './const.js';
 import { OPTMENUHELP } from './pager_data.js';
-import { color_attr_to_str } from './coloratt.js';
+import { attr2attrname, color_attr_to_str } from './coloratt.js';
 import * as OPTS from './options.js';
 import { OPT_MENU_DRIVER, handler_number_pad,
          handler_autounlock, autounlock_val, handler_autopickup_exception,
@@ -42,6 +42,7 @@ import { status_version_str } from './botl.js';
 import { PERMINV_MODE_DESCR } from './options.js';
 import { mungspaces } from './hacklib.js';
 import { get_sortdisco } from './o_init.js';
+import { set_vanq_order, vanqorders } from './insight.js';
 
 // C ref: dat/symbols "Handling:" lines per symset `start:` block — game.symset
 // (jsmain.js) stores only the selected symset NAME (no handling struct, unlike
@@ -621,6 +622,10 @@ const OPT_VALUE = {
     sortloot: () => ({ n: 'none', l: 'loot', f: 'full' }[lowFirst(game.flags?.sortloot, 'l')] || 'loot'),
     // optfn_sortdiscoveries() get_val: get_sortdisco() (o_init.c).
     sortdiscoveries: () => get_sortdisco('', false),
+    sortvanquished: () => {
+        const [key, desc] = vanqorders[game.flags.vanq_sortmode | 0];
+        return `${key}: ${desc}`;
+    },
     // optfn_statushilites() get_val.
     statushilites: () => {
         const d = game.iflags?.hilite_delta | 0;
@@ -632,6 +637,7 @@ const OPT_VALUE = {
     // optfn_menu_headings()/optfn_menu_objsyms() get_val: color_attr_to_str(&iflags.menu_headings) / objsymvals[iflags.menuobjsyms].nam.
     menu_headings: () => color_attr_to_str(game.iflags?.menu_headings || { attr: 7, color: 8 }).replace(/ /g, '-'),
     menu_objsyms: () => ['none', 'headers', 'entries', 'both', 'conditional', 'one-or-other'][game.iflags?.menuobjsyms ?? 4],
+    petattr: () => attr2attrname(game.iflags.wc2_petattr),
     // optfn_paranoid_confirmation() get_val: flags.paranoia_bits (default PRAY|SWIM|TRAP).
     paranoid_confirmation: () => paranoid_confirmation_val(game.flags?.paranoia_bits ?? 0x0c20,
                                                             !!(game.flags?.debug || game.wizard)),
@@ -1386,16 +1392,11 @@ async function dosetSimpleLoop() {
         let pick = null;
         let cancelled = false;
         let count = 0;
-        // C ref: wintty.c process_menu_window() MENU_SEARCH: the "Search for:"
-        // getlin ends by clearing WIN_MESSAGE (the title row) and a ^P history
-        // window opened from it is erased with docorner(); nothing repaints
-        // the page until it changes.
-        let searchSnap = null;
-
-        // select_menu(PICK_ONE): show the current page and read one response.
+        // process_menu_window(): getlin clears the top line and ^P may cover
+        // other rows. Only a page change repaints them.
+        let blankTop = false;
         for (;;) {
-            renderSimpleMenuPage(pages[page], page, npages);
-            if (searchSnap) searchSnap.forEach((r, y) => r.forEach((cell, x) => Object.assign(disp().grid[y][x], cell)));
+            if (!blankTop) renderSimpleMenuPage(pages[page], page, npages);
             game._modal_screen = 'optmenu';
             let c = await nhgetch();
             delete game._modal_screen;
@@ -1422,21 +1423,22 @@ async function dosetSimpleLoop() {
             if (c === 27) { cancelled = true; break; }    // ESC: cancel
             if (c === 13 || c === 10) break;              // <return>: finish, no pick
             if (ch === ' ') {                             // space: next page, else finish
-                if (page < npages - 1) { page++; searchSnap = null; continue; }
+                if (page < npages - 1) { page++; blankTop = false; continue; }
                 break;
             }
-            if (ch === '>') { if (page < npages - 1) { page++; searchSnap = null; } continue; }
-            if (ch === '<') { if (page > 0) { page--; searchSnap = null; } continue; }
+            if (ch === '>') { if (page < npages - 1) { page++; blankTop = false; } continue; }
+            if (ch === '<') { if (page > 0) { page--; blankTop = false; } continue; }
             // C ref: process_menu_window() MENU_FIRST_PAGE '^' / MENU_LAST_PAGE '|'
-            if (ch === '^') { if (page !== 0) { page = 0; searchSnap = null; } continue; }
-            if (ch === '|') { if (page !== npages - 1) { page = npages - 1; searchSnap = null; } continue; }
+            if (ch === '^') { if (page !== 0) { page = 0; blankTop = false; } continue; }
+            if (ch === '|') { if (page !== npages - 1) { page = npages - 1; blankTop = false; } continue; }
             // C ref: wintty.c:1700-1730 — PICK_ONE searches every menu page
             // and immediately selects the first matching entry.
             if (ch === ':') {
                 const { hooked_tty_getlin, pmatchi } = await import('./extcmd-handlers.js');
+                const { cursorCol, cursorRow } = disp();
                 const reply = await hooked_tty_getlin('Search for:', null);
-                clearRow(disp(), 0, 0);
-                searchSnap = disp().grid.map((r) => r.map((cell) => ({ ...cell })));
+                disp().setCursor(cursorCol, cursorRow);
+                blankTop = true;
                 if (!reply || reply[0] === '\x1b') continue;
                 pick = items.find(it => it.selectable
                     && pmatchi(`*${reply}*`, `${it.sel} - ${it.body}`));
@@ -1745,12 +1747,11 @@ async function dosetPass(skiphelp) {
         } else if (e.name === 'sortvanquished') {
             // C ref: options.c optfn_sortvanquished() do_handler.
             await runOptionsHandler(async () => {
-                const { set_vanq_order, vanqorders } = await import('./insight.js');
                 const prev = game.flags.vanq_sortmode | 0;
                 await set_vanq_order(true);
                 const cur = game.flags.vanq_sortmode | 0;
                 await pline(`'sortvanquished' ${cur === prev ? 'not changed, still'
-                    : 'changed to'} "${vanqorders[cur][0]}: ${vanqorders[cur][1]}".`);
+                    : 'changed to'} "${OPT_VALUE.sortvanquished()}".`);
             });
         } else if (FULL_MENU_HANDLERS[e.name]) {
             // C ref: options.c doset() -- `allopt[k].has_handler` compounds

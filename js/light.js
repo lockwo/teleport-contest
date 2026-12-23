@@ -332,33 +332,42 @@ function delete_ls(ls) {
     }
 }
 
+// A camera flash carries its location instead of an object reference.
+function light_location(ls) {
+    if (ls.type === LS_MONSTER) return get_mon_location(ls.id, 0);
+    return ls.range ? get_obj_location(ls.id, 0) : ls;
+}
+
+// Blindness removes TEMP_LIT from the hero's view, not light from the map.
+// Query the current position without rebuilding vision or consuming a draw.
+export function mobile_light_at(x, y) {
+    for (const ls of game.level.light_base ?? []) {
+        const src = light_location(ls);
+        if (!src) continue;
+        const dy = Math.abs(src.y - y);
+        if (dy > ls.range || Math.abs(src.x - x) > circle_data[circle_start[ls.range] + dy]) continue;
+        if (u_at(src.x, src.y) && !game.vision_full_recalc
+            ? game.viz_array[y][x] & COULD_SEE : clear_path(src.x, src.y, x, y)) return true;
+    }
+    return false;
+}
+
 // C ref: light.c:168 do_light_sources(cs_rows) — mark locations temporarily lit
 // by mobile light sources.  cs_rows is the COULD_SEE bitmap vision_recalc() is
 // filling in (one row array per y).
 export function do_light_sources(cs_rows) {
     let at_hero_range = 0;
 
-    for (const ls of light_base().slice()) {
+    for (const ls of light_base()) {
         ls.flags &= ~LSF_SHOW;
 
         /* Check for moved light sources. */
         // C's get_obj_location()/get_mon_location() write <0,0> into ls->{x,y}
         // when they fail, so the failure path clears the position too.
-        if (ls.type === LS_OBJECT) {
-            if (ls.range === 0) { /* camera flash; caller has set ls.{x,y} */
-                ls.flags |= LSF_SHOW;
-            } else {
-                const loc = get_obj_location(ls.id, 0);
-                ls.x = loc ? loc.x : 0;
-                ls.y = loc ? loc.y : 0;
-                if (loc) ls.flags |= LSF_SHOW;
-            }
-        } else if (ls.type === LS_MONSTER) {
-            const loc = get_mon_location(ls.id, 0);
-            ls.x = loc ? loc.x : 0;
-            ls.y = loc ? loc.y : 0;
-            if (loc) ls.flags |= LSF_SHOW;
-        }
+        const loc = light_location(ls);
+        ls.x = loc ? loc.x : 0;
+        ls.y = loc ? loc.y : 0;
+        if (loc) ls.flags |= LSF_SHOW;
 
         /* minor optimization: don't bother with duplicate light sources
            at hero */

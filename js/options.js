@@ -6712,10 +6712,7 @@ export function next_opt(datawin, str) {
     }
 }
 
-// C ref: options.c show_menu_controls() -- used by cmd.c '?i' (dolist TRUE) and
-// pager.c '?k' (dolist FALSE).  js/pager.js domenucontrols() renders the '?k'
-// half directly into its own line list; this is the options.c function itself,
-// writing through putstr() into a window.
+// C options.c show_menu_controls(): key bindings list or menu help.
 export function show_menu_controls(win, dolist) {
     const hardcoded = [
         ['Return', 'Accept current choice(s) and dismiss menu'],

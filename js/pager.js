@@ -458,24 +458,6 @@ function keylistPutcmds(lines, keymap, keysUsed, docount, incl, excl) {
     return count;
 }
 
-// options.c default_menu_cmd_info[] with the default menu command keys (the
-// MENU_* constant chars) and options.c show_menu_controls(win, TRUE) layout.
-const MENU_CMD_INFO = [
-    ['>', 'Go to next page'], ['<', 'Go to previous page'],
-    ['^', 'Go to first page'], ['|', 'Go to last page'],
-    ['.', 'Select all items in entire menu'], ['@', 'Invert selection for all items'],
-    ['-', 'Unselect all items in entire menu'], [',', 'Select all items on current page'],
-    ['~', "Invert current page's selections"], ['\\', 'Unselect all items on current page'],
-    [':', 'Search and invert matching items'],
-];
-const MENU_CTRL_HARDCODED = [
-    ['Return', 'Accept current choice(s) and dismiss menu'],
-    ['Enter', 'Same as Return'],
-    ['Space', 'If not on last page, advance one page;'],
-    ['     ', 'when on last page, treat like Return'],
-    ['Escape', 'Cancel menu without making any choice(s)'],
-];
-
 async function dokeylist() {
     const wizard = !!game.flags?.debug;
     const keymap = buildKeymap();
@@ -561,40 +543,11 @@ async function dokeylist() {
     await display_text_window(lines);
 }
 
-// domenucontrols() — "List menu control keys." ('?l').  C ref: pager.c
-// domenucontrols() -> options.c show_menu_controls(win, FALSE): a two-column
-// "Whole Menu / Current Page" table of the default menu command keys, then the
-// hardcoded Return/Enter/Space/Escape entries.  All keys are the get_menu_cmd_key
-// defaults (the MENU_* constant chars); has_menu_shift is off for tty so the
-// "Pan view" rows are omitted.
+// C pager.c domenucontrols(): show the current bindings, as in dokeylist().
 async function domenucontrols() {
     const lines = [];
-    const mcFmt = (a, b, c) => padLeft(a, 8) + '     ' + padRight(b, 6) + ' ' + c;
-    const mcAlt = (a, b, c) => padLeft(a, 9) + '  ' + padRight(b, 6) + ' ' + c;
-    const vc = (ch) => visctrl(ch.charCodeAt(0));
-
-    lines.push('Menu control keys:');
-    lines.push('');
-    lines.push(mcAlt('', 'Whole', 'Current'));
-    lines.push(mcAlt('', ' Menu', ' Page'));
-    lines.push(mcFmt('Select', vc('.'), vc(',')));
-    lines.push(mcFmt('Invert', vc('@'), vc('~')));
-    lines.push(mcFmt('Deselect', vc('-'), vc('\\')));
-    lines.push('');
-    lines.push(mcFmt('Go to', vc('>'), 'Next page'));
-    lines.push(mcFmt('', vc('<'), 'Previous page'));
-    lines.push(mcFmt('', vc('^'), 'First page'));
-    lines.push(mcFmt('', vc('|'), 'Last page'));
-    lines.push('');
-    lines.push(mcFmt('Search', vc(':'),
-        'Exter a target string and invert all matching entries'));
-    lines.push('');
-    // hardcoded[]: fmt "%9s  %-8s %s"; first row prefixed "Other ", then blank.
-    let arg = 'Other ';
-    for (const [k, d] of MENU_CTRL_HARDCODED) {
-        lines.push(padLeft(arg, 9) + '  ' + padRight(k, 8) + ' ' + d);
-        arg = '';
-    }
+    const { show_menu_controls } = await import('./options.js');
+    show_menu_controls({ lines }, false);
     await display_text_window(lines);
 }
 
@@ -623,7 +576,7 @@ function buildHelpItems() {
 // C ref: win/tty/wintty.c tty_end_menu()/tty_display_nhwindow() — a single-page
 // NHW_MENU overlay.  The window width cw->cols = max over items of
 // (strlen(item)+2) [item = "<accel> - <body>"] and of the "(end) " morestr; the
-// overlay column offx = max(10, COLNO - cols - 1).  The prompt "Select one
+// overlay starts no farther right than halfway across.  The prompt "Select one
 // item:" is prepended as a blank line + the title (both non-selectable).  Each
 // row is drawn as a leading space at column offx followed by the item text at
 // offx+1; the "(end) " footer sits on the row just past the last item with the
@@ -659,7 +612,7 @@ export async function dohelp() {
     let maxcol = 0;
     for (const ln of lines) maxcol = Math.max(maxcol, ln.text.length + 2);
     maxcol = Math.max(maxcol, '(end) '.length);
-    let offx = Math.max(10, COLS - maxcol - 1);
+    let offx = Math.min(COLS / 2, COLS - maxcol - 1);
     if (offx < 0) offx = 0;
     // tty_display_nhwindow(): `|| !iflags.menu_overlay` forces full screen.
     if ((game.flags?.menu_overlay ?? game.iflags?.menu_overlay) === false) offx = 0;
@@ -776,8 +729,8 @@ function menu_group_accels(items, pick_one) {
 // C ref: process_menu_window() with cw->how == PICK_ONE, for a menu that fits
 // on one page (cw->npages == 1, which is every menu this drives).  `items` is
 // the add_menu() order; entries with no `ch` are add_menu_str() headers.
-// `render` redraws the window and parks the cursor after the morestr, which is
-// what C's "just put the cursor back" else-branch does on every re-read.
+// Draw once. A search can erase part of the window; C puts the cursor back
+// at the morestr, but does not repaint the page underneath it.
 // Returns the selected entry's a_char, or null when the menu was cancelled or
 // committed with nothing picked.
 export async function menu_select_pick_one(items, render) {
@@ -792,16 +745,11 @@ export async function menu_select_pick_one(items, render) {
     const resp_len = resp.length;
     resp += ' ' + '0123456789\x1b\n\r' + mapped_menu_cmds() + default_menu_cmds;
 
+    render(items);
     let counting = false, count = 0, reset_count = true;
-    // C ref: getline.c hooked_tty_getlin() ends with clear_nhwindow(WIN_MESSAGE), which wipes the menu's own
-    // title row; process_menu_window()'s non-redraw arm only parks the cursor again, so a "Search for:" that
-    // picked nothing leaves row 0 blank until something repaints the page.
-    let blankTop = false;
     for (;;) {
         if (reset_count) { counting = false; count = 0; } else reset_count = true;
 
-        render(items);
-        if (blankTop) { const d = game.nhDisplay; for (let x = 0; x < d.cols; x++) d.setCell(x, 0, ' ', 0, 0); }
         const raw = await xwaitforspace(resp);
 
         // MENU_EXPLICIT_CHOICE: a selector/group key keeps its own meaning even
@@ -836,9 +784,10 @@ export async function menu_select_pick_one(items, render) {
                           || morc === MENU_UNSELECT_ALL || morc === MENU_INVERT_ALL))
             continue;                    // PICK_ANY-only, or nothing selected
         if (!explicit && morc === MENU_SEARCH) {
+            const { cursorCol, cursorRow } = disp();
             const picked = await menu_search_pick_one(items);
             if (picked) return picked;
-            blankTop = true;
+            disp().setCursor(cursorCol, cursorRow);
             continue;
         }
 
@@ -861,12 +810,12 @@ export async function menu_select_pick_one(items, render) {
 // then the first entry whose displayed string matches "*<reply>*" (pmatchi, so
 // case-insensitively) is selected and PICK_ONE finishes.
 async function menu_search_pick_one(items) {
-    const { hooked_tty_getlin } = await import('./extcmd-handlers.js');
+    const { hooked_tty_getlin, pmatchi } = await import('./extcmd-handlers.js');
     const reply = await hooked_tty_getlin('Search for:', null);
     if (!reply || reply[0] === '\x1b') return null;
-    const needle = reply.toLowerCase();
+    const pattern = `*${reply}*`;
     for (const it of items)
-        if (it.ch && (it.str || '').toLowerCase().indexOf(needle) >= 0)
+        if (it.ch && pmatchi(pattern, it.str))
             return it.ch;
     return null;
 }
@@ -1251,8 +1200,8 @@ export function pg_glyph_at(x, y) {
         // unseen monster changed), object_from_map() finds no matching sobj_at()
         // and mksobj()s a stand-in of the glyph's type.
         const orem = loc.remembered_glyph;
-        if (og && og.ch === sym && !Hallucination_u() && orem?.objotyp
-            && orem.ch === sym && orem.objotyp !== otmp.otyp)
+        // The remembered type can itself be a hallucination restored from a save.
+        if (og && og.ch === sym && orem?.objotyp && orem.ch === sym && orem.objotyp !== otmp.otyp)
             return { kind: 'object', obj: null, otyp: remembered_glyph_otyp(orem),
                      corpsenm: orem.corpsenm, sym, x, y };
         if (og && og.ch === sym)

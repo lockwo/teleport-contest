@@ -2097,8 +2097,7 @@ function look_at_object_here(x, y, describing = false) {
     // object type than the one lying here now (same display character, e.g.
     // a rock later replaced by a flint stone out of sight), object_from_map()
     // finds no matching sobj_at() and mksobj()s a stand-in of the glyph's type.
-    if (describing && !game.u?.uhallu && hrem?.objotyp && hrem.ch === loc.disp_ch
-        && hrem.objotyp !== obj.otyp)
+    if (describing && hrem?.objotyp && hrem.ch === loc.disp_ch && hrem.objotyp !== obj.otyp)
         return look_at_object(x, y, { kind: 'object', obj: null,
                                       otyp: remembered_glyph_otyp(hrem),
                                       corpsenm: hrem.corpsenm, x, y });
@@ -3910,7 +3909,7 @@ function render_whatis_menu(items) {
 
     for (let i = 0; i < lines.length; i++) {
         blankCols(i);
-        if (lines[i].text) disp.putstr(textCol, i, lines[i].text, lines[i].color ?? NO_COLOR, lines[i].attr || 0);
+        if (lines[i].text) paintMenuLine(disp, textCol, i, lines[i], true);
     }
     const moreRow = lines.length;
     blankCols(moreRow);

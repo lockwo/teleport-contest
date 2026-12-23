@@ -80,6 +80,7 @@ import * as sp from './sp_lev.js';
 import * as symbols from './symbols.js';
 import * as sel from './selvar.js';
 import * as vision from './vision.js';
+import { mobile_light_at } from './light.js';
 import * as teleport from './teleport.js';
 import * as dungeon from './dungeon.js';
 import * as invent from './invent.js';
@@ -177,7 +178,8 @@ export function configureExtensions(records = []) {
         return { ...manifest, files, record, enabled: false };
     });
     game.moduleState = {};
-    game.extensions = { choices, modules: [], objects: [], monsters: [], listeners: new Map(),
+    // The display uses native symbols even when no optional content is enabled.
+    game.extensions = { choices, symbols, modules: [], objects: [], monsters: [], listeners: new Map(),
         builders: new Map(), types: new Map(), generation: ++moduleGeneration };
     selectExtensions();
 }
@@ -353,7 +355,6 @@ export async function loadExtensions() {
     game.extensionModules = enabled.map(c => c.record);
     if (enabled.length) {
         host.matchColor = match_str2clr;
-        host.symbols = symbols;
         sp.bind_sp_lev_externs({ fixup_special, def_char_to_monclass: monClass,
             oname: invent.oname, artifact_exists: artifactModule.artifact_exists, delete_contents,
             mdrop_special_objs, bury_an_obj, vampshifted, rndmonnum: mkobj.rndmonnum });
@@ -514,7 +515,7 @@ function extensionAPI(mod) {
     };
     api.map.isLit = (x, y) => {
         coordinate(x, y);
-        return !!game.level.at(x, y).lit || !!(game.viz_array?.[y]?.[x] & C.TEMP_LIT);
+        return !!game.level.at(x, y).lit || mobile_light_at(x, y);
     };
     api.map.setDescription = async (x, y, text, color, glyph) => {
         if (text === null && (color != null || glyph != null)) throw new TypeError('Cleared description has overrides');
@@ -998,7 +999,7 @@ export function toObjectView(obj) {
     if (!obj) return null;
     const type = objects[obj.otyp];
     return { oid: obj.o_id, id: type.name, type: type.mod_id ?? type.name,
-        quantity: obj.quan, class: game.extensions.symbols.def_oc_syms[type.oclass].sym,
+        quantity: obj.quan, class: symbols.def_oc_syms[type.oclass].sym,
         material: C.materialnm[type.material] ?? 'mysterious',
         called: obj.oextra?.oname ?? null, eroded: obj.oeroded || 0,
         artifact: artifactModule.artilist[obj.oartifact]?.mod_id ?? null, locked: !!obj.olocked, broken: !!obj.obroken };
@@ -1103,7 +1104,7 @@ function descriptionKey(x, y, text, color, glyph) {
     if (text !== null && (typeof text !== 'string' || !text.length || text.length > 160 || /[\0\r\n]/.test(text)))
         invalid('map description');
     if (color != null) extensionColor(color);
-    const symbols = game.extensions.symbols, symbol = symbols[glyph];
+    const symbol = symbols[glyph];
     if (glyph != null && (typeof glyph !== 'string' || !/^[!-~]$/.test(glyph)
         && !(glyph.startsWith('S_') && Number.isInteger(symbol) && symbol >= 0 && symbol < symbols.MAXPCHARS)))
         invalid('map description glyph');
