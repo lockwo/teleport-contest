@@ -3698,7 +3698,7 @@ function _botConditions() {
 // botl_lines() are called synchronously from many hot rendering call sites,
 // so making the whole chain async to allow a per-call dynamic import isn't
 // practical either — instead, warm this cache ONCE via warmupBotlStatusFns()
-// (called from jsmain.js's runSegment() before any game logic runs).
+// (called by NethackGame.start() for every entry point).
 let _botlStatusFns = null;
 export async function warmupBotlStatusFns() {
     if (!_botlStatusFns) _botlStatusFns = await import('./botl.js');
@@ -4072,6 +4072,12 @@ function _renderStatus() {
         const st = game._statusHold.sicktype | 0;
         condBits = (condBits & ~(0x00000080 | 0x01000000)) /* FOODPOIS | TERMILL */
             | (st & SICK_VOMITABLE ? 0x00000080 : 0) | (st & 2 ? 0x01000000 : 0);
+    }
+    // botl.c only publishes enabled conditions. Temporarily holding a value
+    // across a message must not make a disabled word visible or reserve space.
+    if (condBits && game._statusHold && fns) {
+        for (const { c, mask } of fns.conditions)
+            if (!fns.condtests[c].enabled) condBits &= ~mask;
     }
     _ttyFieldUpdates(st, val, lth);
     const cond_shrinklvl = _makeThingsFit(st, order, nrows, active, val, lth, condBits);

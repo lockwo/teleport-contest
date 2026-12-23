@@ -2766,28 +2766,20 @@ hooks.flip_melt_ice_timers = (flp, FlipX, FlipY) => {
         if (flp & 2) tx = FlipX(tx);
         return (tx << 16) | ty;
     };
+    translate_melt_ice_timers(flip_where);
+};
+
+// Both flip_level and api.map.permuteRectangles translate packed coordinates.
+export function translate_melt_ice_timers(translate) {
     for (let curr = timer_base; curr; curr = curr.next) {
         if (curr.func_index === MELT_ICE_AWAY && curr.arg) {
-            const where = flip_where(curr.arg.a_long | 0);
+            const where = translate(curr.arg.a_long | 0);
             curr.arg.a_long = where;
             curr.arg.a_void = where;
         }
     }
     for (const lt of (game.level?.level_timers || []))
-        lt.where = flip_where(lt.where | 0);
-};
-
-// API.md §5 api.map.permuteRectangles: move queued MELT_ICE_AWAY timers with their cells.
-export function translate_melt_ice_timers(translatePoint) {
-    for (let curr = timer_base; curr; curr = curr.next) {
-        if (curr.func_index === MELT_ICE_AWAY && curr.arg) {
-            const p = { x: (curr.arg.a_long >> 16) & 0xffff, y: curr.arg.a_long & 0xffff };
-            translatePoint(p);
-            const where = (p.x << 16) | p.y;
-            curr.arg.a_long = where;
-            curr.arg.a_void = where;
-        }
-    }
+        lt.where = translate(lt.where | 0);
 }
 
 // C ref: timeout.c:2458 spot_time_left(x, y, func_index).

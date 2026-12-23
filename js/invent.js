@@ -2311,9 +2311,16 @@ export async function tty_text_window(lines, maxcol = null) {
         display.setCursor(offx + 1 + '--More--'.length, lastRow);
         game._modal_screen = 'invent';
         await waitquit();
+        // docorner() calls bot() once the sweep reaches WIN_STATUS. While
+        // recalling inside getlin(), no command-boundary flush will follow;
+        // the extended-command prompt allows bot(), unlike ordinary getlin().
+        const repaintStatus = game._getlin_inread && offx > 0
+            && status_sweep_reached() && !game.bot_disabled;
         await dismiss_invent_screen();
-        // The dismissal's docorner() sweep of the status tail stands until a
-        // bot() repaints it; a menu opened next inherits it.
+        if (repaintStatus) {
+            game._statusCuts = null;
+            await bot();
+        }
         game._menuTruncCarry = status_cuts_snapshot();
         return morc;
     }
@@ -2351,22 +2358,24 @@ export async function menu_page_pending() {
     return false;
 }
 
-// C ref: win/tty/wintty.c process_menu_window().  The one tty menu in the port: the
-// windows.js select_menu() and every direct caller go through it, with page-local
-// automatic selectors and counted PICK_ANY selections.
-// C ref: wintty.c process_menu_window() draws a page only when page_start
-// changes.  MENU_SEARCH's tty_getlin() clears the message row, hands any rows
-// its prompt spilled onto back to the map, and a ^P history window opened from
-// it is erased with docorner(); none of that is repainted afterwards, only
-// toggle_menu_curr()'s indicator characters (window column 4).
+// wintty.c: getlin and ^P can erase lines until we change pages. Only
+// set_item_state's indicator, including its color and attributes, repaints.
 function menu_screen_snapshot() {
-    const grid = game.nhDisplay?.grid;
-    return grid ? { cells: grid.map((r) => r.map((c) => ({ ...c }))), marks: new Map() } : null;
+    return game.nhDisplay.grid.map(row => row.map(cell => ({ ...cell })));
 }
-function menu_screen_restore(snap) {
+function menu_screen_restore(snap, entries, first = 0) {
     const display = game.nhDisplay;
-    snap.cells.forEach((r, y) => r.forEach((c, x) => Object.assign(display.grid[y][x], c)));
-    for (const [row, ch] of snap.marks) display.putstr((game._menuOffx ?? 0) + 3, row, ch, NO_COLOR, 0);
+    const col = (game._menuOffx ?? 0) + 3;
+    const limit = Math.min(52, display.rows - 1);
+    for (let y = 0; y < snap.length; y++) {
+        const row = snap[y];
+        if (y < limit && entries?.[first + y]?.item?._changed)
+            Object.assign(row[col], display.grid[y][col]);
+        for (let x = 0; x < row.length; x++) {
+            const { ch, color, attr } = row[x];
+            display.setCell(x, y, ch, color, attr);
+        }
+    }
 }
 
 export async function select_command_menu(entries, { how = PICK_ANY, blankStatus = false } = {}) {
@@ -2445,10 +2454,7 @@ export async function select_command_menu(entries, { how = PICK_ANY, blankStatus
                 for (let x = 0; x < game.nhDisplay.cols; x++)
                     game.nhDisplay.setCell(x, y, ' ', NO_COLOR, 0);
         }
-        if (searchSnap) {
-            pageEntries.forEach((e, i) => { if (e.item?._repainted) searchSnap.marks.set(i, e.item._shown); });
-            menu_screen_restore(searchSnap);
-        }
+        if (searchSnap) menu_screen_restore(searchSnap, pageEntries);
         let c = await nhgetch();
         let ch = String.fromCharCode(c);
         const hit = pageEntries.find((e) => e.item && e.item.sel === ch);
@@ -9224,12 +9230,7 @@ async function tty_select_menu(items, plan, how) {
                 for (let x = 0; x < game.nhDisplay.cols; x++)
                     game.nhDisplay.setCell(x, y, ' ', NO_COLOR, 0);
         }
-        if (searchSnap) {
-            const base = npages > 1 ? curr_page * lmax : 0;
-            for (let i = base; i < Math.min(plan.length, base + lmax); i++)
-                if (plan[i].item?._changed) searchSnap.marks.set(i - base, plan[i].item._shown);
-            menu_screen_restore(searchSnap);
-        }
+        if (searchSnap) menu_screen_restore(searchSnap, plan, curr_page * lmax);
         // wintty.c:1533-1551: xwaitforspace rejects keys outside resp before
         // the loop can reset a pending numeric count.
         let key, ch;

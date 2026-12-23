@@ -23,14 +23,15 @@
 //   the current one, at most `historyLimit` moves behind it (UNDO.md "Retention").
 //   Points after `at` are undone moves; push() at a new boundary discards
 //   them, go(n) moves `at` back (undo) or forward (redo, n < 0).
+//   A move can consume bones files. Startup and final saves, score updates
+//   and creating bones happen outside the range of undoable moves.
 //
 // How the commands reach it
 //   ^Z (with a count, UNDO.md "^Z"): phase2.js Phase2Session._countedUndoMoves()
 //     reads the key before the engine sees it and calls History.go().
-//   #undo / #redo: extcmd-handlers.js calls history_command() (or
-//     request_history() with a typed count); a cancelled extended command
-//     leaves request_history('cancel').  phase2.js _onCommandBoundary() takes the
-//     request with take_pending_history_request() at the next command boundary.
+//   #undo / #redo: extcmd-handlers.js calls request_history() with the
+//     optional count. Phase2Session._onCommandBoundary() handles it or a
+//     cancelled prompt before adding anything to history.
 //   Undo conduct (UNDO.md "Undo conduct"): phase2.js step() counts a use in
 //     u.uconduct.reserved1 when a move is played over undone moves.
 
@@ -58,19 +59,10 @@ export function undo_rebuild(fn) { rebuilds.push(fn); }
 export function undo_enabled() { return game.iflags?.undo !== false; }
 
 // ---------------------------------------------------------------- #undo / #redo requests (UNDO.md "#undo and #redo", "Cancelling")
-// #undo / #redo and a cancelled extended-command prompt leave a request that
-// the session carries out at the next command boundary.
-let request = null;
-export function request_history(kind, count) { request = { kind, count }; }
-export function take_pending_history_request() {
-    const r = request;
-    request = null;
-    return r;
-}
-
-// Bare #undo / #redo: one move, or nothing while the undo option is off.
-export async function history_command(kind) {
-    request_history(kind, undo_enabled() ? 1 : 0);
+// Only a session with a history reads these requests. Its first command
+// boundary opens the slot. A fresh game cannot inherit an interrupted undo.
+export function request_history(kind, count = undo_enabled() ? 1 : 0) {
+    if (game.historyRequest !== undefined) game.historyRequest = { kind, count };
     return 0;
 }
 
@@ -255,7 +247,7 @@ function restoreSnapshot(snap) {
     lastSnapshot = snap;
 }
 
-const historyPoint = (obs) => ({ turn: obs.turn, screen: obs.screen, snap: captureSnapshot() });
+const historyPoint = (obs, bones) => ({ turn: obs.turn, screen: obs.screen, snap: captureSnapshot(), bones });
 
 // ---------------------------------------------------------------- history (UNDO.md "Moves", "Retention", "Redo and branching")
 // History points from the oldest kept boundary to the newest; `at` is the
@@ -278,18 +270,27 @@ export class History {
     // A move ended at this boundary: it discards the moves waiting to be redone.
     push(obs) {
         this.points.length = this.at + 1;
-        this.points.push(historyPoint(obs));
-        if (this.points.length > this.historyLimit + 1) this.points.shift();
+        const bones = game.unlinkedBones;
+        if (bones) delete game.unlinkedBones;
+        this.points.push(historyPoint(obs, bones));
+        if (this.points.length > this.historyLimit + 1) {
+            this.points.shift();
+            this.points[0].bones = null;
+        }
         this.at = this.points.length - 1;
     }
 
     // A cancelled extended command joins the previous move (UNDO.md "Cancelling").
-    replace(obs) { this.points[this.at] = historyPoint(obs); }
+    replace(obs) { this.points[this.at] = historyPoint(obs, this.points[this.at].bones); }
 
     // Undo n moves (redo when negative), as far as possible, and return the
     // boundary's observation exactly as originally shown.
     go(n) {
-        this.at = Math.max(0, Math.min(this.points.length - 1, this.at - n));
+        const target = Math.max(0, Math.min(this.points.length - 1, this.at - n));
+        while (this.at > target)
+            for (const [key, blob] of this.points[this.at--].bones ?? NONE) game.storage.setItem(key, blob);
+        while (this.at < target)
+            for (const [key] of this.points[++this.at].bones ?? NONE) game.storage.removeItem(key);
         const { turn, screen, snap } = this.points[this.at];
         restoreSnapshot(snap);
         return { phase: 'command', turn, screen, rng: [], animationFrames: [] };

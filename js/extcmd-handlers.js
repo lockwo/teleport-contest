@@ -118,7 +118,7 @@ import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, obs
 import { pickup_state } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
 import { mungspaces } from './hacklib.js';
-import { history_command, request_history, undo_enabled } from './undo.js';
+import { request_history, undo_enabled } from './undo.js';
 
 // ── extcmd flag bits (only the ones we filter on) ──
 // C ref: hack.h AUTOCOMPLETE / WIZMODECMD / CMD_NOT_AVAILABLE / INTERNALCMD.
@@ -891,10 +891,11 @@ async function tty_get_ext_cmd() {
         request_history('cancel', 0);
         return -1;
     }
-    // UNDO.md "#undo and #redo": a count is recognized only while undo is on.
-    const counted = /^(undo|redo) (\d+)$/i.exec(buf);
-    if (counted && +counted[2] > 0 && undo_enabled()) {
-        request_history(counted[1].toLowerCase(), +counted[2]);
+    // History navigation never dispatches a gameplay command to cmd_before.
+    // With undo off, the bare requests are no-ops and counts are unknown.
+    const history = /^(undo|redo)(?: (\d+))?$/i.exec(buf);
+    if (history && (!history[2] || (undo_enabled() && +history[2] > 0))) {
+        request_history(history[1].toLowerCase(), history[2] && +history[2]);
         return -1;
     }
     const matches = extcmds_match(buf, ECM_IGNOREAC | ECM_EXACTMATCH);
@@ -3912,8 +3913,8 @@ const HANDLERS = {
     throw: dothrow_extcmd,
     toggle: dotoggleoption_extcmd,
     travel: dotravel_extcmd,
-    undo: () => history_command('undo'),
-    redo: () => history_command('redo'),
+    undo: () => request_history('undo'),
+    redo: () => request_history('redo'),
     wear: dowear_extcmd,
     whatdoes: dowhatdoes_extcmd,
     wield: dowield_extcmd,

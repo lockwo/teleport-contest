@@ -14,21 +14,19 @@
 // Session lifecycle (class Phase2Session)
 //   launch() starts _play(), which runs the engine (NethackGame.start(), then
 //   moveloop_core() until game over) as a coroutine.  The engine blocks in its
-//   key read: GameDisplay.onEmptyQueue -> _waitForKey() hands the pending
+//   key read: GameDisplay.onEmptyQueue -> _waitForKey() hands the current
 //   observation to the caller and parks a promise; step(key) resolves it
 //   (_send) and waits for the next observation.  close() rejects the parked
 //   read with CLOSED and waits for _play() to unwind.  One engine, so a new
 //   session closes the previous one (activeSession).
 //
 // Observation capture
-//   jsmain.js calls game._preNhgetchHook (-> _capture()) before every key
-//   read: it snapshots phase (game.input_phase), turn, screen (24x80 cells
-//   from the display grid), the PRNG calls since the last read
-//   (_takeRng) and the animation frames captured at each nh_delay_output()
-//   (_captureFrame).  An unread capture's rng and frames carry into the next.
+//   Capture at a blocking read or when the game ends. Internal queued keys
+//   do not yield to the caller: their PRNG calls and animation frames belong
+//   to the same observation as the rest of the command.
 //
 // Phases: 'command' (top-level command prompt), 'prompt' (any other key
-//   read), 'terminal' (the game ended, _finish()).  Only command boundaries
+//   read), 'terminal' (the game ended). Only command boundaries
 //   allow exportLivesnap() and record undo history (_onCommandBoundary(), undo.js).
 //
 // Undo (phase2/UNDO.md): step() intercepts ^Z with an optional count
@@ -41,10 +39,10 @@ import { moveloop_core } from './allmain.js';
 import { Cmd_spkey, NHKF } from './cmd.js';
 import { GameDisplay } from './game_display.js';
 import { getRngLog } from './rng.js';
-import { warmupBotlStatusFns, overlay_topline } from './display.js';
+import { overlay_topline } from './display.js';
 import { snapshotCells } from './screen_serialize.js';
 import { NetHackGameOver, NetHackPanic } from './panic.js';
-import { History, take_pending_history_request, undo_enabled } from './undo.js';
+import { History, request_history, undo_enabled } from './undo.js';
 import { applyLivesnap, exportLivesnap, bootOptions, loadRecordModules, withDefaults } from './livesnap.js';
 
 const DEFAULT_HISTORY_LIMIT = 100;
@@ -53,62 +51,49 @@ const CLOSED = 'Input queue empty - session closed';
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
 
 // ---------------------------------------------------------------- screens
-// README "Launch config and observation": an observation's screen is 24x80
-// cells plus the cursor.
-function screenNow(cursor) {
-    return {
-        cells: snapshotCells(game.nhDisplay?.grid),
-        cursor: { row: cursor.row, col: cursor.col, visible: true },
-    };
-}
-
-function displayCursor() {
+// nomux_get_cursor() reports the raw writer's position when a key read
+// or terminal boundary follows raw output. Animations use the tty cursor.
+function screenNow(raw) {
     const disp = game.nhDisplay;
-    return { row: disp?.cursorRow ?? 0, col: disp?.cursorCol ?? 0 };
-}
-
-// C ref: termcap.c nomux_get_cursor() reports the raw writer's position while
-// raw output is active (jsmain.js capture hook).
-function boundaryCursor() {
-    const raw = game._nomux_raw;
-    return raw ? { row: raw.row, col: raw.col } : displayCursor();
+    return {
+        cells: snapshotCells(disp?.grid),
+        cursor: { row: raw?.row ?? disp?.cursorRow ?? 0, col: raw?.col ?? disp?.cursorCol ?? 0, visible: true },
+    };
 }
 
 // ---------------------------------------------------------------- session
 let activeSession = null;
 
 class Phase2Session {
-    constructor(config, storage) {
+    constructor(config, storage, record) {
         this._config = config;
-        this._storage = storage;
+        this._bootRecord = record;
         this._frames = [];
-        this._pending = null;     // observation captured at the last read hook
-        this._key = null;         // { resolve, reject } of the engine's blocked read
-        this._observed = null;    // resolver for the caller awaiting the next observation
-        this._terminal = null;    // final observation once the game has ended
+        this._key = null;         // engine waiting for input
+        this._reply = Promise.withResolvers(); // caller waiting for an observation
+        this._terminal = null;
         this._closed = false;
-        this.error = null;        // an engine exception that ended the game
+        this._storage = storage;
         this._history = new History(config.historyLimit ?? DEFAULT_HISTORY_LIMIT);
         this._phase = null;       // phase of the last observation delivered
         this._count = null;       // count keys typed at the boundary, while they still are one
-        this._unwinding = false;  // returning the engine to its top-level read
     }
 
     launch() {
-        const first = this._nextObservation();
         this._run = this._play();
-        return first;
+        return this._reply.promise;
     }
 
     async _play() {
         try {
-            await warmupBotlStatusFns();
-            const { seed, datetime, nethackrc, tzOffset = 0, configfile_path, jsModules } = this._config;
-            const nhGame = new NethackGame({ seed, datetime, tzOffset, nethackrc: nethackrc + (this._bootRc ?? ''),
-                configfile_path, jsModules, storage: this._bootRecord ? null : this._storage });
+            const nhGame = new NethackGame({
+                ...this._config,
+                tzOffset: this._config.tzOffset ?? 0,
+                nethackrc: this._config.nethackrc + (this._bootRecord ? bootOptions(this._bootRecord) : ''),
+                storage: this._bootRecord ? null : this._storage,
+            });
             if (this._bootRecord) nhGame._loadModules = () => loadRecordModules(this._bootRecord);
             nhGame._installCaptureHook = () => {
-                game._preNhgetchHook = () => this._capture();
                 game._animationFrameHook = () => this._captureFrame();
             };
             const display = new GameDisplay(null);
@@ -118,13 +103,17 @@ class Phase2Session {
             // moveloop_core() absorbs the end-of-game sentinel and returns.
             while (!game.program_state?.gameover) await moveloop_core();
         } catch (e) {
-            const closed = this._closed && String(e?.message || '').includes('Input queue empty');
+            const closed = this._closed && e?.message === CLOSED;
             if (!closed && !(e instanceof NetHackGameOver) && !(e instanceof NetHackPanic)) {
-                this.error = e;
                 console.error(`phase2 session ended by engine error: ${e?.stack || e}`);
+                this._phase = 'terminal';
+                this._reply.reject(e);
+                return;
             }
         }
-        this._finish();
+        this._phase = 'terminal';
+        this._terminal = this._observe();
+        this._reply.resolve(this._terminal);
     }
 
     _takeRng() {
@@ -134,24 +123,11 @@ class Phase2Session {
         return calls;
     }
 
-    // jsmain.js capture hook: every key read passes here first.  A hook call
-    // that no read follows (the game exits instead) is the final screen; one
-    // that another capture replaces keeps its PRNG calls and frames.
-    _capture() {
-        const obs = this._observe(game.input_phase || 'prompt', boundaryCursor());
-        const prev = this._pending;
-        if (prev) {
-            obs.rng = prev.rng.concat(obs.rng);
-            obs.animationFrames = prev.animationFrames.concat(obs.animationFrames);
-        }
-        this._pending = obs;
-    }
-
-    _observe(phase, cursor) {
+    _observe() {
         const observation = {
-            phase,
+            phase: this._phase,
             turn: Math.max(0, game.moves | 0),
-            screen: screenNow(cursor),
+            screen: screenNow(game._nomux_raw),
             rng: this._takeRng(),
             animationFrames: this._frames,
         };
@@ -163,7 +139,7 @@ class Phase2Session {
     _captureFrame() {
         const term = game.nhDisplay;
         const undo = term?.grid ? overlay_topline(term) : null;
-        this._frames.push(screenNow(displayCursor()));
+        this._frames.push(screenNow());
         undo?.();
     }
 
@@ -171,18 +147,20 @@ class Phase2Session {
     // engine until step() supplies one.
     _waitForKey() {
         if (this._closed) throw new Error(CLOSED);
-        let obs = this._pending || this._observe('prompt', boundaryCursor());
-        this._pending = null;
-        if (obs.phase === 'command' && !this._unwinding) obs = this._onCommandBoundary(obs);
-        const blocked = new Promise((resolve, reject) => { this._key = { resolve, reject }; });
-        this._deliver(obs);
-        return blocked;
+        this._phase = game.input_phase;
+        let obs = this._observe();
+        if (this._phase === 'command' && !this._bootRecord)
+            obs = this._onCommandBoundary(obs);
+        this._key = Promise.withResolvers();
+        this._reply.resolve(obs);
+        return this._key.promise;
     }
 
     // UNDO.md: each top-level command boundary ends a move, unless the move
     // was #undo, #redo or a cancelled extended command.
     _onCommandBoundary(obs) {
-        const h = this._history, request = take_pending_history_request();
+        const h = this._history, request = game.historyRequest;
+        game.historyRequest = null;
         if (request?.kind === 'cancel') {
             if (h.waitingMoves) return h.go(0);
             h.replace(obs);
@@ -191,28 +169,6 @@ class Phase2Session {
         if (request) return h.go(request.kind === 'undo' ? request.count : -request.count);
         h.push(obs);
         return obs;
-    }
-
-    _finish() {
-        const obs = this._pending || this._observe('terminal', boundaryCursor());
-        obs.phase = 'terminal';
-        this._pending = null;
-        this._terminal = obs;
-        this._deliver(obs);
-    }
-
-    _nextObservation() {
-        return new Promise((resolve, reject) => {
-            this._observed = this._config.jsModules === undefined ? resolve
-                : obs => this.error ? reject(this.error) : resolve(obs);
-        });
-    }
-
-    _deliver(obs) {
-        this._phase = obs.phase;
-        const resolve = this._observed;
-        this._observed = null;
-        resolve?.(obs);
     }
 
     // phase2/state/FIELDS.md section 0: the launch settings travel with the save.
@@ -224,21 +180,19 @@ class Phase2Session {
     // Play the launch to its first command prompt, then install the record
     // over that game; the restored boundary shows the record's screen and
     // reports no PRNG calls.  The launch takes its character from the record
-    // (_bootRc), so it asks no questions; options-file errors, --More-- and
+    // (bootOptions), so it asks no questions; options-file errors, --More-- and
     // the intro text are dismissed with Enter.
     async resume(record, first) {
         let obs = first;
         for (let i = 0; obs.phase === 'prompt' && i < 50; i++) obs = await this.step('\r');
         if (obs.phase !== 'command') throw new Error('importLivesnap: the launch never reached a command prompt');
         await applyLivesnap(record);
-        game.storage = this._storage; // the launch must not restore or delete a save file
-        // UNDO.md "Moves": the undo option comes from the save, and the
-        // restored boundary starts a fresh history.
+        this._bootRecord = null;
+        game.storage = this._storage; // launch must not restore or delete a save file
         game.iflags.undo = record.settings.historyEnabled;
-        obs = { ...this._observe('command', boundaryCursor()), rng: [], animationFrames: [] };
-        this._history = new History(this._config.historyLimit ?? DEFAULT_HISTORY_LIMIT);
-        this._history.push(obs);
-        return obs;
+        getRngLog().length = 0;
+        this._frames.length = 0;
+        return this._onCommandBoundary(this._observe());
     }
 
     async step(key) {
@@ -249,9 +203,12 @@ class Phase2Session {
         const code = String(key).charCodeAt(0) & 0xff;
         const undo = this._countedUndoMoves(code);
         if (undo) {
-            await this._unwind();
-            const obs = this._history.go(undo);
-            this._phase = obs.phase;
+            if (this._phase === 'command') return this._history.go(undo);
+            // Discard the count prompt. The same boundary as #undo applies
+            // the requested count without running the command's turn.
+            request_history('undo', undo);
+            let obs;
+            do { obs = await this._send(27); } while (obs.phase === 'prompt');
             return obs;
         }
         // UNDO.md "Undo conduct": the first key of a move played over undone
@@ -265,11 +222,10 @@ class Phase2Session {
     }
 
     _send(code) {
-        const blocked = this._key;
+        this._reply = Promise.withResolvers();
+        this._key.resolve(code);
         this._key = null;
-        const next = this._nextObservation();
-        blocked.resolve(code);
-        return next;
+        return this._reply.promise;
     }
 
     // UNDO.md "^Z": with undo on, the undo key at a command boundary, or after
@@ -294,14 +250,6 @@ class Phase2Session {
         return 0;
     }
 
-    // After a count, return the engine to its top-level read; the restore
-    // that follows replaces whatever this changed.
-    async _unwind() {
-        this._unwinding = true;
-        while (this._phase === 'prompt') await this._send(27);
-        this._unwinding = false;
-    }
-
     async close() {
         if (this._closed) return;
         this._closed = true;
@@ -309,6 +257,8 @@ class Phase2Session {
         this._key = null;
         blocked?.reject(new Error(CLOSED));
         await this._run;
+        this._history = null;
+        this._bootRecord = null;
         if (activeSession === this) activeSession = null;
     }
 }
@@ -324,23 +274,37 @@ function sessionApi(session) {
 
 // The engine keeps one game in module state, so a new session ends any
 // session still open.
-async function openSession(config, context) {
+async function openSession(config, { storage }, record) {
     if (activeSession) await activeSession.close();
-    return (activeSession = new Phase2Session(config, context.storage || null));
+    const session = activeSession = new Phase2Session(config, storage, record);
+    try {
+        const first = await session.launch();
+        const observation = record ? await session.resume(record, first) : first;
+        return { session: sessionApi(session), observation };
+    } catch (e) {
+        await session.close();
+        throw e;
+    }
 }
 
 export async function createSession(config, context = {}) {
-    const session = await openSession(config, context);
-    return { session: sessionApi(session), observation: await session.launch() };
+    return openSession(config, context);
 }
 
 // The record's config (FIELDS.md section 0): the launch settings, and only the
 // enabled extension modules, in configured order.
+const LAUNCH_FIELDS = ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path'];
+function launchValue(config, key) {
+    return config[key] ?? (key === 'tzOffset' ? 0 : undefined);
+}
+
 function buildSessionConfig(launch) {
-    const { seed, datetime, tzOffset = 0, nethackrc, unix_username, configfile_path } = launch;
-    const config = { seed, datetime, tzOffset, nethackrc, unix_username, configfile_path };
-    if (game.extensions?.modules.length) config.jsModules = game.extensions.modules.map((m) => m.record);
-    for (const k of Object.keys(config)) if (config[k] === undefined) delete config[k];
+    const config = {};
+    for (const key of LAUNCH_FIELDS) {
+        const value = launchValue(launch, key);
+        if (value !== undefined) config[key] = value;
+    }
+    if (game.extensionModules?.length) config.jsModules = structuredClone(game.extensionModules);
     return config;
 }
 
@@ -348,23 +312,14 @@ function buildSessionConfig(launch) {
 // modules are checked against the configured ones (in order, same id, entry
 // and file bytes) when the launch loads them: restore.js loadSavedModules().
 function refuseImportIfConfigDiffers(saved, config) {
-    for (const k of ['seed', 'datetime', 'tzOffset', 'nethackrc', 'unix_username', 'configfile_path']) {
-        const omitted = k === 'tzOffset' ? 0 : undefined;
-        if ((saved[k] ?? omitted) !== (config[k] ?? omitted)) throw new Error(`importLivesnap: config.${k} differs from the record`);
+    for (const key of LAUNCH_FIELDS) {
+        if (launchValue(saved, key) !== launchValue(config, key))
+            throw new Error(`importLivesnap: config.${key} differs from the record`);
     }
 }
 
 export async function importLivesnap(record, config = record?.config, context = {}) {
     if (record?.format !== 'mazes-phase2-session-3') throw new Error('importLivesnap: not a mazes-phase2-session-3 record');
     refuseImportIfConfigDiffers(record.config, config);
-    record = withDefaults(record);
-    const session = await openSession(config, context);
-    session._bootRc = bootOptions(record);
-    session._bootRecord = record;
-    try {
-        return { session: sessionApi(session), observation: await session.resume(record, await session.launch()) };
-    } catch (e) {
-        await session.close();
-        throw e;
-    }
+    return openSession(config, context, withDefaults(record));
 }

@@ -126,14 +126,17 @@ function checkModuleFiles(record, fail) {
     const keys = ['id', 'entry', 'files'];
     checkClosedRecord(record, keys, 'module record', fail, keys);
     if (!isRecord(record.files)) fail('files must be an object');
-    const paths = new Set();
-    for (const [path, source] of Object.entries(record.files)) {
-        if (typeof source !== 'string' || (path !== MANIFEST_FILE && !modulePath(path))) fail(`invalid file ${path}`);
-        const canonical = cleanModulePath(path);
-        if (paths.has(canonical)) fail(`duplicate file ${path}`);
-        paths.add(canonical);
-    }
     if (!Object.hasOwn(record.files, MANIFEST_FILE)) fail('missing module.json');
+    const files = new Map();
+    for (const [path, source] of Object.entries(record.files)) {
+        if (typeof source !== 'string') fail(`invalid file ${path}`);
+        if (path === MANIFEST_FILE) continue;
+        if (!modulePath(path)) fail(`invalid file ${path}`);
+        const canonical = cleanModulePath(path);
+        if (files.has(canonical)) fail(`duplicate file ${path}`);
+        files.set(canonical, source);
+    }
+    return files;
 }
 
 // module.json (API.md "Module identity and loading"): its id and entry must
@@ -156,8 +159,8 @@ function readModuleManifest(record, ids, fail) {
 
 // Drop the types an earlier configuration added to the native tables.
 function resetNativeTables() {
-    nativeObjectTypes ||= objects.slice(0, NATIVE_OBJECT_COUNT).map(o => ({ ...o }));
     objects.length = NATIVE_OBJECT_COUNT;
+    nativeObjectTypes ||= objects.map(o => ({ ...o }));
     for (const table of [MFLAGS1, MFLAGS2, MFLAGS3, MSOUND, MATTK, MON_MR, game.mvitals])
         if (table?.length > NUMMONS) table.length = NUMMONS;
 }
@@ -168,36 +171,35 @@ export function configureExtensions(records = []) {
     const ids = new Set();
     const choices = Array.from(records, record => {
         const fail = extensionError(record?.id);
-        checkModuleFiles(record, fail);
+        const files = checkModuleFiles(record, fail);
         const manifest = readModuleManifest(record, ids, fail);
         ids.add(manifest.id);
-        return { ...manifest, record, enabled: false };
+        return { ...manifest, files, record, enabled: false };
     });
     game.moduleState = {};
     game.extensions = { choices, modules: [], objects: [], monsters: [], listeners: new Map(),
         builders: new Map(), types: new Map(), generation: ++moduleGeneration };
-    applyModsOption(null);
+    selectExtensions();
 }
 
-// Each rc option replaces the entire selection. Defaults keep the first module
-// for a branch, and an explicit list reports later conflicting ids.
-export function applyModsOption(value, complain = () => {}) {
+export function applyModsOption(value, complain) {
+    if (!value?.trim()) return selectExtensions();
+    const names = new Set(value.toLowerCase().split(/[ +]+/).filter(Boolean));
+    if (names.size === 1) names.delete('none');
+    selectExtensions(names, complain);
+}
+
+// The first choice for each branch wins. The menu puts new selections first.
+export function selectExtensions(names, complain) {
     const choices = game.extensions?.choices || [];
+    names ??= choices.filter(c => c.defaultEnabled).map(c => c.id);
     for (const c of choices) c.enabled = false;
-    const defaults = value == null || !value.trim();
-    const names = defaults
-        ? choices.filter(c => c.defaultEnabled).map(c => c.id)
-        : value.toLowerCase().split(/[ +]+/).filter(Boolean);
-    if (!defaults && names.length === 1 && names[0] === 'none') return;
-    for (const id of new Set(names)) {
+    for (const id of names) {
         const choice = choices.find(c => c.id === id);
-        if (!choice) { complain(`mods: no extension named '${id}'`); continue; }
+        if (!choice) { complain?.(`mods: no extension named '${id}'`); continue; }
         const conflict = choice.replaces && choices.find(c => c.enabled && c.replaces === choice.replaces);
-        if (conflict) {
-            if (!defaults) complain(`mods: '${id}' replaces the same branch as '${conflict.id}'`);
-            continue;
-        }
-        choice.enabled = true;
+        if (conflict) complain?.(`mods: '${id}' replaces the same branch as '${conflict.id}'`);
+        else choice.enabled = true;
     }
 }
 
@@ -207,13 +209,10 @@ export function applyModsOption(value, complain = () => {}) {
 // same in every game and its one instance serves them all. A file with a
 // top-level let or var gets a per-game URL so that state starts over with each
 // install (API.md "Persistence"), and so does every file importing it.
-async function importTree(record) {
+async function importTree({ record, files }) {
     const generation = game.extensions.generation;
     const fail = extensionError(record.id);
-    const urls = new Map(), resolving = new Set(), files = new Map();
-    for (const [path, source] of Object.entries(record.files)) {
-        if (path !== MANIFEST_FILE) files.set(cleanModulePath(path), source);
-    }
+    const urls = new Map(), resolving = new Set();
     function resolve(from, spec) {
         if (!/^\.\.?\//.test(spec)) fail(`external import ${spec}`);
         const parts = from.split('/');
@@ -324,15 +323,16 @@ function readLicenseNotices(notices, fail) {
 // One enabled module: import its files, validate its declarations, then
 // register its branch, builders and listeners through install(api).
 async function installModule(host, choice) {
-    const mod = await importTree(choice.record);
+    const mod = await importTree(choice);
     const fail = extensionError(choice.id);
     if (typeof mod.install !== 'function') fail('install must be a function');
     const installed = { ...choice };
     if (mod.content !== undefined) {
         try { installed.content = structuredClone(mod.content); }
         catch { fail('content must contain only static data'); }
+        validateContent(installed);
+        registerContent(installed);
     }
-    validateContent(installed);
     installed.definition = mod.definition;
     validateDefinition(installed);
     installed.api = extensionAPI(installed);
@@ -359,7 +359,6 @@ export async function loadExtensions() {
             mdrop_special_objs, bury_an_obj, vampshifted, rndmonnum: mkobj.rndmonnum });
     }
     for (const choice of enabled) await installModule(host, choice);
-    for (const mod of host.modules) registerContent(mod);
 }
 
 // Event dispatch (API.md §3): await listeners in registration order and give
@@ -832,7 +831,9 @@ function extensionAPI(mod) {
         return m && m.mhp > 0 ? toMonsterView(m) : null;
     };
     api.objects_at = (x, y) => coordinateValid(x, y)
-        ? mkobj.fobj(game.level, x, y).reverse().map(toObjectView) : [];
+        ? game.level.objects.filter(o => o.where === C.OBJ_FLOOR && o.ox === x && o.oy === y)
+            .sort(mkobj.oldestPlacedFirst).map(toObjectView)
+        : [];
     api.state = {};
     api.state.get = key => {
         const state = game.moduleState[mod.id];
@@ -970,7 +971,6 @@ function registerTypes(specs, owner, kind, fail, register) {
 }
 
 function registerContent({ id, content }) {
-    if (content === undefined) return;
     const fail = extensionError(id);
     registerTypes(content.objects, id, 'object', fail, registerObjectType);
     registerTypes(content.monsters, id, 'monster', fail, registerMonsterType);

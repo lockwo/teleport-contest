@@ -135,25 +135,6 @@ export const SHKNAME_POOL = {
     healthfoods: shkhealthfoods, light: shklight,
 };
 
-// C ref: dungeon.c ledger_no() — dlevel + the dungeon's ledger_start.
-
-// C ref: u_init.c/calendar.c — ubirthday is the game-start wall-clock time
-// (mktime'd from the recording datetime), used only as nameshk()'s
-// game-to-game name seed.  The recording process ran at a FIXED UTC-4 offset
-// (no DST): that is the only whole-hour offset that reproduces all four
-// recorded shopkeeper names across both DST seasons — seed0012 "Adjama" (May),
-// seed0002 "Ermenak" (Apr), seed0030 seg3 "Maganasipi" and seg7 "Swidnica"
-// (Jan/Feb).  A DST-observing US zone fits only the April/May pair.
-const UBIRTHDAY_UTC_OFFSET = -4 * 3600;
-function ubirthdaySeconds() {
-    if (typeof game.ubirthday === 'number' && game.ubirthday) return game.ubirthday;
-    const dt = String(game.datetime || '');
-    if (!/^\d{14}$/.test(dt)) return 0;
-    const y = +dt.slice(0, 4), mo = +dt.slice(4, 6), d = +dt.slice(6, 8);
-    const h = +dt.slice(8, 10), mi = +dt.slice(10, 12), s = +dt.slice(12, 14);
-    return Math.trunc(Date.UTC(y, mo - 1, d, h, mi, s) / 1000) - UBIRTHDAY_UTC_OFFSET;
-}
-
 // C ref: shknam.c nameshk() — extract a personal shopkeeper name for the
 // given shop-name pool; sets shk.eshk.shknam and shk.female.  RNG-neutral
 // except the shktools pool (rn2(names_avail) per retry) and the rare
@@ -171,7 +152,7 @@ function nameshk(shk, poolKey) {
         return;
     }
 
-    const nseed = Math.trunc(ubirthdaySeconds() / 257);
+    const nseed = Math.trunc(game.ubirthday / 257);
     let name_wanted = shk.m_id + ledger_no(game.u?.uz) + (nseed % 13) - (nseed % 5);
     if (name_wanted < 0) name_wanted += 18;
     shk.female = name_wanted & 1;

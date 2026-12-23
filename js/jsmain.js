@@ -41,7 +41,7 @@ import {
     plnamesuffix, plname_is_generic, roles, str2align, str2gend, str2race, str2role, validalign, validgend,
     validrace,
 } from './role.js';
-import { configureExtensions, loadExtensions, wrapExtensionText } from './extensions.js';
+import { configureExtensions, loadExtensions, selectExtensions, wrapExtensionText } from './extensions.js';
 
 function initialSelectionFromOptions(opts) {
     return {
@@ -298,6 +298,7 @@ export class NethackGame {
     }
 
     async start() {
+        await warmupBotlStatusFns();
         const g = resetGame();
         /* C: a new process starts every file-scope static/global at its
            compiled-in value; the judge reuses these modules across segments. */
@@ -1606,16 +1607,9 @@ export class NethackGame {
         });
         try {
             if (await select_command_menu(entries, { how: PICK_ANY })) {
-                const chosen = entries.filter(e => e.item?.selected).map(e => e.item.value);
-                // Prefer a newly selected replacement over one enabled on entry.
-                chosen.sort((a, b) => Number(a.enabled) - Number(b.enabled));
-                const branches = new Set();
-                for (const choice of choices) choice.enabled = false;
-                for (const choice of chosen) {
-                    if (choice.replaces && branches.has(choice.replaces)) continue;
-                    if (choice.replaces) branches.add(choice.replaces);
-                    choice.enabled = true;
-                }
+                const chosen = entries.filter(e => e.item?.selected);
+                chosen.sort((a, b) => a.item.value.enabled - b.item.value.enabled);
+                selectExtensions(chosen.map(e => e.item.value.id));
             }
         } finally {
             Object.assign(game, state);
@@ -1844,7 +1838,6 @@ export class NethackGame {
 // this segment. The harness concatenates them itself. Cross-segment
 // C-side state (bones, record file, save) lives in `input.storage`.
 export async function runSegment(input) {
-    await warmupBotlStatusFns();
     const { seed, nethackrc, storage, datetime } = input;
     const moves = input.moves || '';
 

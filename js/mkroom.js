@@ -1,7 +1,7 @@
 // mkroom.js - Room helper functions.
 // C ref: mkroom.c - somex, somey, somexy, somexyspace, inside_room.
 
-import { game } from './gstate.js';
+import { game, hooks } from './gstate.js';
 import { rn1, rnd } from './rng.js';
 import {
     ROOM, CORR, ICE, SDOOR, ROOMOFFSET,
@@ -303,5 +303,6 @@ export function restore_level_chains(level) {
             m.mstate |= MON_PARKED;
         }
         if (m.terrain_fallout) level.pending_terrain_effects = true;
+        if (m.mundetected) hooks.restore_monster_cover(m, level);
     }
 }

@@ -2015,6 +2015,20 @@ function hideunder_decide(mtmp) {
     return { undetected, seenmon, seenobj, seenlocomo };
 }
 
+// restore.c getlev() rechecks hiders after reading the floor. Stored
+// levels are also read during a save. Scope the synchronous decision to
+// the level being loaded, without drawing it over the current one.
+function restore_monster_cover(mon, level) {
+    if (mon === game.u?.usteed || !hides_under_pm(mon.data)) return;
+    const current = game.level;
+    try {
+        game.level = level;
+        mon.mundetected = Number(hideunder_decide(mon).undetected);
+    } finally {
+        game.level = current;
+    }
+}
+
 // Commit the decision and publish the glyph only when hiding changed.
 // A caller announcing the change may already have stored the new flag.
 function hideunder_settle(mtmp, d, oldUndetected = mtmp.mundetected) {
@@ -2079,6 +2093,7 @@ function hideunder_hero_decide() {
     return undetected;
 }
 hooks.hideunder = hideunder;
+hooks.restore_monster_cover = restore_monster_cover;
 hooks.maybe_unhide_at = maybe_unhide_at;
 
 // C ref: trap.c floor_trigger(ttyp) — traps that only fire on a creature

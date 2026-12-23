@@ -272,22 +272,11 @@ export function getprice(obj, shk_buying) {
     return tmp;
 }
 
-// C ref: shk.c get_cost():2877 glass-gem branch — `(int) ubirthday % otyp`.
-// ubirthday is the game-start wall clock in SECONDS; shknam.c's nameshk() seed
-// derives it the same way (see js/shknam.js ubirthdaySeconds(), which measured
-// the recordings' fixed UTC-4 offset against four recorded shopkeeper names).
-// game.ubirthday is assigned at game start (jsmain.js) and persisted by the
-// save file; the datetime derivation below is only a fallback for a bare game.
-const UBIRTHDAY_UTC_OFFSET = -4 * 3600;
-function ubirthday() {
-    if (typeof game.ubirthday === 'number' && game.ubirthday) return game.ubirthday;
-    const dt = String(game.datetime || '');
-    if (!/^\d{14}$/.test(dt)) return 0;
-    const y = +dt.slice(0, 4), mo = +dt.slice(4, 6), d = +dt.slice(6, 8);
-    const h = +dt.slice(8, 10), mi = +dt.slice(10, 12), s = +dt.slice(12, 14);
-    // C truncates to `int`; a 2026 epoch-second count fits in int32 unchanged.
-    return (Math.trunc(Date.UTC(y, mo - 1, d, h, mi, s) / 1000)
-            - UBIRTHDAY_UTC_OFFSET) | 0;
+// The same appearance raises the asking price and lowers the offer.
+function tourist_or_dunce() {
+    return game.uarmh?.otyp === DUNCE_CAP
+        || (game.urole?.mnum === PM_TOURIST && game.u.ulevel < MAXULEV / 2)
+        || (game.uarmu && !game.uarm && !game.uarmc);
 }
 
 // C ref: shk.c get_cost() — each worthless glass gem is priced as one of two
@@ -314,8 +303,8 @@ export function get_cost(obj, shkp) {
     if (!tmp) tmp = 5;
     if (!obj.dknown || !objects[obj.otyp]?.oc_name_known) {
         if (obj.oclass === GEM_CLASS && objects[obj.otyp]?.material === GLASS) {
-            const pseudorand =
-                (ubirthday() % obj.otyp) >= Math.trunc(obj.otyp / 2);
+            // shk.c casts the saved time_t to signed int *before* the remainder.
+            const pseudorand = (game.ubirthday | 0) % obj.otyp >= Math.trunc(obj.otyp / 2);
             const pair = GLASS_GEM_PRICED_AS[obj.otyp - FIRST_GLASS_GEM];
             // C impossible()s on an out-of-range glass gem and uses
             // objects[STRANGE_OBJECT].oc_cost (0).
@@ -325,11 +314,7 @@ export function get_cost(obj, shkp) {
             multiplier *= 4; divisor *= 3;
         }
     }
-    if (game.uarmh && game.uarmh.otyp === DUNCE_CAP) {
-        multiplier *= 4; divisor *= 3;
-    } else if ((game.urole?.mnum === PM_TOURIST
-                && (game.u?.ulevel || 1) < Math.trunc(MAXULEV / 2))
-               || (game.uarmu && !game.uarm && !game.uarmc)) {
+    if (tourist_or_dunce()) {
         multiplier *= 4; divisor *= 3;
     }
 
@@ -360,13 +345,7 @@ export function get_cost(obj, shkp) {
 export function set_cost(obj, shkp) {
     const unit_price = getprice(obj, true);
     let tmp = get_pricing_units(obj) * unit_price;
-    let multiplier = 1, divisor = 1;
-
-    if (game.uarmh && game.uarmh.otyp === DUNCE_CAP) divisor *= 3;
-    else if ((game.urole?.mnum === PM_TOURIST
-              && (game.u?.ulevel || 1) < Math.trunc(MAXULEV / 2))
-             || (game.uarmu && !game.uarm && !game.uarmc)) divisor *= 3;
-    else divisor *= 2;
+    let multiplier = 1, divisor = tourist_or_dunce() ? 3 : 2;
 
     if (!obj.dknown || !objects[obj.otyp]?.oc_name_known) {
         if (obj.oclass === GEM_CLASS) {
@@ -2237,10 +2216,11 @@ export function gem_learned(oindx) {
     for (let shkp = next_shkp(fmon()[0], true); shkp;
          shkp = next_shkp(nmon(shkp), true)) {
         const eshk = shkp.eshk;
-        for (let ct = (eshk.billct || 0) - 1, i = 0; ct >= 0; --ct, ++i) {
+        for (let i = 0; i < eshk.billct; i++) {
             const bp = eshk.bill[i];
+            if (bp.useup) continue;
             const obj = find_oid(bp.bo_id);
-            if (!obj) continue; /* shouldn't happen */
+            if (!obj) continue;
             if ((oindx !== STRANGE_OBJECT) ? (obj.otyp === oindx)
                                            : (obj.oclass === GEM_CLASS))
                 bp.price = get_cost(obj, shkp);

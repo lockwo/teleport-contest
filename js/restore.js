@@ -20,7 +20,7 @@
 // wall-clock datetime) untouched.
 
 import { game } from './gstate.js';
-import { configureExtensions, loadExtensions, restoreExtensionReflections } from './extensions.js';
+import { loadExtensions, restoreExtensionReflections } from './extensions.js';
 import { checkExtensionState, isRecord, extensionError, canonicalJSON } from './extension-validate.js';
 import { GameMap } from './game.js';
 import { raw_print } from './rawprint.js';
@@ -416,8 +416,7 @@ function reset_iflags_type_options(fresh) {
 // Compare against the configured files before importing any code. A save
 // records a subsequence of the installed modules, never a new source of code.
 export async function loadSavedModules(records = [], state = {}) {
-    const configured = game.extensions?.choices || [];
-    const modsSetInConfig = game.extensions?.modsSetInConfig;
+    const configured = game.extensions.choices;
     if (!Array.isArray(records) || !isRecord(state))
         throw new TypeError('Invalid saved extension records or state');
     let pos = 0;
@@ -437,9 +436,7 @@ export async function loadSavedModules(records = [], state = {}) {
         enabled.add(id);
     }
     if (Object.keys(state).some(id => !enabled.has(id))) throw new TypeError('Unexpected module in saved state');
-    configureExtensions(configured.map(choice => choice.record));
-    game.extensions.modsSetInConfig = modsSetInConfig;
-    for (const choice of game.extensions.choices) choice.enabled = enabled.has(choice.id);
+    for (const choice of configured) choice.enabled = enabled.has(choice.id);
     await loadExtensions();
 }
 

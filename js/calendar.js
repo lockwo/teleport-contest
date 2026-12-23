@@ -90,7 +90,7 @@ function tz_fields(ms) {
 
 // C ref: u_init.c ubirthday = getnow() — the game-start clock in seconds for
 // a session `datetime` stamp.  The Phase I recordings ran at a FIXED UTC-4
-// offset (see js/shknam.js for the evidence), independent of the host
+// offset for shop names in both winter and summer, independent of the host
 // timezone, so this does not go through the host-dependent getnow() above.
 // Returns 0 for a missing/malformed stamp.
 const RECORDER_UTC_OFFSET = -4 * 3600;

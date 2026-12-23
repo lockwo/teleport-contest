@@ -24,7 +24,7 @@ import { A_WIS, A_INT, A_STR, P_UNSKILLED, P_EXPERT, P_SKILLED, P_BASIC,
          CLOUD, N_DIRS, xdir, ydir, SPINE, NO_MINVENT, ACH_INVK, ACH_NOVL,
          Is_waterlevel, NO_KILLER_PREFIX, EXPL_FIERY, EXPL_FROSTY, HEAD } from './const.js';
 import { p_skill_of, use_skill } from './enhance.js';
-import { monster_by_pmidx, makemon, makemon_appears_msg, set_malign, name_to_pmidx } from './makemon.js';
+import { monster_by_pmidx, makemon, makemon_announced, makemon_appears_msg, set_malign, name_to_pmidx } from './makemon.js';
 import { mflags2_of, M2_UNDEAD,
          is_animal } from './monflags_data.js';
 import { discover_object, observe_object } from './o_init.js';
@@ -1413,8 +1413,8 @@ export async function deadbook(book2) {
             const { sobj_at } = await import('./invent.js');
             const { revive } = await import('./zap.js');
             await mkundead({ x: u.ux, y: u.uy }, true, NO_MINVENT, {
-                level_difficulty: level_difficulty,
-                morguemon, enexto: (x, y, mdat) => enexto_gpflags(x, y, mdat, 0), sobj_at, revive, makemon,
+                level_difficulty, morguemon, sobj_at, revive, makemon: makemon_announced,
+                enexto: (x, y, mdat) => enexto_gpflags(x, y, mdat, 0),
             });
         }
     };
