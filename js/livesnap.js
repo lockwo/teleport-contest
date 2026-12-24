@@ -9,8 +9,8 @@
 //   applyLivesnap(record)  record -> live game.  phase2.js importLivesnap()
 //       launches a fresh game from record.config, plays it to its first
 //       command prompt, then calls this to overwrite every piece of content.
-//   bootOptions(record)  rc options that make that launch create the record's
-//       character without asking anything.
+//   prepareLivesnap(record)  initialize the selected role and modules before
+//       newgame builds role-dependent skills and tables.
 //
 // Record layout (FIELDS.md 0, 2, 4, 8, 14)
 //   { format: 'mazes-phase2-session-3', config, settings, game }
@@ -41,7 +41,7 @@
 //   currentLevelBundle()) and every stored level (game._level_store, keyed
 //   "dnum:dlevel") as bundles of the same shape; exportLevelDocument() writes one
 //   level part per bundle; exportGlobalDocument() collects the cross-level timer
-//   queue and light chains (exportTimers(), exportLightSources()) and fills the
+//   queue and light chains (exportTimerBatch(), exportLightSources()) and fills the
 //   global part section by section (exportRngState(), exportTimeState(), exportHero(),
 //   exportCommandContextState(), exportDungeonState(), ...); exportManifest() lists the parts;
 //   exportPresentation() writes the screen.
@@ -77,10 +77,13 @@
 
 import { game, svc_context_run } from './gstate.js';
 import { WEAPON_CLASS, TOOL_CLASS, FOOD_CLASS, GEM_CLASS, POTION_CLASS, SPBOOK_CLASS, WAND_CLASS, BALL_CLASS, CHAIN_CLASS,
-    objects, obj_timer_list, set_obj_timer_list, continue_fobj_stamps, get_mtraits, fobj, Is_pudding, GLOB_OF_GRAY_OOZE } from './mkobj.js';
-import { artilist } from './artifact.js';
+    objects, oeroded, oeroded2, obroken, obj_timer_list, set_obj_timer_list, continue_fobj_stamps, get_mtraits, fobj,
+    Is_pudding, GLOB_OF_GRAY_OOZE } from './mkobj.js';
+import { artilist, restore_artifacts } from './artifact.js';
 import { near_capacity } from './invent.js';
-import { money_cnt_invent } from './shk.js';
+import { is_embedded_skin, worn_table } from './worn.js';
+import { _clone_data } from './nhlua.js';
+import { money_cnt_invent, onbill } from './shk.js';
 import { menu_style, pickup_burden } from './pickup.js';
 import { update_rank } from './exper.js';
 import { notice_mon_off, notice_mon_on } from './hack.js';
@@ -92,7 +95,7 @@ import { WEAPON_ODIR } from './monmove.js';
 import { adj_erinys, monster_by_pmidx } from './makemon.js';
 import { cls, docrt, flush_screen, bot_snapshot, status_hold, msghist, remembered_cell, glyph_parts, glyph_from_parts, m_at, Hallucination_u, reflectionSource, paintReflectionGlyph,
     canseemon_shared, topl_screen_lines, GLYPH_INVISIBLE, show_glyph_cell, show_swallow_cell, draw_remembered_cell, status_restored_init,
-    tty_preference_update } from './display.js';
+    key2txt, tty_preference_update } from './display.js';
 import { NO_COLOR } from './terminal.js';
 import { tempHL, condtests } from './botl.js';
 import { def_oc_syms } from './symbols.js';
@@ -107,12 +110,12 @@ import { GameMap } from './game.js';
 import { ledger_no } from './dungeon.js';
 import { levelSolved } from './extension-branch.js';
 import { isaac64_init } from './isaac64.js';
-import { cmdbind_get, extcmdlist, get_changed_key_binds } from './cmd.js';
-import { txt2key, parse_config_line } from './options.js';
+import { cmdbind_get, commandByName, ecname_from_fn, get_changed_key_binds } from './cmd.js';
+import { parse_config_line } from './options.js';
 import { TIMED_PROPS } from './timeout.js';
 import { HERO as YOU, LS_OBJECT, LS_MONSTER } from './light.js';
-import { p_skill_of, p_max_skill_of, p_advance_of, P_NAME } from './enhance.js';
-import { init_vision_globals, vision_reset } from './vision.js';
+import { build_skill_state } from './enhance.js';
+import { init_vision_globals, vision_reset, vision_recalc } from './vision.js';
 import { create_region, mark_gas_cloud, gas_cloud_glyph } from './region.js';
 import { water_statics } from './mkmaze.js';
 import { LUA_VER } from './version.js';
@@ -316,7 +319,7 @@ const CODECS = {
     underlyingGlyph: codec(wireGlyph, glyphNumber),
     // files.c choose_passage()'s context.novel.pasg[MAXPASSAGES], the first count unused
     novelPassages: codec((n) => n?.pasg?.slice(0, n.count) ?? [], (a) => ({ pasg: [...a, ...Array(MAXPASSAGES - a.length).fill(0)] })),
-    objectRef: codec(objectRef, (r) => objectOf(r)),
+    objectRef: codec(objectRef, objectOf),
     travelTarget: codec((c) => (c?.x > 0 ? [c.x, c.y] : null), (t) => (t ? { x: t[0], y: t[1] } : { x: 0, y: 0 })),
     propertyKey: codec((id) => PROPERTIES[id - 1][0], (key) => PROPERTIES.findIndex(([k]) => k === key) + 1),
     // a special level (s_level) by the level it describes
@@ -756,9 +759,15 @@ const MSGTYPE_ACTIONS = words('show|suppress repeats|hide|stop for acknowledgeme
 function exportRules() {
     const sbuf = {};
     get_changed_key_binds(sbuf);
+    const commandBindings = [];
+    // The separator precedes the command, not a colon within M-: or toggle(a:b).
+    for (const [, key, command] of (sbuf.str ?? '').matchAll(/^BIND=(.+?):([^:()\n]+(?:\(.*\))?)$/gm))
+        commandBindings.push({ key, command });
+    // update_rest_on_space clears the userbind flag, not the binding.
+    const space = game.keybind[' '];
+    if (space && space !== 'nothing') commandBindings.push({ key: '<space>', command: space });
     return {
-        commandBindings: (sbuf.str ?? '').split('\n').filter(Boolean)
-            .map((line) => ({ key: line.slice(5, line.lastIndexOf(':')), command: line.slice(line.lastIndexOf(':') + 1) })),
+        commandBindings,
         messageRules: (game.msgtypes ?? []).map((t) => ({ pattern: t.pattern, action: MSGTYPE_ACTIONS[t.msgtype] })),
         autopickupExceptions: (game.apelist ?? []).map((a) => ({ pattern: a.pattern, action: a.grab ? 'always pick up' : 'never pick up' })),
     };
@@ -988,20 +997,7 @@ pickedUpPreviously pickup_prev
 ghostly
 lossReason how_lost lossReason
 inventoryLetter invlet string
-condition.primaryDamage oeroded int
-condition.secondaryDamage oeroded2 int
-condition.damageProof oerodeproof
-condition.rechargeCount recharged int
-condition.locked olocked
-condition.broken obroken
-condition.onIce on_ice
 `, 'bool');
-// obj.h:130-136: on these types C's erosion/broken bits are the flags this
-// engine names separately.  [condition field, member, engine name, applies]
-const BIT_ALIASES = [['primaryDamage', 'oeroded', 'orotten', (o) => o.oclass === FOOD_CLASS],
-    ['primaryDamage', 'oeroded', 'odiluted', (o) => o.oclass === POTION_CLASS], ['secondaryDamage', 'oeroded2', 'norevive', (o) => o.oclass === FOOD_CLASS],
-    ['broken', 'obroken', 'degraded_horn', (o) => OBJECT_KEYS[o.otyp] === 'unicorn horn'],
-    ['rechargeCount', 'recharged', 'on_ice', (o) => OBJECT_KEYS[o.otyp] === 'corpse']]; // obj.h:103 on_ice
 const SPECIES_STATE = fieldTable('species corpsenm species\ngender spe corpseGender'), SPECIES_ONLY = fieldTable('species corpsenm species');
 const STATE_FIELDS = {
     enchantment: fieldTable('enchantment spe'),
@@ -1048,41 +1044,15 @@ const SPE_MAX = { corpse: 3, figurine: 3, statue: 7, egg: 2, tin: 1, towel: 7, c
 // and current-level timers first, then each stored level's in ledger order
 // (bundles are listed that way).  Import numbers seq down the queue.
 const TIMER_ACTIONS = words('rot organic|rot corpse|revive monster|zombify monster|burn object|hatch egg|transform figurine|shrink glob|melt ice');
-// Containers precede their contents in the native object chains.
-function visitObjects(list, visit, placement) {
-    for (const o of list ?? []) visitObject(o, visit, placement);
-}
-function visitObject(o, visit, placement) {
-    visit(o, placement);
-    if (o.cobj?.length) visitObjects(o.cobj, visit, placement && {
-        kind: 'contained', container: ref('objects', objectId(o)),
-    });
-}
-function exportTimers(bundles) {
-    const out = [];
-    let batch = 0;
-    const add = (t, target, kind = 'object', action = t.action) => out.push({ id: `timer:${t.tid}`, deadline: String(t.when),
-        kind, action: TIMER_ACTIONS[action], target, batch, seq: t.seq });
-    const scan = (list, prefix) => visitObjects(list, (o) => {
-        for (const t of obj_timer_list(o)) add(t, ref('objects', objectId(o), prefix));
-    });
-    scan(game.invent, '');
-    scan(game.migrating_objs, '');
-    scan(game.gg?.gmst_invent, '');
-    for (const m of game.migrating_mons ?? []) scan(m.minvent, '');
-    bundles.forEach(([levelId, { level: lev }], i) => {
-        batch = i;
-        scan(lev.objects, levelId);
-        scan(lev.buriedobjlist, levelId);
-        for (const m of lev.monsters) scan(m.minvent, levelId);
-        for (const t of lev.level_timers ?? [])
-            add(t, { level: levelId, position: [t.where >> 16, t.where & 0xffff] }, 'level', C.MELT_ICE_AWAY);
-    });
-    return out.sort((a, b) => a.batch - b.batch || a.deadline - b.deadline || b.seq - a.seq)
-        .map(({ batch: _, seq: __, ...t }) => t);
+function exportTimerBatch(batch) {
+    return batch.sort(({ timer: a }, { timer: b }) => a.when - b.when || b.seq - a.seq)
+        .map(({ timer, target }) => ({
+            id: `timer:${timer.tid}`, deadline: String(timer.when), target,
+            kind: target.level ? 'level' : 'object', action: TIMER_ACTIONS[timer.action ?? C.MELT_ICE_AWAY],
+        }));
 }
 function importTimers(g, bundles) {
-    const queue = g.scheduler?.timerQueue ?? [];
+    const queue = g.scheduler.timerQueue;
     game._timer_seq = queue.length;
     queue.forEach((id, i) => {
         const r = g.entities.timers[id], t = { when: Number(r.deadline), tid: entityNumber(id), seq: queue.length - i };
@@ -1125,11 +1095,11 @@ function exportLightSources(bundles, levelParts, globalEntities) {
 // order. Carried and migrating lights share the current level's batch.
 function importLightSources(record, bundles) {
     const { parts } = record.game;
-    for (const r of parts.global.ordering?.lightSources ?? []) {
+    for (const r of parts.global.ordering.lightSources) {
         const part = refPart(r), level = part ? bundles.get(part).level : game.level;
         const { radius, target } = parts[part || 'global'].entities.lightSources[refId(r)];
         const object = target?.$ref.includes('/objects/'), key = refId(target);
-        const id = !target ? YOU : object ? objectsById.get(key)
+        const id = !target ? YOU : object ? objectOf(key)
             : (part ? level.monsters : game.migrating_mons).find(m => monsterId(m) === key);
         (level.light_base ??= []).push({ next: null, x: 0, y: 0, range: radius,
             type: object ? LS_OBJECT : LS_MONSTER, id, flags: 0 });
@@ -1140,9 +1110,11 @@ const objectId = (o) => `object:${o.o_id}`;
 const monsterId = (m) => `monster:${m.m_id}`;
 // The imported object a $ref names (the record's objects, by id).
 let objectsById = new Map();
-const refId = (r) => (r?.$ref ?? r)?.split('/').pop();
+const refId = r => r?.$ref?.split('/').pop() ?? r;
 const refPart = (r) => r.$ref.split('#')[0];
-const objectOf = (r) => (r ? objectsById.get(refId(r)) ?? null : null);
+function objectOf(id) {
+    return objectsById.get(refId(id)) ?? null;
+}
 // Entity IDs have a kind prefix, so Object.keys retains native list order.
 function entityMap(list, encode = x => x) {
     const entries = {};
@@ -1165,12 +1137,22 @@ function exportObject(o, placement) {
             attachedMonster: o.oextra?.omonst ? exportMonster(get_mtraits(o, true)) : null,
             [o.globby ? 'billingWeight' : 'associatedIdentity']: o.globby ? o.oextra?.omid || null : CODECS.monsterId.toWire(o.oextra?.omid) },
     });
-    rec.condition.hazardActive = !!(o.opoisoned || o.otrapped);
-    if (rec.condition.hazardActive && objectRule(o.otyp)?.conditionSemantics.hazard === 'none') {
-        rec.condition.hazardActive = false;
-        rec.unmodeledState = { otrapped: 1 };
+    const { broken, hazard } = objectRule(o.otyp).conditionSemantics;
+    // FIELDS.md 7.1: preserve even bits which have no meaning for this type.
+    function bit(field, value, applies) {
+        if (value && !applies) (rec.unmodeledState ??= {})[field] = 1;
+        return applies && !!value;
     }
-    for (const [wire, , name, on] of BIT_ALIASES) if (on(o) && o[name]) rec.condition[wire] ||= wire === 'broken' || 1;
+    rec.condition = {
+        primaryDamage: oeroded(o), secondaryDamage: oeroded2(o), damageProof: !!o.oerodeproof,
+        rechargeCount: o.recharged || 0, onIce: kind === 'corpse' && !!o.recharged,
+        locked: bit('olocked', o.olocked, broken === 'broken lock'),
+        broken: bit('obroken', obroken(o), broken !== 'none'),
+        hazardActive: bit('otrapped', o.opoisoned || o.otrapped, hazard !== 'none'),
+    };
+    if (o.bypass) (rec.unmodeledState ??= {}).bypass = 1;
+    const usecount = o.wishedfor || o.usecount;
+    if (usecount) (rec.unmodeledState ??= {}).usecount = usecount;
     if (placement.kind === 'migrating') rec.wornMask = '0'; // owornmask holds the arrival code
     rec.nameSource = !o.oextra?.oname ? 'none' : o.oartifact ? 'artifact' : o.ghostly ? 'bones' : 'player';
     const spe = o.spe ?? 0, max = SPE_MAX[kind];
@@ -1192,8 +1174,15 @@ function exportObject(o, placement) {
         rec.preparation = o.spe < 0 ? TIN_PREPARATIONS[-o.spe - 1] : null;
     }
     // FIELDS.md 7.1: a saddle keeps the monster that last wore it (steed.c:161 leashmon)
-    if (rec.type === 'saddle' && o.leashmon && placement.kind !== 'migrating')
-        rec.extensions = { ...rec.extensions, [SADDLE_HISTORY]: { formerCarrier: CODECS.monsterId.toWire(o.leashmon) } };
+    if (rec.type === 'saddle' && o.leashmon && placement.kind !== 'migrating') {
+        if (placement.monster && entityNumber(placement.monster.$ref) !== o.leashmon)
+            (rec.unmodeledState ??= {}).corpsenm = o.leashmon;
+        else rec.extensions = { [SADDLE_HISTORY]: { formerCarrier: CODECS.monsterId.toWire(o.leashmon) } };
+    }
+    if (kind === 'potion origin' && o.fromsink && Number(o.fromsink) !== 1) {
+        rec.fromSink = false;
+        (rec.unmodeledState ??= {}).corpsenm = o.fromsink;
+    }
     if (objects[o.otyp].mod_like != null) elideLikeDefaults(rec, objectKey(objects[o.otyp].mod_like));
     return rec;
 }
@@ -1212,11 +1201,27 @@ function importObject(rec) {
     if (rec.position) [o.ox, o.oy] = rec.position;
     if (rec.placement.kind === 'migrating') importMigrationPlacement(o, rec.placement);
     if (rec.artifact) o.oartifact = artifactIndex(rec.artifact);
-    if (rec.condition?.hazardActive) o[o.oclass === WEAPON_CLASS ? 'opoisoned' : 'otrapped'] = true;
-    if (rec.unmodeledState?.otrapped) o.otrapped = 1;
-    if (rec.unmodeledState?.spe != null) o.spe = rec.unmodeledState.spe;
-    for (const [, member, name, on] of BIT_ALIASES) if (on(o)) { o[name] = o[member] ? 1 : 0; o[member] = 0; }
-    const { givenName, attachedMonster, associatedIdentity, billingWeight } = rec.extra ?? {};
+    const c = rec.condition, raw = rec.unmodeledState;
+    if (o.oclass === FOOD_CLASS) {
+        o.orotten = c.primaryDamage;
+        o.norevive = c.secondaryDamage;
+    } else {
+        if (o.oclass === POTION_CLASS) o.odiluted = c.primaryDamage;
+        else o.oeroded = c.primaryDamage;
+        o.oeroded2 = c.secondaryDamage;
+    }
+    o.oerodeproof = c.damageProof;
+    o.recharged = c.rechargeCount;
+    o.olocked = raw?.olocked || c.locked;
+    if (rec.type === 'unicorn horn') o.degraded_horn = Number(c.broken);
+    else o.obroken = raw?.obroken || c.broken;
+    if (c.hazardActive) o[o.oclass === WEAPON_CLASS ? 'opoisoned' : 'otrapped'] = true;
+    if (raw?.otrapped) o.otrapped = 1;
+    if (raw?.spe != null) o.spe = raw.spe;
+    if (raw?.bypass) o.bypass = raw.bypass;
+    if (raw?.usecount) o[rec.type === 'corpse' ? 'wishedfor' : 'usecount'] = raw.usecount;
+    if (raw?.corpsenm != null) o[rec.type === 'saddle' ? 'leashmon' : 'fromsink'] = raw.corpsenm;
+    const { givenName, attachedMonster, associatedIdentity, billingWeight } = rec.extra;
     if (givenName || attachedMonster || associatedIdentity || billingWeight) o.oextra = { oname: givenName || null, omailcmd: null,
         omonst: attachedMonster ? Object.assign(importMonster(attachedMonster), { data: null }) : null,
         omid: billingWeight || CODECS.monsterId.toEngine(associatedIdentity) };
@@ -1235,8 +1240,6 @@ function elideLikeDefaults(rec, likeKey) {
     for (const [k, p] of Object.entries(arm.properties))
         if (p['x-livesnap-default'] && !SHARED_OBJECT_FIELDS.has(k) && rec[k] === p.default) delete rec[k];
 }
-const visitInventory = (m, visit) => visitObjects(m.minvent, visit,
-    { kind: 'monster-inventory', monster: ref('monsters', monsterId(m)) });
 // mkobj.c add_to_migration(): the destination in ox/oy, the arrival code in
 // owornmask, the delivery species (M2 flags) in migr_species.
 const MIGRATION_FLAGS = bitFlagObject({ doNotBreak: 1024, doNotScatter: 2048, toSpecies: 4096, leftovers: 8192 });
@@ -1252,20 +1255,42 @@ function importMigrationPlacement(o, p) {
     Object.assign(o, { where: C.OBJ_MIGRATING, ox: to.dnum, oy: to.dlevel, omigr_from_dnum: from.dnum, omigr_from_dlevel: from.dlevel,
         owornmask: MIGRATION_FLAGS.toEngine(p) | ARRIVALS.indexOf(p.arrival), migr_species: CODECS.migrationTraits.toEngine(p.migrationTraits ?? []) || C.NON_PM });
 }
-function exportObjects(visitAll) {
-    const records = {};
-    visitAll((o, placement) => { records[objectId(o)] = exportObject(o, placement); });
-    return records;
+// Each part owns both its objects and its monsters. Visit a container before
+// its contents; put every attached timer in the queue of this same owner.
+function exportEntities(monsters, timers, part, collect) {
+    const objects = {};
+    function add(o, placement) {
+        const id = objectId(o);
+        objects[id] = exportObject(o, placement);
+        if (o.timed) for (const timer of obj_timer_list(o))
+            timers.push({ timer, target: ref('objects', id, part) });
+        if (o.cobj?.length) addList(o.cobj, { kind: 'contained', container: ref('objects', id) });
+    }
+    function addList(list, placement) {
+        for (const o of list ?? []) add(o, placement);
+    }
+    collect(addList, add);
+    for (const m of monsters)
+        addList(m.minvent, { kind: 'monster-inventory', monster: ref('monsters', monsterId(m)) });
+    return { objects, monsters: entityMap(monsters, exportMonster) };
+}
+function exportLevelEntities(lev, level, timers, floor, buried) {
+    for (const timer of lev.level_timers ?? [])
+        timers.push({ timer, target: { level, position: [timer.where >>> 16, timer.where & 0xffff] } });
+    return exportEntities([...lev.monsters].reverse(), timers, level, addList => {
+        addList(floor, { kind: 'floor', level });
+        addList(buried, { kind: 'buried', level });
+    });
 }
 
 // Link records' objects into their owners: contents into containers here,
 // the rest by the caller.
 function importObjects(entities) {
-    const records = Object.values(entities ?? {});
+    const records = Object.values(entities);
     for (const rec of records) objectsById.set(rec.id, importObject(rec));
     for (const rec of records) {
-        const o = objectsById.get(rec.id);
-        o.cobj = (rec.contents ?? []).map((id) => objectsById.get(id));
+        const o = objectOf(rec.id);
+        o.cobj = rec.contents.map(objectOf);
         for (const c of o.cobj) { c.where = C.OBJ_CONTAINED; c.ocontainer = o; }
     }
 }
@@ -1385,26 +1410,27 @@ function exportMap(lev, lastseentyp) {
     if (seen.some((t) => t !== 'stone')) memory.lastSeenTerrain = seen;
     return { width: C.COLNO, height: C.ROWNO, cellOrder: 'row-major-yx', columns, memory };
 }
+function readMapMemory(l, x, y, i, map, lastseentyp) {
+    const g = map.memory.rememberedGlyph?.[i];
+    l.glyph = g ? glyphNumber(g) : undefined;
+    lastseentyp[x][y] = TERRAIN.indexOf(map.memory.lastSeenTerrain?.[i] ?? 'stone');
+}
 // Fills a fresh level's squares; returns its lastseentyp array.  The drawn
-// memory is rendered later, once the level is installed (renderMemory).
+// memory is rendered later, once the level is installed (renderLevelMemories).
 function importMap(lev, map) {
     const lastseentyp = Array.from({ length: C.COLNO }, () => new Array(C.ROWNO).fill(0));
     forCells(lev, (l, x, y, i) => {
         for (const [wire, , , write] of MapColumns) {
-            const col = map.columns?.[wire];
+            const col = map.columns[wire];
             if (col) write(l, col[i]);
         }
-        const g = map.memory?.rememberedGlyph?.[i];
-        l.glyph = g ? glyphNumber(g) : undefined;
-        lastseentyp[x][y] = TERRAIN.indexOf(map.memory?.lastSeenTerrain?.[i] ?? 'stone');
+        readMapMemory(l, x, y, i, map, lastseentyp);
     });
     return lastseentyp;
 }
-function renderMemory(lev) {
-    forCells(lev, (l, x, y) => {
-        l.remembered_glyph = l.glyph == null ? undefined : remembered_cell(l.glyph, x, y);
-        l.invisMon = l.glyph === GLYPH_INVISIBLE;
-    });
+function renderMemoryCell(l, x, y) {
+    l.remembered_glyph = l.glyph == null ? undefined : remembered_cell(l.glyph, x, y);
+    l.invisMon = l.glyph === GLYPH_INVISIBLE;
 }
 
 // FIELDS.md 8.2 RememberedGlyph: cmap indices follow the registry.
@@ -1481,7 +1507,7 @@ customerName customer string
 shopkeeperName shknam string
 `);
 const BILL_RECHECK = -1000;
-const exportBill = (shk) => (shk.bill ?? []).slice(0, shk.billct).map((bp) => exportFields(bp, BillEntry));
+const exportBill = shk => Array.from({ length: shk.billct }, (_, i) => exportFields(shk.bill[i], BillEntry));
 const PriestExtra = fieldTable(`
 shrineRoom shroom roomMinusOffset
 shrineLevel shrlevel levelIdOrNull
@@ -1620,21 +1646,22 @@ function importMonster(rec) {
     if (objectSpecies) C.set_mcorpsenm(m, monsterByKey(objectSpecies));
     if (fruit) C.set_mcorpsenm(m, entityNumber(fruit));
     if (altarAlignment) C.set_mcorpsenm(m, ALTAR_MASKS[altarAlignment]);
-    if (rec.extra?.givenName) (m.mextra ??= {}).mgivenname = rec.extra.givenName;
-    if (rec.extra?.pet) m.edog = importFields({ parentmid: m.m_id, ogoal: { x: 0, y: 0 } }, PetExtra, rec.extra.pet);
+    const { extra } = rec;
+    if (extra.givenName) (m.mextra ??= {}).mgivenname = extra.givenName;
+    if (extra.pet) m.edog = importFields({ parentmid: m.m_id, ogoal: { x: 0, y: 0 } }, PetExtra, extra.pet);
     for (const [wire, member, table] of EXTRAS) {
-        const r = rec.extra?.[wire];
+        const r = extra[wire];
         if (r) m[member] = (m.mextra ??= {})[member] = importFields({}, table, r);
     }
     for (const [wire, member, table] of MEXTRAS) {
-        const r = rec.extra?.[wire];
+        const r = extra[wire];
         if (r) (m.mextra ??= {})[member] = importFields({ parentmid: m.m_id }, table, r);
     }
-    if (rec.extra?.vaultGuard) m.mextra.egd.fakecorr = rec.extra.vaultGuard.fakeCorridor.map(importFakeCorridorCell);
-    const bill = rec.extra?.shopkeeper?.bill;
+    if (extra.vaultGuard) m.mextra.egd.fakecorr = extra.vaultGuard.fakeCorridor.map(importFakeCorridorCell);
+    const bill = extra.shopkeeper?.bill;
     if (bill) Object.assign(m.eshk, { bill: bill.map((b) => importFields({}, BillEntry, b)), billct: bill.length });
     if (m.edog) (m.mextra ??= {}).edog = m.edog;
-    m.minvent = (rec.inventory ?? []).map((id) => Object.assign(objectsById.get(id), { where: C.OBJ_MINVENT, ocarry: m }));
+    m.minvent = rec.inventory.map(id => Object.assign(objectOf(id), { where: C.OBJ_MINVENT, ocarry: m }));
     if (rec.wielded) m.mw = objectOf(rec.wielded);
     return m;
 }
@@ -1779,8 +1806,8 @@ function importRegion(rec, moves, lev) {
         attach2m: monsterIn(lev, rec.attachment.monster) ?? null,
         ttl: rec.expirationMove == null ? -1 : Number(rec.expirationMove) - moves,
         // region.c saves IDs even for monsters that left. run_regions prunes them on the next turn.
-        monsters: (rec.monstersInside ?? []).map((id) => monsterIn(lev, id) ?? { m_id: entityNumber(id) }),
-        max_monst: rec.monsterRosterCapacity ?? rec.monstersInside?.length ?? 0 }), Region, rec);
+        monsters: rec.monstersInside.map((id) => monsterIn(lev, id) ?? { m_id: entityNumber(id) }),
+        max_monst: rec.monsterRosterCapacity ?? rec.monstersInside.length }), Region, rec);
 }
 
 // FIELDS.md 9.6 LongWorm: worm.js keeps a worm's segments as a chain from its
@@ -1866,9 +1893,8 @@ const currentLevelBundle = () => ({ omoves: game.moves,
 const levelStoreKey = (dlev) => `${dlev.dnum}:${dlev.dlevel}`;
 const installLevelBundle = (b) => Object.entries(LIVE_LEVEL).forEach(([k, member]) => { game[member] = b[k]; });
 
-function exportLevelDocument(b, ledger) {
+function exportLevelDocument(b, ledger, timers) {
     const lev = b.level, levelId = `level:${ledger}`, current = lev === game.level;
-    const monsters = [...lev.monsters].reverse();
     const floor = fobj(lev), buried = lev.buriedobjlist ?? [];
     const traps = [...(lev.traps ?? [])].reverse(), engravings = lev.engravings ?? [];
     const stairs = chain(b.stairs), regions = b.regions ?? [], worms = wormsOf(lev), moves = Number(b.omoves ?? game.moves);
@@ -1881,12 +1907,7 @@ function exportLevelDocument(b, ledger) {
             resident: r.resident ? ref('monsters', monsterId(r.resident)) : null });
     }
     const entities = {
-        monsters: entityMap(monsters, exportMonster),
-        objects: exportObjects((visit) => {
-            visitObjects(floor, visit, { kind: 'floor', level: levelId });
-            visitObjects(buried, visit, { kind: 'buried', level: levelId });
-            for (const m of monsters) visitInventory(m, visit);
-        }),
+        ...exportLevelEntities(lev, levelId, timers, floor, buried),
         traps: entityMap(traps, exportTrap),
         engravings: entityMap(engravings, exportEngraving),
         stairs: entityMap(stairs, s => exportFields(s, Stairway, { id: `stair:${s.sx}:${s.sy}` })),
@@ -1940,7 +1961,7 @@ function importLevelDocument(part) {
     const lastseentyp = importMap(lev, part.map);
     lev.rooms = [];
     lev.subrooms = [];
-    for (const id of part.roomOrder ?? []) {
+    for (const id of part.roomOrder) {
         const n = entityNumber(id), r = importFields({ nsubrooms: 0, sbrooms: [], roomnoidx: n }, Room, part.rooms[id]);
         if (part.rooms[id].fillingMode === 'level flags only') r.needfill = C.FILL_LVFLAGS;
         if (n > C.MAXNROFROOMS) lev.subrooms[n - SUBROOM_ID_BASE] = r;
@@ -1949,48 +1970,48 @@ function importLevelDocument(part) {
     lev.nroom = lev.rooms.length;
     lev.nsubroom = lev.subrooms.length;
     lev.rooms.push({ hx: -1 });
-    lev.doors = (part.doors ?? []).map(([x, y]) => ({ x, y }));
+    lev.doors = part.doors.map(([x, y]) => ({ x, y }));
     lev.doorindex = lev.doors.length;
     if (part.waterLevel) lev.bubbles = importWaterLevelState(part.waterLevel);
     importMapDescriptionsExtension(lev, part.extensions);
-    const ent = part.entities ?? {}, ord = part.ordering ?? {}, byId = (id) => objectsById.get(id);
+    const ent = part.entities, ord = part.ordering;
     importObjects(ent.objects);
     // Floor objects: the array keeps C's per-square pile order (top last),
     // fobj order rides on the placement stamps.
-    ord.floorObjects?.forEach((id, i, floor) => {
-        const o = byId(id);
+    ord.floorObjects.forEach((id, i, floor) => {
+        const o = objectOf(id);
         o.where = C.OBJ_FLOOR;
         o.fobj_seq = floor.length - i;
     });
-    lev.objects = (ord.piles ?? []).flatMap((pile) => pile.objects.map(byId).reverse())
+    lev.objects = ord.piles.flatMap((pile) => pile.objects.map(objectOf).reverse())
         .sort((a, b) => a.oy - b.oy || a.ox - b.ox);
-    lev.buriedobjlist = (ord.buriedObjects ?? []).map((id) => Object.assign(byId(id), { where: C.OBJ_BURIED }));
-    lev.monsters = (ord.monsters ?? []).map((id) => importMonster(ent.monsters[id])).reverse();
+    lev.buriedobjlist = ord.buriedObjects.map(id => Object.assign(objectOf(id), { where: C.OBJ_BURIED }));
+    lev.monsters = ord.monsters.map((id) => importMonster(ent.monsters[id])).reverse();
     lev.pending_terrain_effects = lev.monsters.some((m) => m.terrain_fallout); // restore.c getlev()
-    for (const id of part.roomOrder ?? []) {
+    for (const id of part.roomOrder) {
         const rec = part.rooms[id], r = roomAt(lev, entityNumber(id));
-        r.sbrooms = (rec.subrooms ?? []).map((sid) => roomAt(lev, entityNumber(sid)));
+        r.sbrooms = rec.subrooms.map((sid) => roomAt(lev, entityNumber(sid)));
         r.nsubrooms = r.sbrooms.length;
         if (rec.resident) r.resident = monsterIn(lev, rec.resident);
     }
-    if (ord.worms?.length) {
+    if (ord.worms.length) {
         Object.assign(lev, { wtails: Array(C.MAX_NUM_WORMS).fill(null), wheads: Array(C.MAX_NUM_WORMS).fill(null),
             wgrowtime: Array(C.MAX_NUM_WORMS).fill(0), wormsegs: [] });
         for (const id of ord.worms) importLongWorm(lev, ent.worms[id]);
     }
-    lev.traps = (ord.traps ?? []).map((id) => importTrap(ent.traps[id])).reverse();
-    lev.engravings = (ord.engravings ?? []).map((id) => importEngraving(ent.engravings[id]));
-    lev.damagelist = linked((ent.shopDamage ?? []).map(importShopDamage))[0] ?? null;
+    lev.traps = ord.traps.map((id) => importTrap(ent.traps[id])).reverse();
+    lev.engravings = ord.engravings.map((id) => importEngraving(ent.engravings[id]));
+    lev.damagelist = linked(ent.shopDamage.map(importShopDamage))[0] ?? null;
     lev.bonesinfo = ungraves(ent.cemetery);
     const t = part.heroTrack, moves = Number(part.lastActiveMove);
     return {
-        level: lev, stairs: linked((ord.stairs ?? []).map((id) => importFields({}, Stairway, ent.stairs[id])))[0] ?? null,
+        level: lev, stairs: linked(ord.stairs.map((id) => importFields({}, Stairway, ent.stairs[id])))[0] ?? null,
         omoves: moves, lastseentyp, billobjs: [],
-        regions: (ord.regions ?? []).map((id) => importRegion(ent.regions[id], moves, lev)), regionMoves: moves,
-        max_regions: part.regionAllocationCapacity ?? ord.regions?.length ?? 0,
-        exclusion_zones: (part.exclusions ?? []).map((z) => importFields({}, ExclusionZone, z)),
+        regions: ord.regions.map((id) => importRegion(ent.regions[id], moves, lev)), regionMoves: moves,
+        max_regions: part.regionAllocationCapacity ?? ord.regions.length,
+        exclusion_zones: part.exclusions.map((z) => importFields({}, ExclusionZone, z)),
         utrack: CODECS.heroTrack.toEngine(t.slots), utcnt: t.count, utpnt: t.nextIndex,
-        updest: importDest(part.arrival?.upDestination), dndest: importDest(part.arrival?.downDestination),
+        updest: importDest(part.arrival.upDestination), dndest: importDest(part.arrival.downDestination),
     };
 }
 const importDest = (d) => (!d || (!d.area.highX && !d.area.highY) ? undefined : importFields({}, ArrivalDestination, d));
@@ -2108,11 +2129,11 @@ function importDungeonState(d) {
     for (const dg of game.dungeons) importFields(dg, Dungeon, byName.get(dg.dname));
     game._luathemes_loaded = Object.fromEntries(game.dungeons.map((dg, i) =>
         [i, byName.get(dg.dname)?.themedRoomsAlignmentOrder?.map(THEME_ALIGNS.toEngine)]).filter(([, v]) => v));
-    const branches = linked((d.branchOrder ?? []).map((id) => importFields({ id: entityNumber(id) }, Branch, d.branches[id])));
+    const branches = linked(d.branchOrder.map((id) => importFields({ id: entityNumber(id) }, Branch, d.branches[id])));
     game.branches = Array.isArray(game.branches) ? branches : branches[0] ?? null;
-    const specials = linked((d.specialLevelOrder ?? []).map((id) => importFields({ flags: {} }, SpecialLevelAssignment, d.specialLevels[id])));
+    const specials = linked(d.specialLevelOrder.map((id) => importFields({ flags: {} }, SpecialLevelAssignment, d.specialLevels[id])));
     game.sp_levchn = Array.isArray(game.sp_levchn) ? specials : specials[0] ?? null;
-    importFields(game, ANCHORS, d.levelAnchors ?? {});
+    importFields(game, ANCHORS, d.levelAnchors);
     const pos = d.invocationPosition;
     game.inv_pos = pos ? { x: pos[0], y: pos[1] } : null;
     water_statics.up = d.planeBubbleTraversal === 'forward';
@@ -2202,7 +2223,7 @@ function vitalityOf(mv) {
 }
 function discoOf(keys) {
     const bases = getBases(), disco = new Array(objects.length).fill(0), used = {};
-    for (const key of keys ?? []) {
+    for (const key of keys) {
         const otyp = objectByKey(key), oc = objects[otyp].oclass;
         disco[bases[oc] + (used[oc] = (used[oc] ?? -1) + 1)] = otyp;
     }
@@ -2274,7 +2295,7 @@ function importStaticOverlays(so) {
         if (def.generationProbability !== undefined) o.oc_prob = def.generationProbability;
         if (isZappable(o)) o.dir = Math.max(0, ZAPS.indexOf(def.directionBehavior));
     }
-    game.ffruit = (so.fruits ?? []).reduceRight((nextf, f) => importFields({ nextf }, FruitDefinition, f), null);
+    game.ffruit = so.fruits.reduceRight((nextf, f) => importFields({ nextf }, FruitDefinition, f), null);
 }
 
 // shk.c record_price_quote(): min above max until a price is seen
@@ -2310,7 +2331,7 @@ function importKnowledgeState(k) {
         if (!o || isGenericClass(i)) continue;
         const rec = k.objectTypeKnowledge[key];
         importFields(o, OBJECT_KNOWLEDGE, rec);
-        o.oc_uname = rec.userName ?? null;
+        o.oc_uname = rec.userName;
         for (const [minimumSeen, maximumSeen, min, max] of PRICE_BOUNDS) {
             o[min] = Number(rec[minimumSeen] ?? Infinity);
             o[max] = Number(rec[maximumSeen] ?? 0);
@@ -2319,13 +2340,13 @@ function importKnowledgeState(k) {
     disco_commit(discoOf(k.objectDiscoveries));
     // dungeon.c init_mapseen() keeps the chain sorted by dungeon, then level.
     game._level_annotations = {}; game._mapseen = {};
-    game.mapseenchn = linked(Object.values(k.levelOverview ?? {}).map((rec) => {
+    game.mapseenchn = linked(Object.values(k.levelOverview).map((rec) => {
         const ms = importFields({ br: null, feat: {}, flags: {}, custom: null, final_resting_place: null,
             msrooms: Array.from({ length: MSROOMS }, () => ({ seen: 0, untended: 0 })) }, LevelMemory, rec);
         const key = levelStoreKey(ms.lev);
         if (rec.customName) game._level_annotations[key] = rec.customName;
         if (rec.knownBranch) game._mapseen[key] = { msrooms: {}, br: branchList().find((b) => branchId(b) === rec.knownBranch) };
-        for (const r of rec.rooms ?? []) Object.assign(ms.msrooms[entityNumber(r.room)], { seen: +r.seen, untended: +r.untended });
+        for (const r of rec.rooms) Object.assign(ms.msrooms[entityNumber(r.room)], { seen: +r.seen, untended: +r.untended });
         ms.final_resting_place = linked(ungraves(rec.finalRestingPlaces))[0] ?? null;
         return ms;
     }).sort((a, b) => a.lev.dnum - b.lev.dnum || a.lev.dlevel - b.lev.dlevel));
@@ -2356,12 +2377,15 @@ leaderAngry pissed_off
 questAssigned got_quest
 leaderKilled killed_leader
 firstLocateReached first_locate
+metIntermediary met_intermed
+finalQuestAssigned got_final
 goalVisits made_goal int
 metNemesis met_nemesis
 nemesisKilled killed_nemesis
 fightingNemesis in_battle
 cheatingDetected cheater
 touchedArtifact touched_artifact
+offeredArtifact offered_artifact
 receivedThanks got_thanks
 leaderDead leader_is_dead
 leader leader_m_id monsterId
@@ -2375,8 +2399,8 @@ function exportProgressState() {
         quest: { ...exportFields(game.quest_status ?? {}, QuestState),
             leaderGender: gender(game.quest_ldrgend ?? quest.ldrgend), nemesisGender: gender(game.quest_nemgend ?? quest.nemgend),
             deityGender: gender(game.quest_status?.godgend ?? +(align_gtitle(game.initrole, game.u.ualignbase[1]).toLowerCase() === 'goddess')) },
-        artifacts: Object.fromEntries(artilist.slice(1).filter((a) => a.name).map((a, i) => // exists: artifact.js arti_exists()
-            [artifactKey(i + 1), exportFields({ ...info[i + 1], exists: game.artiexist?.has(i + 1) }, ArtifactState)])),
+        artifacts: Object.fromEntries(artilist.slice(1, -1).map((_, i) =>
+            [artifactKey(i + 1), exportFields(info[i + 1], ArtifactState)])),
         artifactDiscoveryOrder: (game.artidisco ?? []).filter(Boolean).map(artifactKey),
         monsterVitality: vitalityOf(game.mvitals),
         castleTune: (game.tune ?? []).filter((c) => c && c !== '\0').join(''),
@@ -2390,14 +2414,15 @@ function importProgressState(p) {
     game.quest_ldrgend = gender(p.quest.leaderGender);
     game.quest_nemgend = gender(p.quest.nemesisGender);
     importFields(game.quest_status ??= {}, QuestState, p.quest).godgend = gender(p.quest.deityGender);
-    game.artiinfo = artilist.map((a, i) => importFields({}, ArtifactState, p.artifacts?.[artifactKey(i)] ?? {}));
-    game.artiexist = new Set(artilist.map((a, i) => (p.artifacts?.[artifactKey(i)]?.exists ? i : 0)).filter(Boolean));
-    game.artidisco = (p.artifactDiscoveryOrder ?? []).map(artifactIndex);
+    restore_artifacts({
+        artiexist: artilist.map((_, i) => importFields({}, ArtifactState, p.artifacts[artifactKey(i)])),
+        artidisco: p.artifactDiscoveryOrder.map(artifactIndex),
+    });
     game.mvitals = mvitalsOf(p.monsterVitality);
     game.tune = [...p.castleTune, '\0'];
     importOracles(p.remainingOracles);
     const k = p.immediateKiller;
-    game.killer = importFields({ name: '', format: 0, id: 0, next: (p.delayedKillers ?? [])
+    game.killer = importFields({ name: '', format: 0, id: 0, next: p.delayedKillers
         .reduceRight((next, d) => importFields({ next }, DelayedKiller, d), null) }, ImmediateKiller, k ?? {});
 }
 
@@ -2419,11 +2444,11 @@ function importOracles(keys) {
 // ---------------------------------------------------------------- PRESENTATION
 // FIELDS.md section 14 "Presentation and the top line": the message window,
 // symbol set and drawn monsters, so an import shows the exporter's screen.
-const SWALLOW_SYMBOLS = vocab('mapSymbol').filter((s) => s.startsWith('swallow '));
+const SWALLOW_SYMBOLS = MAP_SYMBOLS.filter((s) => s.startsWith('swallow '));
 function drawnGlyph(x, y, l) {
-    if (l.disp_reflection != null)
-        return l.disp_reflection !== l.glyph ? { x, y, glyph: wireGlyph(l.disp_reflection) } : null;
-    const u = game.u, hero = x === u.ux && y === u.uy, m = hero ? null : m_at(x, y);
+    const image = l.disp_reflection ?? (l.disp_hstatue ? l.disp_objglyph : null);
+    if (image != null) return image === l.glyph ? null : { x, y, glyph: wireGlyph(image) };
+    const u = game.u, hero = x === u.ux && y === u.uy;
     if (u.uswallow && !hero) {
         // display.c swallowed(): the stomach box around the hero (its squares in
         // tl..br order, the center skipped) over a cleared map
@@ -2432,18 +2457,14 @@ function drawnGlyph(x, y, l) {
         return glyph_parts(l.glyph).kind === 'unexplored' ? null : { x, y, glyph: { kind: 'unexplored' } };
     }
     if (l.disp_warning) return { x, y, glyph: { kind: 'warning', level: +l.disp_ch } };
-    if (l.disp_region && !hero) {
+    if (l.disp_region) {
         const cloud = { kind: 'terrain', symbol: l.disp_region === 'poison' ? 'poison cloud' : 'cloud' };
         return glyphNumber(cloud) === l.glyph ? null : { x, y, glyph: cloud }; // a cloud square's memory is S_cloud
     }
-    if (!hero && !(l.disp_monster && m)) {
-        // The hallucinated statue: the random monster drawn over its remembered object.
-        if (l.disp_hstatue && l.disp_objglyph !== undefined) {
-            const p = glyph_parts(l.disp_objglyph);
-            if (p.kind === 'monster') return { x, y, glyph: { kind: 'monster', species: monsterKey(p.pm), gender: GENDER(p.female), presentation: 'normal' } };
-        }
-        return null;
-    }
+    // map_trap can paint the trap over the hero until the next newsym.
+    if (l.disp_trap) return null;
+    const m = !hero && l.disp_monster && m_at(x, y);
+    if (!hero && !m) return null;
     // The display RNG's choice survives even when several species look alike.
     const pm = hero ? u.umonnum : l.disp_pm ?? m.data.pmidx;
     const female = hero ? !!game.flags.female : !!m.female;
@@ -2550,22 +2571,29 @@ function importDisplayLists(d) {
     const objsyms = game.iflags.menuobjsyms;
     Object.assign(game.iflags, { menu_head_objsym: objsyms % 2 > 0, use_menu_glyphs: objsyms > 1 });
 }
-// After docrt(): squares whose memory docrt() rewrote (what the hero feels
-// underfoot, a hallucinated object) get the record's memory back, also on
-// screen unless a monster, warning or the hero is drawn there; while
-// hallucinating, the monsters the record names replace docrt()'s random ones;
-// the message rows show what addtopl() would paint.
-function importPresentation(p, glyphs) {
-    const drawn = new Set((p?.drawnGlyphs ?? []).map((d) => d.y * C.COLNO + d.x));
+// A light can move without an immediate vision update. Reconstructing
+// vision after a load must not give the hero new map knowledge.
+function importPresentation(p, map) {
+    const drawn = p?.drawnGlyphs && new Set();
+    for (const d of p?.drawnGlyphs ?? []) drawn.add(d.y * C.COLNO + d.x);
     forCells(game.level, (l, x, y, i) => {
-        // docrt may have drawn a cloud, warning or reflection absent from the saved screen.
-        const notDrawn = !drawn.has(i);
-        const clearMirror = p?.drawnGlyphs != null && l.disp_reflection != null && notDrawn;
-        if (!x || (l.glyph === glyphs[i] && !clearMirror && !((l.disp_region || l.disp_warning) && notDrawn))) return;
-        l.glyph = glyphs[i];
-        const rg = l.remembered_glyph = l.glyph == null ? undefined : remembered_cell(l.glyph, x, y);
-        if (rg && notDrawn) draw_remembered_cell(x, y, rg);
-        else if (clearMirror) show_glyph_cell(x, y, ' ');
+        const before = l.glyph, terrain = game.lastseentyp[x][y];
+        l.seenv = map.columns.seenDirections?.[i] ?? 0;
+        l.waslit = map.columns.wasLit?.[i] | 0;
+        readMapMemory(l, x, y, i, map, game.lastseentyp);
+        if (before !== l.glyph) {
+            renderMemoryCell(l, x, y);
+            // A redraw can spot a shop repair the hero hasn't seen yet.
+            // Leave it for newsym when the next sight calculation reaches it.
+            if (game.lastseentyp[x][y] !== terrain)
+                game.viz_array[y][x] &= ~(C.IN_SIGHT | C.COULD_SEE);
+        }
+        if (!x || !drawn || drawn.has(i)) return;
+        if (before === l.glyph && !drawnGlyph(x, y, l)) return;
+        if (l.remembered_glyph) {
+            draw_remembered_cell(x, y, l.remembered_glyph);
+            l.disp_trap = map.memory.rememberedGlyph[i].kind === 'trap';
+        } else show_glyph_cell(x, y, ' ');
     });
     for (const { x, y, glyph } of p?.drawnGlyphs ?? []) {
         const l = game.level.at(x, y), hero = x === game.u.ux && y === game.u.uy;
@@ -2645,7 +2673,7 @@ facewear ublindf
 skin uskin
 showBashingReminder unweapon bool
 `, 'objectRef');
-const SKILL_COUNT = 38;
+const SKILLS = vocab('skill'), SKILL_COUNT = SKILLS.length;
 // C goto_level() flags in u.utotype (do.c UTOTYPE_*).
 const UTOTYPE = { stairs: C.UTOTYPE_ATSTAIRS, falling: C.UTOTYPE_FALLING, portal: C.UTOTYPE_PORTAL };
 
@@ -2656,38 +2684,29 @@ const UTOTYPE = { stairs: C.UTOTYPE_ATSTAIRS, falling: C.UTOTYPE_FALLING, portal
 // the command a key is bound to only where C queued a command.  C queues the
 // command's function and names it by the first extcmdlist entry with that
 // function (cmd.c:260 ext_func_tab_from_func()), so #name is "call".
-const commandName = (ec) => {
-    const entry = ec.ef_funct ? ec : extcmdlist.find((c) => c.ef_txt === ec.ef_txt);
-    return (entry?.ef_funct && extcmdlist.find((c) => c.ef_funct === entry.ef_funct) || ec).ef_txt;
-};
 function exportRepeatCommandEntries() {
     let commandNext = true;
-    return (game._cmdq_repeat || []).map((e) => {
-        const isCommand = commandNext;
-        commandNext = false;
-        if (e.typ === C.CMDQ_KEY) {
-            const cmd = isCommand && !e.arg ? cmdbind_get(e.key)?.cmd : null;
-            commandNext = !!(cmd?.flags & C.PREFIXCMD);
-            return cmd ? { kind: 'command', command: commandName(cmd) } : { kind: 'key', character: String.fromCharCode(e.key) };
-        }
-        if (e.typ === C.CMDQ_EXTCMD) {
-            const ec = e.ec_entry.flags === undefined ? extcmdlist.find((c) => c.ef_txt === e.ec_entry.ef_txt) ?? e.ec_entry : e.ec_entry;
-            commandNext = !!(ec.flags & C.PREFIXCMD);
-            return { kind: 'command', command: commandName(ec) };
-        }
+    return (game._cmdq_repeat ?? []).map(e => {
+        const ec = e.typ === C.CMDQ_EXTCMD ? e.ec_entry
+            : commandNext && e.typ === C.CMDQ_KEY && !e.arg ? cmdbind_get(e.key)?.cmd : null;
+        commandNext = !!(ec?.flags & C.PREFIXCMD);
+        if (ec) return { kind: 'command', command: ec.ef_funct ? ecname_from_fn(ec.ef_funct) : ec.ef_txt };
+        if (e.typ === C.CMDQ_KEY) return { kind: 'key', character: String.fromCharCode(e.key) };
         if (e.typ === C.CMDQ_DIR) return { kind: 'direction', direction: { dx: e.dirx, dy: e.diry, dz: e.dirz } };
         if (e.typ === C.CMDQ_INT) return { kind: 'integer', value: e.intval };
         return { kind: 'user input' };
     });
 }
 function importRepeatCommandEntries(list) {
-    game._cmdq_repeat = list.map((e) => ({
-        key: { typ: C.CMDQ_KEY, key: e.character?.charCodeAt(0), arg: true },
-        command: { typ: C.CMDQ_EXTCMD, ec_entry: extcmdlist.find((c) => c.ef_txt === e.command) },
-        direction: { typ: C.CMDQ_DIR, dirx: e.direction?.dx, diry: e.direction?.dy, dirz: e.direction?.dz },
-        integer: { typ: C.CMDQ_INT, intval: e.value },
-        'user input': { typ: C.CMDQ_USER_INPUT },
-    })[e.kind]);
+    game._cmdq_repeat = list.map(e => {
+        switch (e.kind) {
+        case 'key': return { typ: C.CMDQ_KEY, key: e.character.charCodeAt(0), arg: true };
+        case 'command': return { typ: C.CMDQ_EXTCMD, ec_entry: commandByName(e.command) };
+        case 'direction': return { typ: C.CMDQ_DIR, dirx: e.direction.dx, diry: e.direction.dy, dirz: e.direction.dz };
+        case 'integer': return { typ: C.CMDQ_INT, intval: e.value };
+        case 'user input': return { typ: C.CMDQ_USER_INPUT };
+        }
+    });
 }
 
 // context.achieveo's prize object types, named only while the prize's id is (FIELDS.md 12.1)
@@ -2714,12 +2733,12 @@ function importCommandContextState(ctx) {
     // FIELDS.md 12.1, restore.c:569: relink the species selected by polysense().
     const wt = game.context.warntype;
     wt.species = wt.speciesidx >= 0 ? monster_by_pmidx(wt.speciesidx) : null;
-    (game.context.polearm ??= {}).hitmon = monsterIn(game.level, ctx.polearm?.lastTarget) ?? null;
+    (game.context.polearm ??= {}).hitmon = monsterIn(game.level, ctx.polearm.lastTarget) ?? null;
     importAchievementPrizes(ctx);
     importRunMode();
     importFields(game, GAME_CONTEXT, ctx);
     importFields(statics, CONTEXT_STATICS, ctx);
-    importRepeatCommandEntries(ctx.repeatCommand ?? []);
+    importRepeatCommandEntries(ctx.repeatCommand);
     game.xlock = importLockAttemptContext(ctx.lockAttempt);
 }
 
@@ -2728,7 +2747,7 @@ function importAchievementPrizes(ctx) {
     // FIELDS.md 7.1: a live Mines' End or Sokoban prize keeps sp_lev.c's
     // nomerge (sp_lev.c:2420,2428; api.markPrize) until addinv_core1 clears it.
     for (const k of ['mines_prize_oid', 'soko_prize_oid']) {
-        const prize = objectsById.get(`object:${game.context.achieveo[k]}`);
+        const prize = objectOf(`object:${game.context.achieveo[k]}`);
         if (prize) prize.nomerge = 1;
     }
 }
@@ -2750,8 +2769,15 @@ function exportLockAttemptContext(xl, owners) {
         method: xl.picktyp > 1 ? { kind: 'picking', tool: objectKey(xl.picktyp) }
             : { kind: 'forcing', force: !xl.picktyp ? 'blunt' : 'blade' } };
 }
-const importLockAttemptContext = (r) => r && { usedtime: r.usedTurns, chance: r.successChance, magic_key: r.magicKey, box: objectOf(r.box),
-    door: r.door && game.level.at(...r.door), picktyp: r.method.tool ? objectByKey(r.method.tool) : +(r.method.force === 'blade') };
+function importLockAttemptContext(r) {
+    if (!r) return null;
+    // Early v1 records carried one tagged target instead of the two slots.
+    const target = !r.box && !r.door ? r.target : null;
+    const door = r.door ?? target?.position;
+    return { usedtime: r.usedTurns, chance: r.successChance, magic_key: r.magicKey,
+        box: objectOf(r.box ?? target?.object), door: door ? game.level.at(...door) : null,
+        picktyp: r.method.tool ? objectByKey(r.method.tool) : +(r.method.force === 'blade') };
+}
 
 // A u.uprops[] word: the engine keeps most under u.uprops, a few directly
 // on u (the ones only ever assigned there, worn-item bits included), and
@@ -2802,32 +2828,38 @@ function importPropertyStates(u, properties) {
 const exportSpellStates = () => (game.spl_book || []).filter((sp) => sp && sp.sp_id > 0)
     .map((sp) => ({ spell: objectKey(sp.sp_id), level: sp.sp_lev, knowledge: sp.sp_know }));
 const importSpellStates = (spells) => Array.from({ length: MAXSPELL }, (_, i) => {
-    const sp = spells?.[i];
+    const sp = spells[i];
     return sp ? { sp_id: objectByKey(sp.spell), sp_lev: sp.level, sp_know: sp.knowledge } : { sp_id: 0, sp_lev: 0, sp_know: 0 };
 });
 
 function exportSkillState(u) {
-    const skills = {};
+    const { P_SKILL, P_MAX, P_ADV } = build_skill_state(), skills = {};
     for (let i = 0; i < SKILL_COUNT; i++)
-        skills[P_NAME(i, -1)] = { current: p_skill_of(i), maximum: p_max_skill_of(i), advance: p_advance_of(i) };
-    return { skills, advancementHistory: (u.skill_record ?? []).map((i) => P_NAME(i, -1)) };
+        skills[SKILLS[i]] = { current: P_SKILL[i], maximum: P_MAX[i], advance: P_ADV[i] };
+    return { skills, advancementHistory: (u.skill_record ?? []).map(i => SKILLS[i]) };
 }
 // enhance.js derives each skill from the role's table plus what this game
 // changed: starting weapons (u.skill_init_basics), practice (u.skill_training),
 // #enhance steps (u.skill_record) and skills opened up (u.skill_unrestricted).
 // Recover those from the record.
-function importSkillState(rec) {
-    const u = game.u, wire = (i) => rec.skills[P_NAME(i, -1)];
-    const byName = new Map(Array.from({ length: SKILL_COUNT }, (_, i) => [P_NAME(i, -1), i]));
-    const history = (rec.advancementHistory ?? []).map((k) => byName.get(k));
-    Object.assign(u, { skill_training: {}, skill_unrestricted: {}, skill_record: [], skill_init_basics: [] });
+function importSkillState({ skills, advancementHistory }) {
+    const u = game.u;
+    u.skill_record = advancementHistory.map(name => SKILLS.indexOf(name));
+    u.skill_training = {};
+    u.skill_unrestricted = {};
+    u.skill_init_basics = [];
+    const { P_SKILL } = build_skill_state();
     for (let i = 1; i < SKILL_COUNT; i++) {
-        const start = wire(i).current - history.filter((k) => k === i).length; // before #enhance
-        if (start > 0 && p_skill_of(i) === 0) u.skill_unrestricted[i] = true;
-        else if (start > p_skill_of(i)) u.skill_init_basics.push(i); // weapon.c skill_init(): carried at start
+        if (skills[SKILLS[i]].current <= P_SKILL[i]) continue;
+        if (P_SKILL[i]) u.skill_init_basics.push(i);
+        else u.skill_unrestricted[i] = C.P_BASIC;
     }
-    for (let i = 1; i < SKILL_COUNT; i++) u.skill_training[i] = wire(i).advance - p_advance_of(i);
-    u.skill_record = history;
+    // Starting at Basic contributes practice, so count only the excess.
+    const { P_ADV } = build_skill_state();
+    for (let i = 1; i < SKILL_COUNT; i++) {
+        const gain = skills[SKILLS[i]].advance - P_ADV[i];
+        if (gain) u.skill_training[i] = gain;
+    }
 }
 
 function exportHero(owners) {
@@ -2853,17 +2885,17 @@ function importHero(rec) {
     importFields(u, Hero, rec);
     u.utolev = CODECS.levelIdOrNull.toEngine(rec.destinationLevel);
     if (rec.travelTarget) [u.tx, u.ty] = rec.travelTarget;
-    game.invent = (rec.inventory ?? []).map((id) => objectsById.get(id));
+    game.invent = rec.inventory.map(objectOf);
     game.invent.forEach((o, i) => { o.where = C.OBJ_INVENT; o.nobj = game.invent[i + 1] ?? null; });
-    importFields(game, HeroEquipment, rec.equipment ?? {});
+    importFields(game, HeroEquipment, rec.equipment);
     importPropertyStates(u, rec.properties);
     importSkillState(rec.skills);
     u.uleft_handed = !!u.uhandedness;
     update_rank();
     const monster = (r) => (r ? monsterIn(game.level, r) : null);
-    u.usteed = monster(rec.riding?.steed);
+    u.usteed = monster(rec.riding.steed);
     if (u.usteed) u.usteed.mridden = true;
-    u.ustuck = monster(rec.swallowing?.stuckTo);
+    u.ustuck = monster(rec.swallowing.stuckTo);
     // The current form's own properties (FROMFORM), Upolyd and the status
     // fields follow from the form (and the steed: polyself.c steed_vs_stealth());
     // same speed, so umovement is kept.
@@ -2878,22 +2910,17 @@ function importHero(rec) {
 // masks kept as flags), spells, discoveries and monster vitals.  The
 // suspended Hero record is that copy read as the live hero would be, with the
 // equipment its worn masks name.
-const SLOT_BITS = HeroEquipment.flatMap(({ wire, engine }) => {
-    const slot = REGISTRY.bitsets.heroEquipmentSlots[wire];
-    if (!slot) return [];
-    const mask = slot.reduce((bits, key) => bits | Number(REGISTRY.bitsets.objectWornMask.flags.find((f) => f.key === key).value), 0);
-    return [[engine, mask]];
-});
-const cloneData = (v) => (Array.isArray(v) ? Array.from(v, cloneData)
-    : v?.constructor === Object ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, cloneData(x)])) : v);
+const suspendedSlots = worn_table.filter((slot) => slot.on === 'game');
 function asSuspended(gg, u, fn) {
-    const keys = ['u', 'invent', 'spl_book', 'unweapon', ...SLOT_BITS.map(([m]) => m)], live = keys.map((k) => game[k]);
+    const live = { u: game.u, invent: game.invent, spl_book: game.spl_book,
+        unweapon: game.unweapon, uskin: game.uskin };
     Object.assign(game, { u, invent: gg.gmst_invent ?? [], spl_book: gg.gmst_spl_book, unweapon: false });
-    for (const [m, mask] of SLOT_BITS) {
-        game[m] = game.invent.find((o) => (o.owornmask & mask) === mask
-            && (m !== 'uarm' || !(o.owornmask & C.I_SPECIAL))) ?? null;
+    game.uskin = game.invent.find((o) => is_embedded_skin(o.owornmask)) ?? null;
+    for (const { key, w_mask } of suspendedSlots) {
+        live[key] = game[key];
+        game[key] = game.invent.find((o) => o !== game.uskin && (o.owornmask & w_mask)) ?? null;
     }
-    try { return fn(); } finally { keys.forEach((k, i) => { game[k] = live[i]; }); }
+    try { return fn(); } finally { Object.assign(game, live); }
 }
 function exportTutorialState(owners) {
     const gg = game.gg ?? {};
@@ -2906,7 +2933,7 @@ function importTutorialState(t) {
     const s = t.suspension, gg = (game.gg ||= {});
     game._tutorial_hunger_event_done = t.hungerWarningCompleted;
     game._tutorial_active = gg.gmst_stored = !!s;
-    if (s) asSuspended(gg, cloneData(game.u), () => {
+    if (s) asSuspended(gg, _clone_data(game.u), () => {
         importHero(s.hero);
         game.invent.forEach((o) => { o.where = C.OBJ_FREE; });
         Object.assign(gg, { gmst_ubak: game.u, gmst_invent: game.invent, gmst_spl_book: game.spl_book, gmst_moves: Number(s.moves),
@@ -3049,30 +3076,21 @@ function exportModulesExtension() {
     } };
 }
 
-// FIELDS.md 4.1.1: restore.js loadSavedModules() checks the record's module
-// files and state; the loaded modules must be the ones it lists.
-export async function loadRecordModules(record) {
-    const m = record.game.parts.global.extensions?.[MODULES_EXTENSION];
+// FIELDS.md 4.5: a name suffix or a menu can override the rc file's role.
+// Use the actual selections when initializing the role, not a second rc line.
+export async function prepareLivesnap(record) {
+    const { player, extensions } = record.game.parts.global;
+    importFields(game, PlayerIdentity, player);
+    game.u.uroleplay.reroll = false;
+    game.tutorial_set_in_config = true;
+    game.flags.tutorial = false;
+    const m = extensions[MODULES_EXTENSION];
     await loadSavedModules(record.config.jsModules, m?.moduleState);
     if (canonicalJSON(m?.modules ?? []) !== canonicalJSON(moduleIdentities())) throw new TypeError('Saved module identities differ');
 }
 
 function importModuleState(extensions) {
     game.moduleState = structuredClone(extensions?.[MODULES_EXTENSION]?.moduleState ?? {});
-}
-
-// Options for the launch an import overwrites: the record's character, so
-// the launch asks nothing (README: "Who are you?" without `name`), no
-// tutorial offer. loadSavedModules installs the saved selection separately:
-// injecting a mods option would change #saveoptions. Only options the rc
-// file leaves out are added: naming a compound option twice is an
-// options-file error.
-export function bootOptions(record) {
-    const g = record.game.parts.global, p = g.player, rc = record.config.nethackrc.replace(/^[ \t]*#.*$/gm, '');
-    const opts = [['name', p.name], ['role', p.role], ['race', p.race], ['gender', p.initialGender], ['align', p.alignment]]
-        .filter(([k]) => !new RegExp(`\\b${k}\\s*:`, 'i').test(rc)).map(([k, v]) => `${k}:${v}`);
-    if (!/tutorial/i.test(rc)) opts.push('!tutorial');
-    return opts.length ? `\nOPTIONS=${opts.join(',')}\n` : '';
 }
 
 // FIELDS.md 4.1.1: a description's color is the color-option name the module
@@ -3125,6 +3143,8 @@ function exportGameplayFlags() {
     return exportFields(game, GameplayFlags, { selectedPantheon: CODECS.role.toWire(game.pantheon ?? game.initrole), ...exportRules() });
 }
 
+// Wire keys use key2txt spelling, including meta-space's trailing space.
+const bindingKeys = Array.from({ length: 256 }, (_, code) => key2txt(code));
 function importGameplayFlags(flags) {
     importFields(game, GameplayFlags, flags);
     // cmd_binds_signature reads the dispatch layout, not just the option fields.
@@ -3133,9 +3153,11 @@ function importGameplayFlags(flags) {
     game._restOnSpaceBound = game.flags.rest_on_space;
     // cmdbind_add prepends newly bound keys. Replay in reverse list order.
     game.keybind = {};
-    for (let i = flags.commandBindings?.length ?? 0; i--;) {
+    for (let i = flags.commandBindings.length; i--;) {
         const { key, command } = flags.commandBindings[i];
-        game.keybind[txt2key(key)] = command;
+        const code = bindingKeys.indexOf(key), ch = String.fromCharCode(code);
+        if (code <= 0 || Object.hasOwn(game.keybind, ch)) throw new TypeError(`Invalid or duplicate key ${key}`);
+        game.keybind[ch] = command;
     }
     game.pantheon = CODECS.role.toEngine(flags.selectedPantheon);
 }
@@ -3171,8 +3193,8 @@ function importHistoryState(h, tty) {
     importMessageHistoryRing(h, tty?.recallWrapIn);
     importFields(game, HistoryState, h);
     importFields(statics, STATICS, h);
-    game.gamelog = (h.gameLog ?? []).map((e) => importFields({}, GameLogEntry, e));
-    set_wish_history(h.wishHistory ?? []);
+    game.gamelog = h.gameLog.map((e) => importFields({}, GameLogEntry, e));
+    set_wish_history(h.wishHistory);
     game._toplin = 0;
     game._pending_message = '';
 }
@@ -3180,9 +3202,9 @@ function importHistoryState(h, tty) {
 function importMessageHistoryRing(h, recallWrapIn) {
     // The saved messageHistoryLimit, not the launching rc, sizes the window.
     game._msghist = null;
-    const ring = msghist(), messages = h.messages ?? [], n = messages.length;
+    const ring = msghist(), messages = h.messages, n = messages.length;
     const move = (m) => (m?.move == null ? null : Number(m.move));
-    if (n > ring.rows || (h.messageRecallOffset ?? 0) > n)
+    if (n > ring.rows || h.messageRecallOffset > n)
         throw new TypeError('Invalid message history length or recall offset');
     ring.moves = [];
     if (n === ring.rows) {
@@ -3199,7 +3221,7 @@ function importMessageHistoryRing(h, recallWrapIn) {
         ring.data[slot] = m.text;
         ring.moves[slot] = move(m);
     });
-    ring.maxcol = (ring.maxrow - (h.messageRecallOffset ?? 0) + ring.rows) % ring.rows;
+    ring.maxcol = (ring.maxrow - h.messageRecallOffset + ring.rows) % ring.rows;
     game._toplines = h.pendingMessage?.text ?? '';
     game._toplines_move = move(h.pendingMessage);
 }
@@ -3209,45 +3231,36 @@ function importMessageHistoryRing(h, recallWrapIn) {
 // level's first, then each stored level's in ledger order (levelBundles()).
 function exportBillObjects(bundles) {
     return bundles.flatMap(([levelId, b]) => (b.billobjs ?? []).map((o) => {
-        const shk = b.level.monsters.find((m) => {
-            const eshk = m.eshk ?? m.mextra?.eshk;
-            return eshk?.bill?.slice(0, eshk.billct).some((bp) => bp.bo_id === o.o_id);
-        });
+        const shk = b.level.monsters.find(m => onbill(o, m));
         return [o, { kind: 'shop-bill', shopkeeper: ref('monsters', monsterId(shk), levelId) }];
     }));
 }
 
 // A used-up billed object goes back to its shopkeeper's level.
 function importBillObjects(ordering, entities, bundles) {
-    for (const id of ordering?.billObjects ?? []) {
+    for (const id of ordering.billObjects) {
         const levelId = refPart(entities.objects[id].placement.shopkeeper);
-        bundles.get(levelId).billobjs.push(Object.assign(objectsById.get(id), { where: C.OBJ_ONBILL }));
+        bundles.get(levelId).billobjs.push(Object.assign(objectOf(id), { where: C.OBJ_ONBILL }));
     }
 }
 
 // FIELDS.md 10.1: what the global part owns: carried, sequestered, billed and
 // migrating objects, migrating monsters, every timer and the hero's lights.
-function exportGlobalEntities(timers, globalLights, bills) {
-    const migrating = game.migrating_mons ?? [];
-    return {
-        objects: exportObjects((visit) => {
-            visitObjects(game.invent, visit, { kind: 'hero-inventory' });
-            visitObjects(game.gg?.gmst_invent, visit, { kind: 'free' });
-            for (const [o, placement] of bills) visitObject(o, visit, placement);
-            for (const m of migrating) visitInventory(m, visit);
-            for (const o of game.migrating_objs ?? []) visitObject(o, visit, migrationPlacement(o));
-        }),
-        monsters: entityMap(migrating, exportMonster),
-        timers: entityMap(timers), lightSources: globalLights,
-    };
+function exportGlobalEntities(timers, bills) {
+    return exportEntities(game.migrating_mons ?? [], timers, '', (addList, add) => {
+        addList(game.invent, { kind: 'hero-inventory' });
+        addList(game.gg?.gmst_invent, { kind: 'free' });
+        for (const [o, placement] of bills) add(o, placement);
+        for (const o of game.migrating_objs ?? []) add(o, migrationPlacement(o));
+    });
 }
 
 // FIELDS.md 10.1-10.3: migrating monsters and objects, the hero with the
 // tutorial's suspended copy, timers and light sources.
 function importGlobalEntities(record, globalPart, bundles) {
     const { ordering, entities } = globalPart;
-    game.migrating_mons = (ordering?.migratingMonsters ?? []).map((id) => importMonster(entities.monsters[id]));
-    game.migrating_objs = (ordering?.migratingObjects ?? []).map((id) => objectsById.get(id));
+    game.migrating_mons = ordering.migratingMonsters.map((id) => importMonster(entities.monsters[id]));
+    game.migrating_objs = ordering.migratingObjects.map(objectOf);
     importBillObjects(ordering, entities, bundles);
     importTutorialState(globalPart.tutorial);
     importHero(globalPart.hero);
@@ -3271,11 +3284,14 @@ function importGlobalScalars(globalPart) {
 
 // FIELDS.md 4: the global part.  Timers and lights are collected across all
 // levels; exportLightSources() also fills each level part's own lights.
-function exportGlobalDocument(config, bundles, levelParts) {
+function exportGlobalDocument(config, bundles, levelParts, batches) {
     const levelIds = bundles.map(([id]) => id);
-    const timers = exportTimers(bundles), globalLights = {}, bills = exportBillObjects(bundles);
-    const lightOrder = exportLightSources(bundles, levelParts, globalLights);
-    const entities = exportGlobalEntities(timers, globalLights, bills);
+    const bills = exportBillObjects(bundles);
+    const entities = exportGlobalEntities(batches[0], bills);
+    const timers = batches.flatMap(exportTimerBatch);
+    entities.timers = entityMap(timers);
+    entities.lightSources = {};
+    const lightOrder = exportLightSources(bundles, levelParts, entities.lightSources);
     const owners = { global: entities.objects, levels: levelParts };
     const { objectTypeKnowledge, staticOverlays } = exportObjectTypes();
     return {
@@ -3306,13 +3322,17 @@ function exportGlobalDocument(config, bundles, levelParts) {
 // stairs and place in the dungeon (its wall colors) in effect.
 function renderLevelMemories(bundles) {
     const here = currentLevelBundle(), uz = game.u.uz;
-    for (const [id, b] of bundles) { installLevelBundle(b); game.u.uz = ledgerLevel(entityNumber(id)); renderMemory(b.level); }
+    for (const [id, b] of bundles) {
+        installLevelBundle(b);
+        game.u.uz = ledgerLevel(entityNumber(id));
+        forCells(b.level, renderMemoryCell);
+    }
     installLevelBundle(here); game.u.uz = uz;
 }
 
 // Encumbrance, vision, status line and screen (C restore.c dorecover():
 // vision from the new map, then docrt()).
-async function redrawRestoredScreen(globalPart, presentation) {
+async function redrawRestoredScreen(globalPart, presentation, map) {
     // pickup.c encumber_msg()'s oldcap follows the game's own last check, which saw this same load
     game._curcap = near_capacity();
     init_vision_globals();
@@ -3329,18 +3349,15 @@ async function redrawRestoredScreen(globalPart, presentation) {
     const moves = game.moves;
     game.moves = Number(presentation?.statusTimeShown ?? moves);
     await cls();
-    const glyphs = [], seen = game.lastseentyp.map((column) => [...column]);
-    forCells(game.level, (l) => glyphs.push(l.glyph));
     await docrt();
+    // The underwater and swallowed views bypass docrt's vision pass.
+    if (game.vision_full_recalc) vision_recalc(0);
     // feel_location() during redraw must not change what the hero had felt.
     game.u.bc_felt = globalPart.hero.punishment.feltMask;
-    // docrt() remembers the terrain it sees (display.c remember_topology());
-    // the record's lastSeenTerrain stands (FIELDS.md 8.2)
-    seen.forEach((column, x) => column.forEach((typ, y) => { game.lastseentyp[x][y] = typ; }));
     // FIELDS.md 14: an import draws no random number; docrt()'s hallucinated
     // images are replaced by the record's below.
     // A supplied drawnGlyphs list already contains the mirror images.
-    importPresentation(presentation, glyphs);
+    importPresentation(presentation, map);
     await flush_screen(1, presentation?.drawnGlyphs == null);
     if (tty?.statusGold != null) status_hold('gold', tty.statusGold);
     if (tty?.glib) status_hold('glib', true);
@@ -3366,8 +3383,9 @@ async function redrawRestoredScreen(globalPart, presentation) {
 // manifest lists them, the global part and the presentation part.
 export function exportLivesnap(config, settings) {
     const bundles = levelBundles();
-    const levelParts = bundles.map(([id, b]) => exportLevelDocument(b, entityNumber(id)));
-    const globalPart = exportGlobalDocument(config, bundles, levelParts);
+    const batches = bundles.map(() => []);
+    const levelParts = bundles.map(([id, b], i) => exportLevelDocument(b, entityNumber(id), batches[i]));
+    const globalPart = exportGlobalDocument(config, bundles, levelParts, batches);
     return {
         format: SESSION_FORMAT,
         config,
@@ -3394,13 +3412,13 @@ export async function applyLivesnap(record) {
     objectsById = new Map();
     const { manifest, parts } = record.game, globalPart = parts.global, p = parts.presentation;
     importGlobalScalars(globalPart);
-    importObjects(globalPart.entities?.objects);
+    importObjects(globalPart.entities.objects);
     const bundles = importLevelParts(manifest, parts);
     importGlobalEntities(record, globalPart, bundles);
     importPlayerIdentity(globalPart.player);
     importGameplayFlags(globalPart.gameplayFlags);
     importCommandContextState(globalPart.commandContext);
-    importHistoryState(globalPart.history ?? {}, p?.extensions?.[TTY_STATE]);
+    importHistoryState(globalPart.history, p?.extensions?.[TTY_STATE]);
     importKnowledgeState(globalPart.knowledge);
     const statusLines = game.iflags.wc2_statuslines ?? 2;
     importFields(game, VIEW_OPTIONS, p ?? {});
@@ -3413,7 +3431,7 @@ export async function applyLivesnap(record) {
     renderLevelMemories(bundles);
     // Redrawing the saved map must not announce monsters again.
     notice_mon_off();
-    await redrawRestoredScreen(globalPart, p);
+    await redrawRestoredScreen(globalPart, p, parts[manifest.currentLevel].map);
     notice_mon_on();
     // see_monsters() treats even an unseen holder as recognized during docrt().
     for (const m of game.fmon) m.meverseen = parts[manifest.currentLevel].entities.monsters[monsterId(m)].statuses.everSeen;

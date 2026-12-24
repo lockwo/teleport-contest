@@ -73,13 +73,12 @@ export function request_history(kind, count = undo_enabled() ? 1 : 0) {
 // faster than a WeakMap here; tidy() drops the objects that left the game.
 let lastSaved = new Map();
 
-// Make c the current saved contents of o.
-function markCurrent(o, c) {
+function markCurrent(c) {
     if (c.cur) return;
-    const old = lastSaved.get(o);
+    const old = lastSaved.get(c.object);
     if (old) old.cur = false;
     c.cur = true;
-    lastSaved.set(o, c);
+    lastSaved.set(c.object, c);
 }
 
 function sameList(a, b) {
@@ -87,21 +86,14 @@ function sameList(a, b) {
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
 }
-// The same loop twice more, kept apart so the reads of game arrays (of any
-// element kind) and typed arrays do not slow sameList down: it only reads
-// the generic arrays Object.values() and contents() make.
-function sameArray(a, b) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-    return true;
-}
+// Keep typed buffer reads out of the hot loop for ordinary arrays.
 function sameTyped(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
     return true;
 }
 
-// The contents of o as { keys, vals, refs }: the values of an array, Set or
+// A version of o keeps its keys, vals and refs: the values of an array, Set or
 // Vars holder, or the keys and values of a Map or object; refs are the
 // objects among them (and a Map's keys), which a capture visits next.
 // game.extensions is the loaded module runtime (namespaces, frozen
@@ -116,11 +108,13 @@ function readContents(o, old) {
     else if (o instanceof Set) vals = [...o];
     else if (o instanceof Map) { keys = [...o.keys()]; vals = [...o.values()]; refs = keys.filter(isRef); }
     else { keys = Object.keys(o); vals = Object.values(o); }
-    if (!ArrayBuffer.isView(o)) refs = refs.concat(vals.filter(isRef));
+    if (refs.length) {
+        for (const value of vals) if (isRef(value)) refs.push(value);
+    } else if (!ArrayBuffer.isView(o)) refs = vals.filter(isRef);
     if (old?.keys && sameList(old.keys, keys)) keys = old.keys;
     if (!refs.length) refs = NONE;
     else if (old && sameList(old.refs, refs)) refs = old.refs;
-    return { keys, vals, refs, mark: 0, cur: true };
+    return { object: o, keys, vals, refs, mark: 0, cur: true };
 }
 
 function sameKeys(o, keys) {
@@ -142,48 +136,41 @@ function unchanged(o, { keys, vals }) {
         if (o instanceof Map) return sameList([...o.values()], vals) && sameList([...o.keys()], keys);
         return sameList(Object.values(o), vals) && sameKeys(o, keys);
     }
-    if (Array.isArray(o)) return sameArray(o, vals);
+    if (Array.isArray(o)) return sameList(o, vals);
     if (ArrayBuffer.isView(o)) return sameTyped(o, vals);
     return sameList(o instanceof Vars ? o.get() : [...o], vals);
 }
 
-// Append to a part every object reachable from todo that this walk (number
-// `mark`) has not reached, with its contents, breadth first.  The walk
-// usually meets the objects in the order of `hint`, an earlier walk of the
-// same part, whose contents then need no lookup; contents the walk numbered
-// `seen` reached are known to be current.  The refs of `stop` are not
-// walked but returned.
-function snapshotReachableObjects(todo, mark, hint, seen, stop) {
+// The snapshot is its own breadth-first queue. A saved version points to
+// the live object, so an unchanged version costs one reference per move.
+function snapshotReachableObjects(start, mark, hint, seen, stop) {
     const part = [];
     let stopped = NONE;
-    for (let t = 0; t < todo.length; t++) {
-        const o = todo[t], n = part.length;
-        let c = hint[n] === o ? hint[n + 1] : null;
-        if (!c?.cur) c = lastSaved.get(o);
-        if (c?.mark === mark) continue;
+    function capture(o) {
+        let c = hint[part.length];
+        if (c?.object !== o || !c.cur) c = lastSaved.get(o);
+        if (c?.mark === mark) return;
         if (!c || c.mark !== seen && !unchanged(o, c)) {
             if (c) c.cur = false;
             lastSaved.set(o, c = readContents(o, c));
         }
         c.mark = mark;
-        part.push(o, c);
-        if (o === stop) stopped = c.refs;
-        else for (const r of c.refs) todo.push(r);
+        part.push(c);
+    }
+    for (const o of start) capture(o);
+    for (const c of part) {
+        if (c.object === stop) stopped = c.refs;
+        else for (const ref of c.refs) capture(ref);
     }
     return { part, stopped };
 }
 
-// A snapshot is a list of parts, flat arrays [object, contents, ...]: the
-// live game first, then one segment per stored level (do.js goto_level()
-// keeps each level left behind in game._level_store, the analog of C's level
-// files).  A stored level changes only through the live game (a return to
-// it) or a caller of undo_levels_changed(), so its segment, the part its
-// entry reaches, is walked again only once some contents in it are no
-// longer current.
+// First the live game, then one segment per saved floor. A segment can
+// change through shared objects in live play or via undo_levels_changed().
 let captures = 0, lastSnapshot = [NONE], segments = new Map();
 export function undo_levels_changed() { segments = new Map(); }
 function segmentIsCurrent(seg) {
-    for (let i = 1; i < seg.length; i += 2) if (!seg[i].cur) return false;
+    for (const c of seg) if (!c.cur) return false;
     return true;
 }
 function captureSnapshot() {
@@ -201,13 +188,12 @@ function captureSnapshot() {
     return lastSnapshot = snap;
 }
 
-// Drop the objects that left the game once they are over a fifth of
-// lastSaved (a part holds two entries per object).
+// Drop departed objects once they are over a fifth of lastSaved.
 function dropDepartedObjects(snap) {
-    if (8 * lastSaved.size <= 5 * snap.reduce((n, part) => n + part.length, 0)) return;
+    if (4 * lastSaved.size <= 5 * snap.reduce((n, part) => n + part.length, 0)) return;
     for (const c of lastSaved.values()) c.cur = false;
     lastSaved = new Map();
-    for (const part of snap) for (let i = 0; i < part.length; i += 2) markCurrent(part[i], part[i + 1]);
+    for (const part of snap) for (const c of part) markCurrent(c);
 }
 
 function restoreContents(o, { keys, vals }) {
@@ -234,15 +220,17 @@ function restoreContents(o, { keys, vals }) {
 // Write back only the objects that differ from the snapshot; a stored
 // level's segment whose contents are all current is already in place.
 function restoreSnapshot(snap) {
-    snap.forEach((part, p) => {
-        if (p && segmentIsCurrent(part)) return;
-        for (let i = 0; i < part.length; i += 2) {
-            const o = part[i], c = part[i + 1];
-            if (!unchanged(o, c)) restoreContents(o, c);
-            markCurrent(o, c);
+    segments.clear();
+    for (const part of snap) {
+        if (part !== snap[0]) {
+            segments.set(part[0].object, part);
+            if (segmentIsCurrent(part)) continue;
         }
-    });
-    segments = new Map(snap.slice(1).map((seg) => [seg[0], seg]));
+        for (const c of part) {
+            if (!unchanged(c.object, c)) restoreContents(c.object, c);
+            markCurrent(c);
+        }
+    }
     for (const fn of rebuilds) fn();
     lastSnapshot = snap;
 }

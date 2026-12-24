@@ -4689,8 +4689,8 @@ export async function clone_mon(mon, x, y) {
         const { tamedog } = await import('./dothrow.js');
         if (await tamedog(m2, null, false)) {
             if (!m2.mextra) m2.mextra = newmextra();
-            m2.mextra.edog = { ...(mon.mextra?.edog || mon.edog || {}) };
-            m2.edog = m2.mextra.edog;
+            const edog = mon.mextra?.edog || mon.edog;
+            m2.edog = m2.mextra.edog = { ...edog, ogoal: { ...edog?.ogoal } };
         }
     }
     set_malign(m2);

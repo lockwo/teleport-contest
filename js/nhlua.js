@@ -1751,7 +1751,7 @@ export async function nhl_gamestate(...args) {
 
 /* A by-value copy of plain data (memcpy of a C struct): plain objects and
    arrays are copied recursively, anything else (monsters, objects) is shared. */
-function _clone_data(v) {
+export function _clone_data(v) {
     if (Array.isArray(v)) {
         const out = new Array(v.length);
         for (const i of Object.keys(v)) out[i] = _clone_data(v[i]);

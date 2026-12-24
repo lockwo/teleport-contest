@@ -61,6 +61,11 @@ const DKNOWNS_OCLASS = new Set([WAND_CLASS, RING_CLASS, POTION_CLASS,
 export const MAXOCLASSES = 18;
 export const SPBOOK_no_NOVEL = -SPBOOK_CLASS;
 
+// obj.h:124-136. Food, potions and unicorn horns share these C bitfields.
+export const oeroded = o => Number(o.oeroded || o.orotten || o.odiluted || 0);
+export const oeroded2 = o => Number(o.oeroded2 || o.norevive || 0);
+export const obroken = o => !!(o.obroken || o.degraded_horn);
+
 export const STRANGE_OBJECT = 0;
 export const ARROW = 18;
 export const DART = 24;
@@ -3248,7 +3253,9 @@ const ROT_ICE_ADJUSTMENT = 2;
 // freshness tests) can compare against moves without stopping the rot timer.
 export function peek_at_iced_corpse_age(otmp) {
     let retval = otmp?.age | 0;
-    if (otmp && otmp.otyp === CORPSE && otmp.on_ice) {
+    // obj.h:103 defines on_ice as recharged. Polymorph copies the same
+    // three bits even when the new object isn't a corpse.
+    if (otmp && otmp.otyp === CORPSE && otmp.recharged) {
         const age = (game.moves ?? 0) - (otmp.age | 0);
         retval += Math.trunc(age * (ROT_ICE_ADJUSTMENT - 1) / ROT_ICE_ADJUSTMENT);
     }
@@ -3274,14 +3281,14 @@ export function obj_timer_checks(otmp, x, y, force) {
             tleft = stop_object_timer(otmp, action);
         }
         if (tleft !== 0) {
-            otmp.on_ice = 1;
+            otmp.recharged = 1;
             tleft *= ROT_ICE_ADJUSTMENT;
             restart_timer = true;
             const age = (game.moves ?? 0) - (otmp.age | 0);
             otmp.age = (game.moves ?? 0) - (age * ROT_ICE_ADJUSTMENT);
         }
     } else if (force < 0
-               || (otmp.otyp === CORPSE && otmp.on_ice
+               || (otmp.otyp === CORPSE && otmp.recharged
                    && !((on_floor || buried) && is_ice_at(x, y)))) {
         tleft = stop_object_timer(otmp, action);
         if (tleft === 0) {
@@ -3289,7 +3296,7 @@ export function obj_timer_checks(otmp, x, y, force) {
             tleft = stop_object_timer(otmp, action);
         }
         if (tleft !== 0) {
-            otmp.on_ice = 0;
+            otmp.recharged = 0;
             tleft = Math.trunc(tleft / ROT_ICE_ADJUSTMENT);
             restart_timer = true;
             const age = (game.moves ?? 0) - (otmp.age | 0);

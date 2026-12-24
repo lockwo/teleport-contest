@@ -11,7 +11,7 @@ import { ONAME, has_oname, setONAME } from './const.js';
 import { BUFSZ, CORPSTAT_FEMALE, CORPSTAT_MALE } from './const.js';
 
 import { s_suffix, plur, letter } from './hacklib.js';
-import { find_mac as worn_find_mac, clear_bypasses, bypass_obj } from './worn.js';
+import { find_mac as worn_find_mac, clear_bypasses, bypass_obj, is_embedded_skin, worn_table } from './worn.js';
 import { rn1, rn2, rnd, rnl, d } from './rng.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { docrt, flush_screen, newsym, see_monsters, set_mimic_blocking, map_object, pline, putStatusRow, StatusRows, status_sweep, status_cuts_snapshot, status_sweep_reached, status_cuts_restore, status_sweep_botlx, apply_status_cuts, blank_status_rows, render_map_to_grid, commit_stale_glyph_buffer, y_n, topl_more, topl_more_ext, update_topl, bot, bot_snapshot, status_hold, m_at, display_nhwindow_message, obj_to_glyph, youmonst_menu_glyph, object_glyph, flash_obj_glyph, menu_glyph_sym, remember_topl, yn_prompt_history, key2txt, note_topl, putmsghistory, wrap_topl, show_glyph_cell, tmp_at_flash, map_invisible, verbalize, pline_vision_flush, queue_impossible, flush_impossibles } from './display.js';
@@ -96,7 +96,7 @@ import {
     has_omonst, has_omid, has_omailcmd, OMAILCMD,
     free_omid,
 } from './mkobj.js';
-import { Is_container as is_container_otyp, is_lockbox_otyp } from './mkobj.js';
+import { Is_container as is_container_otyp, is_lockbox_otyp, oeroded, oeroded2 } from './mkobj.js';
 import { extensionAttack } from './extensions.js';
 import { delete_contents as shk_delete_contents } from './shk.js';
 import { maybe_reset_pick } from './lock.js';
@@ -927,7 +927,7 @@ export async function trycall(obj) {
     const ocl = objects[obj.otyp];
     if (ocl && !ocl.oc_name_known && !ocl.oc_uname) await docall(obj);
 }
-function greatest_erosion(obj) { return Math.max(obj?.oeroded || 0, obj?.oeroded2 || 0); }
+function greatest_erosion(obj) { return Math.max(oeroded(obj), oeroded2(obj)); }
 // C ref: shk.c:955 same_price(obj1, obj2) — both objects on the same shk's bill
 // at the same price (a surcharged item must not merge with a base-cost one).
 function same_price(obj1, obj2) {
@@ -1286,16 +1286,8 @@ export function setnotworn(obj) {
     // C ref: worn.c setnotworn() — for each slot the object occupies,
     // cancel_doff(obj, wp->w_mask) first (wearing or removal may be in progress
     // or pending via 'A'), then clear the slot pointer.
-    const slots = [
-        ['uarm', WA_ARM], ['uarmc', WA_ARMC], ['uarmh', WA_ARMH],
-        ['uarms', WA_ARMS], ['uarmg', WA_ARMG], ['uarmf', WA_ARMF],
-        ['uarmu', WA_ARMU], ['uleft', W_RINGL], ['uright', W_RINGR],
-        ['uwep', W_WEP], ['uswapwep', W_SWAPWEP], ['uquiver', W_QUIVER],
-        ['uamul', W_AMUL], ['ublindf', W_BLINDF], ['uball', W_BALL],
-        ['uchain', W_CHAIN],
-    ];
     let unworn = 0;
-    for (const [slot, mask] of slots) {
+    for (const { key: slot, w_mask: mask } of worn_table) {
         if (obj === game[slot]) {
             cancel_doff(obj, mask);
             game[slot] = null;
@@ -2360,10 +2352,10 @@ export async function menu_page_pending() {
 
 // wintty.c: getlin and ^P can erase lines until we change pages. Only
 // set_item_state's indicator, including its color and attributes, repaints.
-function menu_screen_snapshot() {
+export function menu_screen_snapshot() {
     return game.nhDisplay.grid.map(row => row.map(cell => ({ ...cell })));
 }
-function menu_screen_restore(snap, entries, first = 0) {
+export function menu_screen_restore(snap, entries, first = 0) {
     const display = game.nhDisplay;
     const col = (game._menuOffx ?? 0) + 3;
     const limit = Math.min(52, display.rows - 1);
@@ -3146,14 +3138,6 @@ export function invletter_value(c) {
     return invlet_basic + 3;
 }
 
-// C ref: obj.h:126-132 greatest_erosion() reads the oeroded/oeroded2 bits,
-// which C shares with orotten and odiluted (oeroded) and norevive (oeroded2);
-// this port keeps those as separate fields, so fold them back in.
-function greatest_erosion_sl(o) {
-    const e1 = (o?.oeroded | 0) || (o?.orotten ? 1 : 0) || (o?.odiluted ? 1 : 0);
-    const e2 = (o?.oeroded2 | 0) || (o?.norevive ? 1 : 0);
-    return Math.max(e1, e2);
-}
 export function sortloot_cmp(sli1, sli2) {
     const obj1 = sli1.obj;
     const obj2 = sli2.obj;
@@ -3187,7 +3171,7 @@ export function sortloot_cmp(sli1, sli2) {
         if (v1 !== v2) return v2 - v1;
         v1 = obj1.greased | 0; v2 = obj2.greased | 0;
         if (v1 !== v2) return v2 - v1;
-        v1 = greatest_erosion_sl(obj1); v2 = greatest_erosion_sl(obj2);
+        v1 = greatest_erosion(obj1); v2 = greatest_erosion(obj2);
         if (v1 !== v2) return v1 - v2;
         v1 = (obj1.rknown && obj1.oerodeproof) ? 1 : 0;
         v2 = (obj2.rknown && obj2.oerodeproof) ? 1 : 0;
@@ -4816,6 +4800,10 @@ export function setworn_accessory(obj, mask) {
 export function setworn_mask(obj, mask) {
     if (!obj || !mask) return;
     obj.owornmask = 0;
+    if (is_embedded_skin(mask)) {
+        game.uskin = obj;
+        return;
+    }
     for (const bit of [WA_ARM, WA_ARMC, WA_ARMH, WA_ARMS, WA_ARMG, WA_ARMF, WA_ARMU])
         if (mask & bit) worn_slot_set(obj, bit);
     for (const bit of [W_RINGL, W_RINGR, W_AMUL, W_BLINDF])
@@ -10167,7 +10155,7 @@ export async function dopay(purchase = null) {
             if (!umoney) await update_topl(shk.no_money(stashed_gold));
         } else if (ltmp) {
             await update_topl(`${shkname(shkp)} is after blood, not gold!`);
-            if (umoney < ltmp / 2 || (umoney < ltmp && stashed_gold)) {
+            if (umoney < Math.trunc(ltmp / 2) || (umoney < ltmp && stashed_gold)) {
                 await update_topl(!umoney ? shk.no_money(stashed_gold)
                                           : shk.not_enough_money(shkp));
                 return ECMD_TIME;
@@ -10915,23 +10903,12 @@ export async function askchain(objchn, olets, allflag, fn, ckfn, mx, word) {
 export async function select_pick_one_menu(items, plan) {
     return await tty_select_menu(items, plan, PICK_ONE);
 }
-// C ref: invent.c reroll_menu() — the OPTIONS=reroll confirm-or-reroll PICK_ONE
-// menu: 'p' selects a_char 'n' ("start the game with this character"), 'r'
-// selects a_char 'y' ("reroll another character"), then the starting
-// inventory (doname() per item) and a "St:.. Dx:.. Co:.. In:.. Wi:.. Ch:.."
-// line, all non-selectable.  If the player closes the menu without picking
-// (ESC/space/Enter with nothing selected — tty_select_menu()'s PICK_ONE
-// already matches C's process_menu_window commit-with-nothing-selected
-// behavior), C falls back to a plain y_n() re-ask instead of a definite
-// answer.  Returns true (and bumps u.uroleplay.numrerolls) only for 'y'.
+// C ref: invent.c reroll_menu(). Under lootabc the tty assigns the letters.
+// Closing without a selection falls back to a yes/no question.
 export async function reroll_menu() {
-    const u = game.u;
-    const inv = Array.isArray(game.invent) ? game.invent : [];
     const items = [
-        { selector: 'p', achar: 'n', desc: 'start the game with this character',
-          selected: false, count: -1, gselector: null, skipinvert: false },
-        { selector: 'r', achar: 'y', desc: 'reroll another character',
-          selected: false, count: -1, gselector: null, skipinvert: false },
+        { selector: game.flags.lootabc ? null : 'p', achar: 'n', desc: 'start the game with this character' },
+        { selector: game.flags.lootabc ? null : 'r', achar: 'y', desc: 'reroll another character' },
     ];
     const plan = [
         { str: 'Reroll this character?', ...menuHeadStyle() }, { str: '' },
@@ -10943,7 +10920,7 @@ export async function reroll_menu() {
     game.iflags.override_ID = true;
     distantname_adjust(1);
     try {
-        for (const obj of inv)
+        for (const obj of game.invent)
             plan.push({ str: on_doname_base(obj, 0) });
     } finally {
         distantname_adjust(-1);
@@ -10962,13 +10939,7 @@ export async function reroll_menu() {
     delete game._modal_screen;
     await docrt();
     await flush_screen(1);
-    const option = picked.length > 0 ? picked[0].achar
-        : await y_n('Reroll this character?');
-
-    if (option === 'y') {
-        return true;
-    }
-    return false;
+    return (picked[0]?.achar ?? await y_n('Reroll this character?')) === 'y';
 }
 export function set_cknown_lknown(obj) { if (Is_container(obj) || obj?.otyp === STATUE) obj.cknown = obj.lknown = 1; else if (obj?.otyp === TIN) obj.cknown = 1; }
 export function fully_identify_obj(otmp) { makeknown(otmp?.otyp); if (otmp?.oartifact) discover_artifact(otmp.oartifact); observe_object(otmp); if (otmp) otmp.known = otmp.bknown = otmp.rknown = 1; set_cknown_lknown(otmp); if (otmp?.otyp === EGG && otmp.corpsenm !== NON_PM) learn_egg_type(otmp.corpsenm); }
@@ -13518,11 +13489,7 @@ export function mergable(otmp, obj) {
     if ((obj.dknown | 0) !== (otmp.dknown | 0)
         || ((obj.bknown | 0) !== (otmp.bknown | 0) && !Role_if(PM_CLERIC)
             && (Blind_for_wear() || Hallucination_hero()))
-        || (obj.oeroded | 0) !== (otmp.oeroded | 0)
-        || (obj.oeroded2 | 0) !== (otmp.oeroded2 | 0)
-        /* C: odiluted is oeroded, norevive is oeroded2 (obj.h:130-132) */
-        || (obj.odiluted | 0) !== (otmp.odiluted | 0)
-        || (obj.norevive | 0) !== (otmp.norevive | 0)
+        || oeroded(obj) !== oeroded(otmp) || oeroded2(obj) !== oeroded2(otmp)
         || (obj.greased | 0) !== (otmp.greased | 0))
         return false;
     if (erosion_matters(obj)

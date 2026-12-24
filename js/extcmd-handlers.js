@@ -113,7 +113,7 @@ import { wiz_debug_cmd_bury } from './dig.js';
 import { doeat } from './eat.js';
 import { dohelp, hmenu_dohistory } from './pager.js';
 import { dokick } from './dokick.js';
-import { doextlist, dosuspend_core, dosh_core } from './cmd.js';
+import { doextlist, dosuspend_core, dosh_core, cmd_before, do_repeat } from './cmd.js';
 import { safe_qbuf, mon_beside, loot_mon, reverse_loot, removed_from_icebox, observe_quantum_cat, boh_loss, set_loot_reset_justpicked } from './pickup.js';
 import { pickup_state } from './pickup.js';
 import { M_AP_TYPE, M_AP_FURNITURE, M_AP_OBJECT } from './const.js';
@@ -3894,7 +3894,7 @@ const HANDLERS = {
     puton: puton_extcmd,
     quiver: quiver_extcmd,
     remove: doremring_extcmd,
-    repeat: do_repeat_extcmd,
+    repeat: do_repeat,
     reqmenu: do_reqmenu_extcmd,
     retravel: dotravel_target_extcmd,
     run: do_run_extcmd,
@@ -4055,13 +4055,6 @@ async function quiver_extcmd() {
 // reference would misreport a cancelled prompt as a turn spent).
 async function doremring_extcmd() {
     return ((await doremring()) & ECMD_TIME) ? 1 : 0;
-}
-
-// C ref: cmd.c do_repeat() (^A) — lives in cmd.js; own ECMD_TIME=1.
-async function do_repeat_extcmd() {
-    const { do_repeat } = await import('./cmd.js');
-    const res = await do_repeat();
-    return res === 1 ? 1 : 0;
 }
 
 // C ref: cmd.c do_reqmenu() — a PREFIXCMD, never returns ECMD_TIME(1); the
@@ -4868,23 +4861,11 @@ async function prefix_got_input(txt, res) {
     return true;
 }
 
-// A queued named command has the same ext_func_tab name as at the '#' prompt.
-async function named_command_override(txt) {
-    const answer = await extensionEvent('cmd_before', txt);
-    if (answer !== false && answer !== 'handled') return null;
-    if (answer === false) {
-        const { reset_cmd_vars } = await import('./cmd.js');
-        reset_cmd_vars(true);
-    }
-    game.context.move = answer === 'handled' ? 1 : 0;
-    return game.context.move;
-}
-
 // C ref: cmd.c rhack() do_cmdq_extcmd -- a CMDQ_EXTCMD entry (queued by an
 // earlier doextcmd() for #repeat) runs its command directly, no '#' prompt.
 export async function run_extcmd_txt(txt) {
     if (game.extensions?.listeners.has('cmd_before')) {
-        const override = await named_command_override(txt);
+        const override = await cmd_before(txt);
         if (override !== null) return override;
     }
     const fn = HANDLERS[txt];
@@ -4912,7 +4893,7 @@ export async function doextcmd() {
         }
         const [txt, flags] = EXTCMDLIST[idx];
         if (game.extensions?.listeners.has('cmd_before')) {
-            const override = await named_command_override(txt);
+            const override = await cmd_before(txt);
             if (override !== null) {
                 if (override) game._ext_tlist = txt;
                 return override;

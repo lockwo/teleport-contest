@@ -926,6 +926,23 @@ function ecmd_note(res) {
     return res;
 }
 
+// API.md §3: both direct keys and extended commands pass through this gate.
+// null leaves the command to NetHack; otherwise this is its ECMD result.
+export async function cmd_before(name) {
+    const answer = await extensionEvent('cmd_before', name);
+    if (answer === false) {
+        reset_cmd_vars(true);
+        game._ext_tlist = null;
+        return ECMD_OK;
+    }
+    if (answer !== 'handled') return null;
+    // No native move will consume a pending run or fight prefix.
+    if (game.context._prefix_seen) reset_cmd_vars(false);
+    if (name !== 'kick') game.kickedloc = { x: 0, y: 0 };
+    game.context.move = 1;
+    return ECMD_TIME;
+}
+
 // C ref: cmd.c rhack — main command dispatcher
 export async function rhack(key) {
     canned_kick_ran = false;
@@ -1179,28 +1196,15 @@ export async function rhack(key) {
     if (!game._modal_screen && key !== 27)
         game.cmd_bind = cmdbind_get(key & 0xff);
     // Dispatch uses e.g. "move:4" internally. Extensions see ext_func_tab's "moveeast".
-    const boundName = key !== 27 && game.cmd_bind?.cmd?.ef_txt;
-    if (!game._modal_screen && boundName && game.extensions?.listeners.has('cmd_before')) {
-        const answer = await extensionEvent('cmd_before', boundName);
-        // API.md §3 cmd_before: false vetoes (reset_cmd_vars(TRUE)); "handled"
-        // stands in for the command's ECMD_TIME result (C ref: cmd.c:3752
-        // still records the command on CQ_REPEAT for ^A).
-        if (answer === false || answer === 'handled') {
-            if (answer === false) reset_cmd_vars(true);
-            else if (!repeatingCommand) {
-                const repeatBind = cmdbind_get(origKey & 0xff)?.cmd;
-                const repeatName = repeatBind?.ef_funct;
-                const isPrefixCmd = !!(repeatBind?.flags & PREFIXCMD);
-                if (repeatName && repeatName !== 'doextcmd' && repeatName !== 'do_repeat' && !isPrefixCmd) {
-                    const midRepeat = cmdq_of(CQ_REPEAT).splice(repeatMark);
-                    if (!game.context._prefix_seen && !mPrefixSeen) cmdq_of(CQ_REPEAT).length = 0;
-                    if (repeatBind.flags & CMD_PARAM) cmdq_add_ec(CQ_REPEAT, repeatName);
-                    else cmdq_add_key(CQ_REPEAT, origKey);
-                    cmdq_of(CQ_REPEAT).push(...midRepeat);
-                }
+    const bound = key !== 27 && game.cmd_bind?.cmd;
+    if (!game._modal_screen && bound && game.extensions?.listeners.has('cmd_before')) {
+        const result = await cmd_before(bound.ef_txt);
+        if (result !== null) {
+            const fn = bound.ef_funct;
+            if (result && !repeatingCommand && fn !== 'doextcmd' && fn !== 'do_repeat' && !(bound.flags & PREFIXCMD)) {
+                if (!game.context._prefix_seen && !mPrefixSeen) cmdq_clear(CQ_REPEAT);
+                cmdq_add_ec(CQ_REPEAT, fn);
             }
-            game.context.move = answer === 'handled' ? 1 : 0;
-            if (game.context.move && boundName !== 'kick') game.kickedloc = { x: 0, y: 0 };
             return;
         }
     }
@@ -2420,8 +2424,10 @@ export async function rhack(key) {
             mid.push(...midRepeat);
             // C: a prefix rejected inside this command's own prefix loop ran
             // reset_cmd_vars(TRUE) AFTER the ext_tlist recording, so nothing stays queued.
-            if (game._ext_tlist && !game.context._pfx_rejected)
-                cmdq_of(CQ_REPEAT).push({ typ: CMDQ_EXTCMD, ec_entry: { ef_txt: game._ext_tlist } }, ...mid);
+            if (game._ext_tlist && !game.context._pfx_rejected) {
+                cmdq_add_ec(CQ_REPEAT, commandByName(game._ext_tlist).ef_funct);
+                cmdq_of(CQ_REPEAT).push(...mid);
+            }
         } else if (repeatName !== 'do_repeat' && !isPrefixCmd) {
             if (!game.context._prefix_seen && !mPrefixSeen) cmdq_of(CQ_REPEAT).length = 0;
             // C queues the function, not the bound parameter. Re-resolving a
@@ -7054,6 +7060,7 @@ export const extcmdlist = EXTCMD_TABLE.map((e) => ({
 // the count without C's terminating sentinel row (js/cmd_data.js has no
 // sentinel, so this is just the array length).
 const extcmdlist_length = extcmdlist.length;
+export const commandByName = name => extcmdlist.find(ec => ec.ef_txt === name);
 
 // A C function pointer, as this section models it: either a real JS function
 // (compared by its .name) or the name token stored in ef_funct.

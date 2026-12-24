@@ -30,7 +30,7 @@ import {
 import { bail, tty_init_message_history } from './wintty.js';
 import { NO_COLOR } from './terminal.js';
 import { menuHeadStyle } from './menuattr.js';
-import { menuColorStyle, paintMenuLine } from './invent.js';
+import { menuColorStyle, paintMenuLine, menu_screen_snapshot, menu_screen_restore, select_command_menu } from './invent.js';
 import { serializeGrid } from './screen_serialize.js';
 import './light.js';   // registers game.lightsources_hook for vision_recalc
 import {
@@ -297,7 +297,7 @@ export class NethackGame {
         }
     }
 
-    async start() {
+    async start(prepareRestore) {
         await warmupBotlStatusFns();
         const g = resetGame();
         /* C: a new process starts every file-scope static/global at its
@@ -470,6 +470,12 @@ export class NethackGame {
         // C ref: allmain.c:719 creates WIN_MESSAGE before asking for a name.
         tty_init_message_history();
 
+        // A portable save has already resolved its character and modules.
+        if (prepareRestore) {
+            await prepareRestore();
+            return newgame();
+        }
+
         // C ref: sys/unix/unixmain.c main() — restore_saved_game()/dorecover()
         // is attempted FIRST, using whatever plname is already known (from
         // OPTIONS=name: or an rc-forced wizard name); player_selection() (the
@@ -563,7 +569,7 @@ export class NethackGame {
         };
 
         // Run game startup
-        await (this._loadModules ?? loadExtensions)();
+        await loadExtensions();
         await newgame();
     }
 
@@ -1574,13 +1580,9 @@ export class NethackGame {
     }
 
     async _extensionSelector(echo = '') {
-        const { select_command_menu } = await import('./invent.js');
-        const { PICK_ANY } = await import('./const.js');
         const disp = game.nhDisplay;
-        const saved = disp.grid.map(row => row.map(cell => ({ ...cell })));
-        const cursor = [disp.cursorCol, disp.cursorRow];
-        const visible = disp.cursorVisible;
-        if (echo) disp.putstr(...cursor, echo, NO_COLOR);
+        const saved = menu_screen_snapshot(), [col, row, visible] = disp.getCursor();
+        if (echo) disp.putstr(col, row, echo, NO_COLOR);
         const choices = game.extensions.choices;
         const state = Object.fromEntries(['_modal_screen', '_menuOffx', '_botl_blanked',
             '_statusClsBlank', '_statusCuts', '_sweepLastRow', '_statusSweepBotlx', '_utf8Forget',
@@ -1606,16 +1608,16 @@ export class NethackGame {
                 entries.push({ text: '    ' + line });
         });
         try {
-            if (await select_command_menu(entries, { how: PICK_ANY })) {
+            if (await select_command_menu(entries)) {
                 const chosen = entries.filter(e => e.item?.selected);
                 chosen.sort((a, b) => a.item.value.enabled - b.item.value.enabled);
                 selectExtensions(chosen.map(e => e.item.value.id));
             }
         } finally {
             Object.assign(game, state);
-            saved.forEach((row, y) => row.forEach(({ ch, color, attr }, x) => disp.setCell(x, y, ch, color, attr)));
-            disp.cursorVisible = visible;
-            disp.setCursor(...cursor);
+            menu_screen_restore(saved);
+            disp.cursSet(visible);
+            disp.setCursor(col, row);
         }
     }
 

@@ -439,7 +439,7 @@ export function costly_spot(x, y) {
 
 // C ref: shk.c onbill(obj, shkp, silent) — obj's bill entry, if any.
 export function onbill(obj, shkp) {
-    const eshk = shkp?.eshk;
+    const eshk = shkp?.eshk ?? shkp?.mextra?.eshk;
     if (!eshk?.bill) return null;
     for (let ct = 0; ct < (eshk.billct || 0); ct++)
         if (eshk.bill[ct]?.bo_id === obj.o_id) return eshk.bill[ct];
@@ -1299,7 +1299,7 @@ export async function pay_robbed_debt(shkp, ltmp, stashed_gold) {
             await pay(umoney, shkp);
             if (stashed_gold) await update_topl('But you have hidden gold!');
         }
-        if ((umoney < ltmp / 2) || (umoney < ltmp && stashed_gold))
+        if (umoney < Math.trunc(ltmp / 2) || (umoney < ltmp && stashed_gold))
             await update_topl(`Unfortunately, ${noit_mhe(shkp)} doesn't look satisfied.`);
         else
             await make_happy_shk(shkp, false);

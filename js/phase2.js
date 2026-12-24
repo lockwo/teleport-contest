@@ -8,8 +8,8 @@
 //   importLivesnap(record, config, context)  check the record's launch
 //       settings (refuseImportIfConfigDiffers, README "Refusing a record"), expand the
 //       fields the record leaves at their defaults (livesnap.js withDefaults()),
-//       launch from them with bootOptions() appended to the rc file, play to
-//       the first command prompt, then install the record (applyLivesnap()).
+//       initialize the saved character and modules (prepareLivesnap()), then
+//       install the record at the first command prompt (applyLivesnap()).
 //
 // Session lifecycle (class Phase2Session)
 //   launch() starts _play(), which runs the engine (NethackGame.start(), then
@@ -43,7 +43,7 @@ import { overlay_topline } from './display.js';
 import { snapshotCells } from './screen_serialize.js';
 import { NetHackGameOver, NetHackPanic } from './panic.js';
 import { History, request_history, undo_enabled } from './undo.js';
-import { applyLivesnap, exportLivesnap, bootOptions, loadRecordModules, withDefaults } from './livesnap.js';
+import { applyLivesnap, exportLivesnap, prepareLivesnap, withDefaults } from './livesnap.js';
 
 const DEFAULT_HISTORY_LIMIT = 100;
 // Engine reads end on this message (jsmain.js runSegment); close() reuses it.
@@ -89,17 +89,15 @@ class Phase2Session {
             const nhGame = new NethackGame({
                 ...this._config,
                 tzOffset: this._config.tzOffset ?? 0,
-                nethackrc: this._config.nethackrc + (this._bootRecord ? bootOptions(this._bootRecord) : ''),
                 storage: this._bootRecord ? null : this._storage,
             });
-            if (this._bootRecord) nhGame._loadModules = () => loadRecordModules(this._bootRecord);
             nhGame._installCaptureHook = () => {
                 game._animationFrameHook = () => this._captureFrame();
             };
             const display = new GameDisplay(null);
             display.onEmptyQueue = () => this._waitForKey();
             nhGame._pendingDisplay = display;
-            await nhGame.start();
+            await nhGame.start(this._bootRecord ? () => prepareLivesnap(this._bootRecord) : null);
             // moveloop_core() absorbs the end-of-game sentinel and returns.
             while (!game.program_state?.gameover) await moveloop_core();
         } catch (e) {
@@ -178,10 +176,8 @@ class Phase2Session {
     }
 
     // Play the launch to its first command prompt, then install the record
-    // over that game; the restored boundary shows the record's screen and
-    // reports no PRNG calls.  The launch takes its character from the record
-    // (bootOptions), so it asks no questions; options-file errors, --More-- and
-    // the intro text are dismissed with Enter.
+    // over that game. Dismiss only launch messages, not character choices.
+    // The restored boundary reports no PRNG calls or animation frames.
     async resume(record, first) {
         let obs = first;
         for (let i = 0; obs.phase === 'prompt' && i < 50; i++) obs = await this.step('\r');

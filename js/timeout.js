@@ -17,7 +17,6 @@ import { undo_vars } from './undo.js';
 import { set_itimeout, incr_itimeout, Levitation_hero, Flying_hero, Fumbling_hero, Stunned_hero, Deaf_hero, Acid_resistance_hero, Stone_resistance_hero, Wwalking_hero, Passes_walls_hero } from './youprop.js';
 import { region_danger as region_danger_hero } from './region.js';
 import { panic as _panic } from './panic.js';
-import { NO_COLOR } from './terminal.js';
 import { s_suffix, an, upstart } from './hacklib.js';
 import { msound_of } from './monflags_data.js';
 import { rn2, rnd, d } from './rng.js';
@@ -28,13 +27,13 @@ import { nomul, stop_occupation } from './hack.js';
 import { run_object_timers, attach_egg_hatch_timeout, stop_object_timer, start_object_timer, clear_object_timer,
          obj_timer, obj_timer_list, set_obj_timer_list } from './mkobj.js';
 import { update_topl, urgent_topl, see_monsters, status_hold, You_feel } from './display.js';
-import { Hallucination_u, page_topline_before_window } from './display.js';
+import { Hallucination_u } from './display.js';
 import { phase_of_the_moon, friday_13th, FULL_MOON } from './calendar.js';
 import { Unaware, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_MIGRATING, OBJ_BURIED } from './const.js';
 import { youHaveFast, youHaveVeryFast } from './allmain.js';
 import { t_at, Flying_fu } from './trap.js';
 import { surface } from './dungeon.js';
-import { encumber_msg, inv_weight, body_part, renderMenuLines, shk_your, Yname2, youmonst_data, Breathless_hero } from './invent.js';
+import { encumber_msg, inv_weight, body_part, tty_text_window, shk_your, Yname2, youmonst_data, Breathless_hero } from './invent.js';
 import { makeplural } from './plural.js';
 import { float_vs_flight } from './polyself.js';
 
@@ -57,7 +56,7 @@ const {
     FIG_TRANSFORM, SHRINK_GLOB, MELT_ICE_AWAY, NUM_TIME_FUNCS,
     NON_PM, G_GENOD, G_EXTINCT, M_AP_MONSTER,
     NECK, A_DEX, A_STR, NO_KILLER_PREFIX, KILLED_BY, KILLED_BY_AN,
-    GENOCIDED, TURNED_SLIME, SICK_NONVOMITABLE, NHW_MENU, WIN_ERR, ECMD_OK,
+    GENOCIDED, TURNED_SLIME, SICK_NONVOMITABLE, ECMD_OK,
     DRAWBRIDGE_DOWN, DB_UNDER, DB_ICE, STONED, SLIMED,
     WT_NOISY_INV, W_SADDLE, DISMOUNT_FELL, FOOT,
 } = C;
@@ -2157,46 +2156,7 @@ let timer_id = 1;           /* C: svt.timer_id */
 register_process_static(() => { timer_base = null; timer_id = 1; });
 undo_vars(() => [timer_base, timer_id], (v) => [timer_base, timer_id] = v);
 
-// C ref: win/tty/wintty.c create_nhwindow/putstr/display_nhwindow/
-// destroy_nhwindow.  The timeout report is a corner text window: render its
-// lines over the map, followed by the non-blocking "--More--" prompt.
-function _create_nhwindow(type) { return { type, lines: [] }; }
 function _putstr(win, _attr, str) { if (win) win.lines.push(String(str ?? '')); }
-async function _display_nhwindow(win, _blocking) {
-    if (!win || !game.nhDisplay) return false;
-    // C ref: wintty.c:1921-1922 pages pending messages before the report.
-    await page_topline_before_window();
-    const lines = win.lines.map((text) => ({ text }));
-    // C prints a 14-character address here; its stable JS `#id` stand-in is
-    // shorter, so retain the same corner-window width without faking an address.
-    if (lines.some((line) => line.text.includes('(#'))) {
-        let widest = 0, wideIndex = -1;
-        for (let i = 0; i < lines.length; i++) {
-            if (lines[i].text.length > widest) {
-                widest = lines[i].text.length;
-                wideIndex = i;
-            }
-        }
-        if (wideIndex >= 0) lines[wideIndex].text += ' '.repeat(10);
-    }
-    // C: putstr text windows track maxcol = strlen+1 (wintty.c:2406), not the
-    // menu form's +2.
-    renderMenuLines(lines, undefined, 1);
-    const display = game.nhDisplay;
-    const cols = display.cols ?? 80, rows = display.rows ?? 24;
-    const widest = lines.reduce((n, line) => Math.max(n, line.text.length), 0);
-    const maxcol = Math.max(6, widest + 1);
-    let col = Math.max(0, Math.min(Math.min(82, Math.floor(cols / 2)),
-                                   cols - maxcol - 1)) + 1;
-    const footerRow = lines.length;
-    // C ref: wintty.c:1927-1934 (H2344_BROKEN): only a window whose maxrow
-    // (its line count) reaches the screen height goes full width.
-    if (lines.length >= rows) col = 1;
-    display.putstr(col, footerRow, '--More--', NO_COLOR, 0);
-    display.setCursor(col + '--More--'.length, footerRow);
-    return true;
-}
-function _destroy_nhwindow(_win) {}
 
 // C ref: alloc.c fmt_ptr(ptr) as built for the recorder
 // (nethack-c/patches/010-fmt-ptr-placeholder.patch): an address would differ
@@ -2232,6 +2192,8 @@ function _object_timer_queue() {
     scan(game.level?.buriedobjlist);
     scan(game.migrating_objs);
     for (const mon of (game.level?.monsters || [])) scan(mon.minvent);
+    for (const mon of game.migrating_mons ?? []) scan(mon.minvent);
+    for (const mon of game.mydogs ?? []) scan(mon.minvent);
     return timers;
 }
 
@@ -2321,6 +2283,8 @@ export async function kind_name(kind) {
 // timeout.c, so the handler NAME is printed rather than its index.
 export async function print_queue(win, base) {
     const timers = _object_timer_queue();
+    for (const { when, tid, seq, where } of game.level?.level_timers ?? [])
+        timers.push({ timeout: when, tid, seq, kind: TIMER_LEVEL, func_index: MELT_ICE_AWAY, arg: { a_void: where } });
     for (let curr = base; curr; curr = curr.next) timers.push(curr);
     timers.sort((a, b) => a.timeout - b.timeout || (b.seq ?? 0) - (a.seq ?? 0));
     if (!timers.length) {
@@ -2341,8 +2305,7 @@ export async function print_queue(win, base) {
 // C ref: timeout.c:2040 wiz_timeout_queue() — the wizard-mode #timeout command.
 export async function wiz_timeout_queue() {
     const u = game.u || {};
-    const win = _create_nhwindow(NHW_MENU);     /* corner text window */
-    if (win === WIN_ERR) return ECMD_OK;
+    const win = { lines: [] };
 
     _putstr(win, 0, `Current time = ${game.moves | 0}.`);
     _putstr(win, 0, '');
@@ -2404,27 +2367,7 @@ export async function wiz_timeout_queue() {
         _putstr(win, 0, `Level is no-teleport for ${stasis - (game.moves | 0) + 1} `
                         + `${(stasis - (game.moves | 0) > 0) ? 'turns' : 'more turn'}.`);
     }
-    if (win.lines.length >= (game.nhDisplay?.rows ?? 24)) {
-        /* C ref: wintty.c tty_display_nhwindow() NHW_MENU: a text window as tall
-           as the screen (maxrow >= rows) is full-screen and process_text_window()
-           pages it, a "--More--" on the last row of each full page.  Several
-           regions or timed properties push this report past 24 lines. */
-        await (await import('./invent.js')).tty_text_window(win.lines);
-    } else if (await _display_nhwindow(win, false)) {
-        /* tty display_nhwindow() of a text window runs process_text_window()'s
-           dmore(): xwaitforspace() inside this command, and destroy_nhwindow()
-           then erases the corner (docorner(), no RNG).  Leaving the key for the
-           next rhack() gave the hallucination redraw an extra moveloop pass. */
-        const { nhgetch, xwaitforspace_quit } = await import('./input.js');
-        const { dismiss_invent_screen } = await import('./invent.js');
-        game._modal_screen = 'textwin';
-        for (;;) {
-            const c = await nhgetch();
-            if (xwaitforspace_quit(c)) break;
-        }
-        await dismiss_invent_screen(true);
-    }
-    _destroy_nhwindow(win);
+    await tty_text_window(win.lines);
 
     return ECMD_OK;
 }

@@ -800,10 +800,16 @@ async function done(how) {
     }
 }
 
-// C ref: topten.c topten() wizard/discover branch — reached once bones/
-// disclose/tombstone are all unreachable (done_stopprint, how >= GENOCIDED):
-// a blank line then "Since you were in wizard mode, the score list will not
-// be checked." (no --More--, no table), and the game ends.
+// topten.c showwin: the score text is paged before exit_nhwindows().
+// done_stopprint skips display and prints two blank lines after teardown.
+async function topten_window(lines) {
+    if (lines) await (await import('./pager.js')).display_text_window(lines);
+    (await import('./wintty.js')).tty_exit_nhwindows(null);
+    if (!lines) setFinalCursor(game.nhDisplay, 2);
+    await nh_terminate();
+}
+
+// topten.c wizard/discover branch: no record file update.
 async function quit_final_message() {
     const disp = game?.nhDisplay;
     if (!disp?.putstr) {
@@ -811,12 +817,12 @@ async function quit_final_message() {
         game.program_state.gameover = true;
         return;
     }
-    const { nhgetch } = await import('./input.js');
     const NO_COLOR = 8; // terminal.js NO_COLOR
     const wizard = !!game.flags?.debug;
     disp.clearScreen();
     const msg = `Since you were in ${wizard ? 'wizard' : 'discover'} mode,`
         + ' the score list will not be checked.';
+    if (game.flags.toptenwin) return topten_window(game._done_stopprint ? null : ['', msg]);
     disp.putstr(0, 1 + rawPrintBias(), msg, NO_COLOR, 0);
     // C ref: end.c really_done() tail — "if (done_stopprint) { raw_print("");
     // raw_print(""); }" right before nh_terminate(): two more blank-line
@@ -1052,10 +1058,7 @@ async function disclose(how, taken = false) {
 // C ref: end.c really_done() tail for a normal (non-wizard, non-discover)
 // death: outrip() renders the tombstone into a TEXT window whose teardown
 // pages two more blank --More-- acknowledgements, then topten() reports the
-// score.  The scores "record" file is always empty in this harness (no
-// state persists a real high-score list), so the just-died entry is always
-// rank 1 ("You made the top ten list!"); other rank0/skip_scores branches
-// of topten() are not reachable here.
+// score. Games sharing storage also share the high-score list and user id.
 // `scoreSkipped` == (wizard || discover): topten() then prints the "score list
 // will not be checked" notice in place of the high-score table (topten.c:725)
 // and the 'record' file is left alone.
@@ -1276,31 +1279,11 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     // config-file floor is max(POINTSMIN,1)).
     const scorePoints = urexp < 1 ? 0 : urexp;
 
-    // topten() real (non-wizard) output.
-    // C ref: end.c:1579-1581 exits the tty before raw topten output.
     if (scoreSkipped) {
-        // C ref: topten.c:725 — `if (wizard || discover) { if (how != PANICKED)
-        // { topten_print(""); topten_print("Since you were in %s mode, the score
-        // list will not be checked."); } goto showwin; }`.  No table, no record
-        // update, and the window is still displayed.
+        if (how !== PANICKED) return quit_final_message();
         disp.clearScreen();
-        // C ref: end.c really_done() tail — `if (done_stopprint) { raw_print("");
-        // raw_print(""); }` runs right before nh_terminate(), AFTER topten()
-        // returns: two more blank-line cursor advances with no visible text
-        // change (see quit_final_message(), which already applies this for the
-        // "Dump core?" 'q' path).  `stopprint` here is disclose()'s own 'q'
-        // (this session: "attributes?" answered with ESC, which maps to 'q'),
-        // so it needs the same +2.
-        if (how !== PANICKED) {
-            const msg = `Since you were in ${is_wizard() ? 'wizard' : 'discover'} mode,`
-                + ' the score list will not be checked.';
-            disp.putstr(0, 1 + rawPrintBias(), msg, NO_COLOR, 0);
-            setFinalCursor(disp, (stopprint ? 4 : 2) + rawPrintBias());
-        } else {
-            setFinalCursor(disp, (stopprint ? 2 : 0) + rawPrintBias());
-        }
-        await nh_terminate();
-        return;
+        setFinalCursor(disp, (stopprint ? 2 : 0) + rawPrintBias());
+        return nh_terminate();
     }
     const roleFC = roles[game.initrole]?.filecode || '?';
     const raceFC = races[game.initrace]?.filecode || '?';
@@ -1338,6 +1321,7 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     // frame is captured as the last one.
     if (stopprint) {
         topten_record_write(tt);
+        if (game.flags.toptenwin) return topten_window(null);
         disp.clearScreen();
         const row = rawPrintBias();
         if (tt.notbeaten) {
@@ -1356,18 +1340,15 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         return;
     }
 
-    // Blank --More-- acknowledgements (endwin teardown): two when the entry
-    // makes the list (each of seed0030's diverse deaths scores real points and
-    // gets the "You made the top ten list!" banner), one when it doesn't
-    // (seed0009's Tutorial death, floored to 0 points; seed0030's Samurai quit).
-    // (blank trailing page handled by the pager above)
-
+    const win = game.flags.toptenwin ? [] : null;
     disp.clearScreen();
     // No-reset reference recorder: teardown clears the shadow, but preserves
     // the raw cursor (termcap.c:876-936, wintty.c:810-844).
     let row = rawPrintBias();
     const printLine = (text, so) => {
-        raw_putstr(disp, row++, text, NO_COLOR, so ? ATR_BOLD : 0);
+        const attr = so ? ATR_BOLD : 0;
+        if (win) win.push({ text, attr });
+        else raw_putstr(disp, row++, text, NO_COLOR, attr);
     };
     printLine('', false);              // C: HUP topten_print("") before the list
     if (tt.notbeaten) { printLine(tt.notbeaten, false); printLine('', false); }
@@ -1378,9 +1359,9 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         for (const l of topten_outentry(e.rank, e.entry, e.so, COLNO))
             printLine(l, e.so);
     }
-    setFinalCursor(disp, row);
     topten_record_write(tt);
-
+    if (win) return topten_window(win);
+    setFinalCursor(disp, row);
     await nh_terminate();
 }
 
@@ -1474,9 +1455,9 @@ function topten_list(t0) {
     const shown = [];
     for (let i = 0; i < list.length && !skip_scores; i++) {
         const r = i + 1;
-        if (!(r <= END_TOP
-              || (r >= rank0 - END_AROUND && r <= rank0 + END_AROUND)
-              || (END_OWN && list[i].name === t0.name))) continue;
+        // config.h PERS_IS_UID: all games in this record file share a uid.
+        if (!(END_OWN || r <= END_TOP
+              || (r >= rank0 - END_AROUND && r <= rank0 + END_AROUND))) continue;
         if (r === rank0 - END_AROUND && rank0 > END_TOP + END_AROUND + 1 && !END_OWN)
             shown.push({ rank: -1, entry: null, so: false, blank: true });
         if (r !== rank0) shown.push({ rank: r, entry: list[i], so: false });
@@ -1488,7 +1469,7 @@ function topten_list(t0) {
     }
     // C: "if (rank0 >= rank) outentry(0, t0, TRUE)" — this game's entry did not
     // make the list (or fell past its end), so it is appended rankless.
-    if (rank0 >= rank) shown.push({ rank: 0, entry: t0, so: true });
+    if (!skip_scores && rank0 >= rank) shown.push({ rank: 0, entry: t0, so: true });
     return { list, shown, banner, notbeaten, flg, skip_scores };
 }
 

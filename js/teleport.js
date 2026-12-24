@@ -471,7 +471,8 @@ export async function u_teleport_mon(mtmp, give_feedback) {
         }
     }
     if (engulfing_u(mtmp) && noteleport_level(mtmp)) {
-        await update_topl(`You are no longer inside ${mon_nam(mtmp)}!`);
+        if (give_feedback)
+            await update_topl(`You are no longer inside ${mon_nam(mtmp)}!`);
         const { unstuck } = await import('./mon.js');
         await unstuck(mtmp);
         if (!await rloc(mtmp, RLOC_MSG)) {

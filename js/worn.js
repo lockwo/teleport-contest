@@ -570,20 +570,16 @@ export function m_dowear(mon, creation) {
 }
 
 
-// ═══════════════════════════════════════════════════════════════════════════
-// worn.c completion — the nine routines coverage.mjs --file=worn.c listed as
-// missing.  All of them are RNG-free; the block is inert (nothing above calls
-// into it) and does not alter the canonical find_mac() above.  The W_* bits
-// below come from js/const.js, the same
-// spelling this file already used ([[worn-mask-remap-collision]]).
-// ═══════════════════════════════════════════════════════════════════════════
+// C ref: worn.c setworn(). Merged scales share the suit bit but occupy
+// uskin, outside worn[], and confer no worn properties.
+export const is_embedded_skin = (mask) => (mask & W_ARM) && (mask & I_SPECIAL);
 
 // C ref: worn.c:14 worn[] — every hero worn/wielded slot, in C's exact order,
 // with the slot mask and the "for failing sanity check's feedback" name.  C
 // stores `struct obj **w_obj` (the address of uarm, uarmc, ...); this port
 // keeps those slots as named properties, so each row carries a get/set pair.
 // recalc_telepat_range() above walks the same list in the same order.
-const worn_table = [
+export const worn_table = [
     { w_mask: W_ARM,     key: 'uarm',      on: 'game', w_what: 'suit' },
     { w_mask: W_ARMC,    key: 'uarmc',     on: 'game', w_what: 'cloak' },
     { w_mask: W_ARMH,    key: 'uarmh',     on: 'game', w_what: 'helmet' },

@@ -52,7 +52,7 @@
 // reinstalling modules. The runtime reflection table is derived from the
 // current level's reflectionState key.
 import { game } from './gstate.js';
-import { extensionLevel, branchState, sokoName, sokobanIndexAndDlevel, extension_water_support_at } from './extension-branch.js';
+import { extensionLevel, branchState, sokobanIndexAndDlevel, extension_water_support_at } from './extension-branch.js';
 export { extensionLevel };
 import { rn2 } from './rng.js';
 import { rn2_on_display_rng, NUMMONS } from './disprng.js';
@@ -369,7 +369,7 @@ export async function extensionEvent(event, payload) {
     if (!listeners) return;
     const stops = extensionEvents[event];
     for (const fn of listeners) {
-        const result = await fn(cloneJSON(payload));
+        const result = await fn(typeof payload === 'string' ? payload : cloneJSON(payload));
         if (stops?.(result, payload)) return result;
     }
 }
@@ -771,8 +771,11 @@ function extensionAPI(mod) {
     };
     api.sendObject = async (oid,id) => {
         const dest = destination(mod, id, true), obj = invent.o_on(oid, game.level.objects);
-        if (!obj || here(dest)) return false;
-        invent.obj_extract_self(obj); mkobj.add_to_migration(obj);
+        if (!obj || obj.owornmask || here(dest)) return false;
+        const { where, ox, oy } = obj;
+        invent.obj_extract_self(obj);
+        if (where === C.OBJ_FLOOR) display.newsym(ox, oy);
+        mkobj.add_to_migration(obj);
         obj.ox=dest.dnum; obj.oy=dest.dlevel; obj.owornmask=C.MIGR_RANDOM|C.MIGR_NOBREAK; return true;
     };
     // api.transfer queues the transition. do.js deferred_goto applies any custom
@@ -813,11 +816,15 @@ function extensionAPI(mod) {
     // Semantic queries and state (API.md §1).
     api.hero = oid => {
         const u = game.u, level = extensionLevel();
-        const inventory = (game.invent || []).map(o => ({ ...toObjectView(o), lit: !!o.lamplit }));
+        const inventory = (game.invent || []).map(o => {
+            const item = toObjectView(o);
+            item.lit = !!o.lamplit;
+            return item;
+        });
         const hero = { x: u.ux, y: u.uy, blind: !!Blind_hero(), hallucinating: !!display.Hallucination_u(),
             dex: ACURR(C.A_DEX), cha: ACURR(C.A_CHA), female: !!game.flags.female,
             role: game.urole?.name?.m ?? '', inventory, amulet: !!u.uhave?.amulet,
-            dungeon: level ? sokoName() : game.dungeons[u.uz.dnum].dname,
+            dungeon: game.dungeons[u.uz.dnum].dname,
             level: level?.id ?? null, place: `dungeon:${u.uz.dnum}:${u.uz.dlevel}`,
             zone: C.In_endgame(u.uz) ? 'endgame' : dungeon.Is_sanctum(u.uz) ? 'sanctum'
                 : teleport.In_W_tower(u.ux,u.uy,u.uz) ? 'wizard_tower'
@@ -943,8 +950,10 @@ function registerMonsterType(spec, fail) {
     return monster;
 }
 
-function registerArtifactType(spec, fail, object) {
+function registerArtifactType(spec, fail) {
     if (artifactModule.artifact_name(spec.name)) fail('duplicate artifact name');
+    // validateContent requires an object declared by the same module.
+    const object = game.extensions.types.get(spec.object).value;
     const cost = spec.cost ?? object.oc_cost;
     return { index: artifactModule.add_module_artifact({ ...spec, cost }, object.otyp) };
 }
@@ -953,18 +962,12 @@ function registerArtifactType(spec, fail, object) {
 function registerTypes(specs, owner, kind, fail, register) {
     const { types } = game.extensions;
     for (const spec of specs) {
-        let object;
-        if (kind === 'artifact') {
-            const base = types.get(spec.object);
-            if (base?.kind !== 'object' || !ownsType(base.value, owner)) fail('artifact must use an owned object type');
-            object = base.value;
-        }
         const previous = types.get(spec.id), text = canonicalJSON(spec);
         if (previous) {
             if (previous.kind !== kind || previous.text !== text) fail(`conflicting declaration ${spec.id}`);
             if (!ownsType(previous.value, owner)) previous.value.mod_owners.push(owner);
         } else {
-            const value = register(spec, fail, object);
+            const value = register(spec, fail);
             value.mod_owners = [owner];
             types.set(spec.id, { kind, text, value });
         }
@@ -1001,8 +1004,9 @@ export function toObjectView(obj) {
     return { oid: obj.o_id, id: type.name, type: type.mod_id ?? type.name,
         quantity: obj.quan, class: symbols.def_oc_syms[type.oclass].sym,
         material: C.materialnm[type.material] ?? 'mysterious',
-        called: obj.oextra?.oname ?? null, eroded: obj.oeroded || 0,
-        artifact: artifactModule.artilist[obj.oartifact]?.mod_id ?? null, locked: !!obj.olocked, broken: !!obj.obroken };
+        called: obj.oextra?.oname ?? null, eroded: mkobj.oeroded(obj),
+        artifact: artifactModule.artilist[obj.oartifact]?.mod_id ?? null,
+        locked: !!obj.olocked, broken: mkobj.obroken(obj) };
 }
 
 function clearLanding(x, y) {

@@ -6996,8 +6996,7 @@ export async function all_options_strbuf(sbuf) {
         await all_options_conds(sbuf);
 
     /* #ifdef CHANGE_COLOR all_options_palette(sbuf) -- not this build */
-    /* cmd.c get_changed_key_binds() and symbols.c savedsym_strbuf() have no
-       port; the rest of the file is written below. */
+    await (await import('./cmd.js')).get_changed_key_binds(sbuf);
     all_options_menucolors(sbuf);
     all_options_msgtypes(sbuf);
     all_options_apes(sbuf);
@@ -7520,4 +7519,4 @@ export function initoptions() {
     /* gd.deferred_showpaths: -showpaths is never passed by the harness */
     initoptions_finish();
 }
-export { PERMINV_MODE_DESCR, txt2key };
+export { PERMINV_MODE_DESCR };
