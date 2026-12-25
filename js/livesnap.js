@@ -1051,6 +1051,16 @@ function exportTimerBatch(batch) {
             kind: target.level ? 'level' : 'object', action: TIMER_ACTIONS[timer.action ?? C.MELT_ICE_AWAY],
         }));
 }
+// A bones level's timers keep the dead game's tids (timeout.c restore_timers()),
+// which this game may also have issued. The later of two takes an unused id.
+function separateTimerIds(timers) {
+    const seen = new Set();
+    let last = Math.max(game._object_timer_id ?? 0, ...timers.map(t => entityNumber(t.id)));
+    for (const t of timers) {
+        if (seen.has(t.id)) t.id = `timer:${++last}`;
+        seen.add(t.id);
+    }
+}
 function importTimers(g, bundles) {
     const queue = g.scheduler.timerQueue;
     game._timer_seq = queue.length;
@@ -3289,6 +3299,7 @@ function exportGlobalDocument(config, bundles, levelParts, batches) {
     const bills = exportBillObjects(bundles);
     const entities = exportGlobalEntities(batches[0], bills);
     const timers = batches.flatMap(exportTimerBatch);
+    separateTimerIds(timers);
     entities.timers = entityMap(timers);
     entities.lightSources = {};
     const lightOrder = exportLightSources(bundles, levelParts, entities.lightSources);

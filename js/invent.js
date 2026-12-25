@@ -2079,12 +2079,6 @@ function paintMenuLineBody(display, x, y, line, isMenu = false) {
     }
     if (!line.bodyStyle) {
         display.putstr(x, y, line.text, line.color ?? NO_COLOR, line.attr || 0);
-        if (line.attr) {
-            // Tty screen serialization skips long blank runs without attributes.
-            for (const run of line.text.matchAll(/ {5,}/g))
-                for (let i = run.index; i < run.index + run[0].length; i++)
-                    display.setCell(x + i, y, ' ', NO_COLOR, 0);
-        }
         return;
     }
     display.putstr(x, y, line.text.slice(0, 4), NO_COLOR, 0);

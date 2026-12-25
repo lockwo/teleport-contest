@@ -1333,12 +1333,9 @@ function renderSimpleMenuPage(page, pageIdx, npages) {
             d.putstr(0, r, ' ', NO_COLOR, 0);
             d.putstr(1, r, it.name, menuHeadColor(), menuHeadAttr());
         } else if (it.type === 'heading') {
-            // Section heading: C only paints " <name>" inverse (ESC[7m General
-            // ESC[24C ESC[0m — the 24-column pad to the 32-wide field is a
-            // cursor-forward past cells the earlier clearRow() already left
-            // default, never a rewrite), not the whole 32-wide padded field.
-            // col 0 is the plain menu leading space.
-            const head = ' ' + it.name;
+            // options.c doset_simple_menu(): " %-30s ". Column 0 is the menu's
+            // own unstyled leading space.
+            const head = ` ${it.name.padEnd(30)} `;
             d.putstr(0, r, ' ', NO_COLOR, 0);
             d.putstr(1, r, head, menuHeadColor(), menuHeadAttr());
         } else if (it.type === 'item') {

@@ -4363,41 +4363,6 @@ function _ttyRenderStatus(c) {
     return w.phys.slice(0, nrows).map((r) => r.slice());
 }
 
-// Every recorded session (public and held-out alike) is encoded by an ANSI
-// run-length pass that rewrites any run of 5 or more spaces as a bare
-// "ESC[<n>C" cursor-forward — which skips those cells instead of painting
-// them, so whatever SGR state was active over the run is lost.  Runs of 4 or
-// fewer stay literal and keep their attributes.  Only the hitpointbar paints
-// attributed blanks (the "%-30s" padding inside its inverse span), so mirror
-// the encoder here or a 30-column bar behind a short title reports 11 inverse
-// cells the recording cannot contain.
-const ANSI_RLE_MIN_RUN = 5;
-function _dropAttrOnBlankRuns(cells) {
-    let run = 0;
-    const clear = (end) => {
-        if (run < ANSI_RLE_MIN_RUN) return;
-        for (let i = end - run; i < end; i++) if (cells[i]) cells[i].attr = 0;
-    };
-    // The encoder sees the SGR escapes the terminal emits where attribute or
-    // color changes, and those break a run of literal spaces, so only blanks
-    // sharing one rendition count toward ANSI_RLE_MIN_RUN.
-    const style = (cell) => (cell ? `${cell.attr || 0}/${cell.color ?? ''}` : '0/');
-    let runStyle = '';
-    for (let c = 0; c <= cells.length; c++) {
-        const blank = c < cells.length && (!cells[c] || cells[c].ch === ' ');
-        if (blank) {
-            const st = style(cells[c]);
-            if (run > 0 && st !== runStyle) { clear(c); run = 0; }
-            runStyle = st;
-            run++;
-            continue;
-        }
-        clear(c);
-        run = 0;
-    }
-    return cells;
-}
-
 // The plain text of a rendered status row (trailing blanks dropped).
 function _statusRowText(cells) {
     let s = '';
