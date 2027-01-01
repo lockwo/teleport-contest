@@ -1111,13 +1111,13 @@ export function get_table_str_opt(t, name, defval) {
 
 export function get_table_boolean(t, name) {
     const boolstr = ['true', 'false', 'yes', 'no', null];
-    const boolstr2i = [1, 0, 1, 0, -1];
     let ret = -1;
 
     const v = t?.[name];
     const ltyp = _luatype(v);
     if (ltyp === LUA_TSTRING) {
-        ret = boolstr2i[_checkoption(v, null, boolstr)];
+        ret = _checkoption(v, null, boolstr);
+        ret = ret === 0 || ret === 2 ? 1 : 0;
     } else if (ltyp === LUA_TBOOLEAN) {
         ret = _toboolean(v) ? 1 : 0;
     } else if (ltyp === LUA_TNUMBER) {
@@ -2810,3 +2810,4 @@ export function nhlL_newstate(sbi, name) {
    function and ignore the package library entirely. */
 
 /*nhlua.js*/
+export { _clone_data };

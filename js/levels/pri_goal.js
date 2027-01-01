@@ -2,7 +2,6 @@
 
 import { COLNO, FIRE_TRAP, LAVAPOOL, ROOM, ROWNO } from '../const.js';
 import { game } from '../gstate.js';
-import { ART_MITRE_OF_HOLINESS } from '../artifact.js';
 import { oname_assign } from '../artifact.js';
 import { bless, mksobj_at } from '../mkobj.js';
 import { rn2 } from '../rng.js';
@@ -11,7 +10,6 @@ import {
     splev_create_monster, splev_region_lit, vly_abs, vly_object, quest_level_init_solidfill,
 } from '../sp_lev.js';
 import { mkmap_mines, pri_create_trap } from './pri_loca.js';
-import { setONAME } from '../const.js';
 import { ONAME_LEVEL_DEF } from '../const.js';
 
 // ════════════════════════════════════════════════════════════════════════

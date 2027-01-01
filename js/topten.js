@@ -12,13 +12,8 @@
 //     topten()   -> js/end.js topten_list()      (list merge only: no RECORD
 //                   file, no LOGFILE/XLOGFILE, no wizard/discover skip)
 //     outheader()-> js/end.js topten_outheader(COLNO)
-//     outentry() -> js/end.js topten_outentry(rank, entry, so, COLNO)
-// topten() is NOT re-translated here — end.js owns it, and a second copy on
-// the live death path is the duplicate-shadow trap.  outheader()/outentry()
-// ARE translated, because prscore() below calls them and end.js's variants
-// take the storage-JSON shape (entry.dungeonName / entry.knoxDnum) and drop
-// the escaped/ascended/elemental-plane wording.  A wiring pass that reaches
-// the death path must REPLACE end.js's copies, never add a second caller.
+// topten() is NOT re-translated here: end.js owns it, and prints its rows with
+// outentry() below.
 
 import { dungeon_display_name } from './extension-branch.js';
 import {
@@ -708,10 +703,6 @@ export function outheader() {
 // C ref: topten.c:945 outentry(rank, t1, so) — format and print one score-list
 // entry, wrapping onto as many lines as it takes to keep the "Hp [max]" column
 // at the right edge.  so>0: standout (bold, padded to COLNO-1).
-//
-// js/end.js:1144 topten_outentry() is the live reduced copy: it takes the
-// storage-JSON entry shape and omits the escaped/ascended/elemental-plane
-// wording that this one carries.
 export function outentry(rank, t1, so) {
     let second_line = true;
     let linebuf = '';

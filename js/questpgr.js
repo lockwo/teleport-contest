@@ -7,8 +7,6 @@
 
 import { makeplural } from './plural.js';
 import { game, hooks } from './gstate.js';
-import { register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
 import { s_suffix, just_an } from './hacklib.js';
 import { nhgetch, xwaitforspace_quit } from './input.js';
 import { NO_COLOR } from './terminal.js';
@@ -16,7 +14,7 @@ import { roles, rank_of, align_gname, align_gtitle, align_str } from './role.js'
 import { A_LAWFUL, A_NEUTRAL, A_CHAOTIC, In_quest } from './const.js';
 import { rn2 } from './rng.js';
 import { docrt, flush_screen, topl_more, update_topl, impossible, display_nhwindow_message, putmsghistory, Deaf_hero, You_hear, yn_cmdq_answer, yn_cmdq_save, textwin_line } from './display.js';
-import { remember_topl, yn_prompt_history, key2txt } from './display.js';
+import { forget_nul_cells, y_n } from './display.js';
 import { QUEST_SYNOPSIS } from './quest_synopsis_data.js';
 import { renderWindowScreen } from './invent.js';
 import { Blind } from './vision.js';
@@ -94,7 +92,7 @@ function convert_line(line, rolenum, alignType, female) {
 // plain "--More--" prompt on the row after the last line at column
 // offx+1.  C ref: wintty.c tty_display_nhwindow + process_text_window.
 export async function com_pager_legacy() {
-    quest_lua_init();
+    quest_lua_reload_shuffle();
     const g = game;
     const disp = g.nhDisplay;
     if (!disp?.putstr) return;
@@ -158,6 +156,8 @@ export async function com_pager_legacy() {
         const c = await nhgetch();
         if (xwaitforspace_quit(c)) break;
     }
+    // erase_menu_or_text() calls docorner() over the legend's footprint.
+    if (offx) forget_nul_cells(offx - 1, moreRow);
     // C ref: questpgr.c com_pager_core() — the `synopsis` bypasses delivery and
     // goes to putmsghistory() so ^P can recall it.
     putmsghistory(qt_convert_line(QUEST_SYNOPSIS.common.legacy), false);
@@ -2250,9 +2250,7 @@ const QUEST_TEXT = {
             "",
             "\"But do it now, 'cause I'm running out of patience.\"",
         ] },
-        nexttime: { t: [
-            "Once again, you are back at %H.",
-        ] },
+        nexttime: { t: ["Once again, you are back at %H."] },
         offeredit: { o: 2, t: [
             "%lC takes %o and",
             "flexes it in his hand, then looks up and smiles.",
@@ -2840,19 +2838,18 @@ function qt_convert_line(line) {
 
 // C ref: questpgr.c:490 caches quest.lua's interpreter for this process.
 // nhlib.lua shuffles align only on the first pager call, including legacy.
-let questlua_loaded = false;
-register_process_static(() => { questlua_loaded = false; });
-undo_vars(() => [questlua_loaded], (v) => [questlua_loaded] = v);
-function quest_lua_init() {
-    if (!questlua_loaded) {
-        rn2(3);
-        rn2(2);
-        questlua_loaded = true;
+// game._questlua_loaded says that call has run: FIELDS.md 11.3 ScriptState
+// questTextLoaded (livesnap.js). A native save leaves it out (save.js
+// SAVE_SKIP_KEYS), as the restoring process starts without the interpreter.
+function quest_lua_reload_shuffle() {
+    if (game._questlua_loaded) return;
+    game._questlua_loaded = true;
+    const a = ['law', 'neutral', 'chaos'];
+    for (let i = a.length; i >= 2; i--) {
+        const j = 1 + rn2(i);
+        const t = a[i - 1]; a[i - 1] = a[j - 1]; a[j - 1] = t;
     }
 }
-// FIELDS.md 11.3 ScriptState questTextLoaded: whether that first call has run.
-export const quest_text_loaded = () => questlua_loaded;
-export function set_quest_text_loaded(loaded) { questlua_loaded = loaded; }
 
 // C ref: questpgr.c deliver_by_pline() — one pline() per line of the raw text,
 // each converted separately.  update_topl(), not pline(): C's pline routes
@@ -2902,7 +2899,7 @@ async function deliver_by_window(lines) {
 // retry under common without reinitializing the cached interpreter.
 async function com_pager_core(section, msgid) {
     if (skip_pager(true)) return false;
-    quest_lua_init();
+    quest_lua_reload_shuffle();
     const sec = QUEST_TEXT[section];
     let m = sec?.[msgid];
     // C: questtext.msg_fallbacks[msgid] names an alternate id to retry in the
@@ -3042,49 +3039,6 @@ export async function onquest() {
     else if (on_level(g.u.uz, g.nemesis_level)) await on_goal();
 }
 
-// C ref: win/tty/topl.c tty_yn_function() with resp == NULL — the unrestricted
-// path. Three behaviours matter, and all three are load-bearing for boundaries:
-//   1. if the topline is unacknowledged, more() FIRST (its own input boundary);
-//   2. toplin is then set to TOPLINE_SPECIAL_PROMPT, a state update_topl will
-//      not append onto, so the prompt REPLACES the pending line instead of
-//      being concatenated after two spaces (it would otherwise fit, and be);
-//   3. the prompt is the bare query plus one trailing space — a NULL response
-//      set adds no " [yn]" list and no " (y)" default suffix, and brings no
-//      space/return-means-default mapping: the next char is returned verbatim.
-// clean_up then leaves toplin = TOPLINE_NON_EMPTY, i.e. nothing pending, so a
-// window opened straight afterwards must not emit a --More-- of its own.
-async function yn_unrestricted(query) {
-    const g = game;
-    /* C ref: quest.c:167 yn_function("adjust?", 0, 'y', TRUE) -- addcmdq arm first */
-    const queued = await yn_cmdq_answer(null, 'y');
-    if (queued !== null) return queued;
-    if (g._toplin === 1 /* NEED_MORE */) await topl_more();
-    // Write + flush the prompt the way display.js y_n() does rather than via
-    // update_topl: update_topl only mutates state, so without an explicit
-    // flush the boundary captures the PREVIOUS frame (the --More-- we just
-    // acknowledged). y_n also drops the prompt's trailing space for the same
-    // reason C's is invisible — nothing is ever printed at that column.
-    g._toplin = 0;
-    // C ref: topl.c tty_yn_function() — custompline() of the prompt
-    // remember_topl()s the old top line; clean_up rewrites gt.toplines as
-    // prompt + key2txt(answer), the ^P ring's next entry.
-    remember_topl();
-    g._toplines = '';
-    g._pending_message = query;
-    g._prevmsg = query + ' '; // topl.c:431 custompline() -> pline.c:282
-    await flush_screen(1);
-    // C ref: topl.c yn_function() — the cursor parks one column past the prompt
-    // (the trailing space position), clamped to the last screen column.
-    const disp = g.nhDisplay;
-    if (disp?.setCursor) disp.setCursor(Math.min(query.length + 1, 79), 0);
-    const c = await nhgetch();
-    yn_prompt_history(query + ' ', key2txt(c));
-    g._toplin = 0;
-    const ans = String.fromCharCode(c);
-    await yn_cmdq_save(ans);
-    return ans;
-}
-
 // C ref: quest.c not_capable()
 function not_capable() {
     return (game.u?.ulevel ?? 1) < MIN_QUEST_LEVEL;
@@ -3111,7 +3065,7 @@ async function is_pure(talk) {
             await update_topl('You have converted.');
         } else if ((u.ualign?.record ?? 0) < MIN_QUEST_ALIGN) {
             await update_topl(`You are currently ${u.ualign?.record ?? 0} and require ${MIN_QUEST_ALIGN}.`);
-            if (await yn_unrestricted('adjust?') === 'y') u.ualign.record = MIN_QUEST_ALIGN;
+            if (await y_n('adjust?', null, 'y') === 'y') u.ualign.record = MIN_QUEST_ALIGN;
         }
     }
     return purity_of();
@@ -3694,7 +3648,7 @@ export function skip_pager(_common) {
 function com_pager_core_rawtext(section, msgid) {
     if (skip_pager(true))
         return null;
-    quest_lua_init();
+    quest_lua_reload_shuffle();
     const sec = QUEST_TEXT[section];
     let m = sec?.[msgid];
     if (!m && MSG_FALLBACKS[msgid]) m = sec?.[MSG_FALLBACKS[msgid]];

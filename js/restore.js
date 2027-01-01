@@ -21,8 +21,9 @@
 
 import { game } from './gstate.js';
 import { loadExtensions, restoreExtensionReflections } from './extensions.js';
-import { checkExtensionState, isRecord, extensionError, canonicalJSON } from './extension-validate.js';
+import { checkExtensionState, isRecord, typeError, extensionError, canonicalJSON } from './extension-validate.js';
 import { GameMap } from './game.js';
+import { Location } from './game.js';
 import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
 import { monster_by_pmidx, name_to_pmidx, propagate, set_malign, adj_erinys,
@@ -41,6 +42,7 @@ import { quest_nemgend_or_null } from './questpgr.js';
 import { check_special_room } from './shkroom.js';
 import { restore_doorindex, restore_level_chains } from './mkroom.js';
 import { encumber_msg, xname, useup, uwep_unweapon } from './invent.js';
+import { worn_extrinsics_on } from './invent.js';
 import { change_luck } from './attrib.js';
 import { read_engr_at } from './engrave.js';
 import { run_object_timers, requeue_level_timers, requeue_global_timers, place_object, next_ident, newoextra, newomonst,
@@ -60,10 +62,7 @@ import {
 // through cycles, then fill each shell.  Value slots are primitives, {$r:id}
 // back-references, or {$m:pmidx} permonst rebindings.
 export function deserializeGameState(str) {
-    return decodeGameState(JSON.parse(str));
-}
-
-function decodeGameState({ root, nodes, extensionModules, moduleState }) {
+    const { root, nodes } = JSON.parse(str);
     const built = new Array(nodes.length);
 
     // Pass 1: allocate shells.
@@ -73,6 +72,7 @@ function decodeGameState({ root, nodes, extensionModules, moduleState }) {
         else if (n.$s) built[i] = new Set();
         else if (n.$ta) built[i] = null; // typed array built in pass 2 (has data)
         else if (n.$c) built[i] = Object.create(GameMap.prototype);
+        else if ('seenv' in n.$o) built[i] = Object.create(Location.prototype); // a map square
         else built[i] = {};
     }
 
@@ -103,9 +103,7 @@ function decodeGameState({ root, nodes, extensionModules, moduleState }) {
         }
     }
 
-    const result = resolve(root);
-    if (extensionModules !== undefined) Object.assign(result, { extensionModules, moduleState });
-    return result;
+    return resolve(root);
 }
 
 const TYPED_ARRAY_CTORS = {
@@ -151,7 +149,7 @@ export function get_saved_games() {
         const eos = hdr.indexOf('\0');
         // get_plname_from_file(): the last NUL must remain before the mode byte.
         if (eos < 0 || eos >= PL_NSIZ_PLUS - 2) continue;
-        hdr = hdr.slice(0, eos) + '-' + hdr.slice(eos + 1);
+        if (eos >= 0) hdr = hdr.slice(0, eos) + '-' + hdr.slice(eos + 1);
         const mode = hdr[PL_NSIZ_PLUS - 1];
         const nul = hdr.indexOf('\0');
         result.push({ text: hdr.slice(0, nul >= 0 ? nul : PL_NSIZ_PLUS - 1), mode });
@@ -200,10 +198,8 @@ function rest_engravings_fixup(engravings) {
 // the save blob carries, wins.
 function role_init_on_restore() {
     quest_monster_fixups_for_role(game.initrole, name_to_pmidx, monster_by_pmidx);
-    if (quest_nemgend_or_null() == null) {
-        const nemgend = (rn2(100) < 50) ? 1 : 0;
-        game.quest_nemgend ??= nemgend;
-    }
+    if (quest_nemgend_or_null() == null)
+        rn2(100);
 }
 
 // C: `wizard` is flags.debug and `discover` is flags.explore; our options parser
@@ -308,6 +304,7 @@ async function restore_preamble_messages() {
    process's tty has never drawn anything. */
 const UNSAVED_GLOBALS = [
     /* process / option state (rc re-read by the restoring process) */
+    'autocomplete',
     'program_state', 'a11y', 'keybind', 'spkeys', 'menu_cmd_alias', 'symset', 'roguesymset',
     'symoverride', 'apelist', 'preferred_pet', 'plnamelen', 'wsettings',
     'configfile_path',
@@ -318,7 +315,7 @@ const UNSAVED_GLOBALS = [
     'msgtypes', 'msgtype_type', 'menucolors', 'status_hilites', 'cond_hilites',
     'conds', 'rfilter',
     '_winStop', '_winNoStop', '_yn_need_more', '_startup_selected_character',
-    '_nomux_raw', '_nomux_raw_last', 'early_raw_messages',
+    '_nomux_raw', 'early_raw_messages',
     /* gc./gd./ge./gf. */
     'cmd_bind', '_cmdq_repeat', '_cmdq_canned', 'last_command_count', 'domove_attempting',
     'did_dig_msg', 'current_wand', 'clicklook_cc', 'item_action_in_progress',
@@ -351,12 +348,12 @@ const UNSAVED_GLOBALS = [
     '_parse_cleared_topl', '_picklock_box', '_travel_unsure', '_travel_leftover',
     '_touch_blasted', '_ext_tlist', '_goto_familiar', '_dowhatdoes_once',
     /* decl.c gs.simple_options_help: process global, starts FALSE */
-    '_simple_options_help',
+    '_simple_options_help', 'luaVersionCached',
     '_search_occupation', '_engrave_occupation', '_wait_occupation',
     '_takeoff_occupation', '_eat_occupation', '_study_occupation',
     '_dig_occupation', 'occupation', 'occupation_txt', '_prayer', '_already_found_flag',
     'in_steed_dismounting', '_dressing_obj', '_dressing_off', '_did_nothing_flag',
-    '_invmenu_esc', '_cmdqAbandonRetry',
+    '_invmenu_esc',
     /* decl.c gh.hitmsg_mid / gh.hitmsg_prev (mhitu.c hitmsg() "again"):
        process globals, never saved */
     '_hitmsg',
@@ -364,6 +361,7 @@ const UNSAVED_GLOBALS = [
     'disp', 'botl', 'botlx', 'time_botl', 'input_state', '_getposFrameValid',
     '_statusSnap', '_terrainStatusWipe', '_statusDocrt', '_toplinStale',
     '_toplinSoft', '_toplAcked', '_toplPromptMsg', '_toplPromptFull',
+    '_priorMoves', '_currMoves',
     '_statusPrevCells', '_shownMoves', '_ttyStatus', '_botlHpShown', '_botlLast',
     '_statusFinalx', '_statusPrevArr', '_statusCuts', '_statusSweepBotlx',
     '_menuTruncCarry', '_menuOffx', '_ttyClipping', '_botl_blanked',
@@ -374,6 +372,11 @@ const UNSAVED_GLOBALS = [
     /* nhlua.c nhcore_call_available[]: file static, all TRUE again once
        restore_luadata() runs l_nhcore_init() (nhlua.c:1506, :148) */
     '_tutorial_gone',
+    /* display.js rogue_symset(): a new process takes its symbol set from the level */
+    '_rogueSet',
+    /* decl.c ga.A_first_hint / ga.A_second_hint (pickup.c:1335/1339, the full-menu
+       'A' hints) count from 0; gi.invent is another name for game.invent */
+    'gi',
 ];
 
 /* `fresh` is a shallow copy of `game` taken before the blob was spliced in. */
@@ -416,27 +419,21 @@ function reset_iflags_type_options(fresh) {
 // Compare against the configured files before importing any code. A save
 // records a subsequence of the installed modules, never a new source of code.
 export async function loadSavedModules(records = [], state = {}) {
-    const configured = game.extensions.choices;
-    if (!Array.isArray(records) || !isRecord(state))
-        throw new TypeError('Invalid saved extension records or state');
-    let pos = 0;
-    const enabled = new Set();
-    for (const rec of records) {
-        const id = rec?.id;
-        const fail = extensionError(id);
-        while (pos < configured.length && configured[pos].id !== id) pos++;
-        const choice = configured[pos++];
-        if (!choice) fail('not configured in saved module order');
-        const entry = state[id];
-        if (!isRecord(entry) || entry.__host_enabled !== true) fail('missing or invalid saved state');
-        if (Object.hasOwn(entry, 'schema_version') && entry.schema_version !== choice.version)
-            fail(`saved schema_version ${entry.schema_version} differs from version ${choice.version}`);
-        if (canonicalJSON(rec) !== canonicalJSON(choice.record)) fail('saved module files differ from configuration');
+    if (!isRecord(state)) typeError('Invalid saved extension state');
+    const unread = [...records];
+    for (const choice of game.extensions.choices) {
+        const { id, version } = choice, fail = extensionError(id), entry = state[id];
+        choice.enabled = id === unread[0]?.id;
+        if (!choice.enabled) continue;
+        if (entry?.__host_enabled !== true) fail('missing or invalid saved state');
+        if ('schema_version' in entry && entry.schema_version !== version)
+            fail(`saved schema_version ${entry.schema_version} differs from version ${version}`);
+        if (canonicalJSON(unread.shift()) !== canonicalJSON(choice.record)) fail('saved module files differ from configuration');
         for (const [key, value] of Object.entries(entry)) checkExtensionState(key, value);
-        enabled.add(id);
     }
-    if (Object.keys(state).some(id => !enabled.has(id))) throw new TypeError('Unexpected module in saved state');
-    for (const choice of configured) choice.enabled = enabled.has(choice.id);
+    if (unread.length) extensionError(unread[0]?.id)('not configured in saved module order');
+    // Every record had its own entry, so one more names another module.
+    if (Object.keys(state).length !== records.length) typeError('Unexpected module in saved state');
     await loadExtensions();
 }
 
@@ -458,9 +455,10 @@ export async function dorestore() {
     else
         note_topl('Restoring save file...');
 
-    const graph = JSON.parse(blob);
-    await loadSavedModules(graph.extensionModules, graph.moduleState);
-    const saved = decodeGameState(graph); // canonical permonst types are installed now
+    // The modules' files and api.state stand beside the graph (save.js serializeGameState()).
+    const { extensionModules, moduleState } = JSON.parse(blob);
+    await loadSavedModules(extensionModules, moduleState);
+    const saved = deserializeGameState(blob); // canonical permonst types are installed now
 
     // Splice the restored state into the live game object, but preserve the
     // restoring segment's runtime environment (these were set up by
@@ -475,9 +473,7 @@ export async function dorestore() {
     const keepDisplay = game.nhDisplay;
     const keepHook = game._preNhgetchHook;
     const keepAnimHook = game._animationFrameHook;
-    const keepExtensions = game.extensions;
     const keepDatetime = game.datetime;
-    const keepTzOffset = game.tzOffset;
     const keepStorage = game.storage;
     const keepMock = game.mockStorage;
     const keepCoreCtx = game.coreCtx;
@@ -485,27 +481,31 @@ export async function dorestore() {
     const keepSeed = game.currentSeed;
     const fresh = { ...game };
     Object.assign(game, saved);
-    game.extensions = keepExtensions;
-    if (keepExtensions?.modules.length) restoreExtensionReflections();
+    game.moduleState = moduleState;
+    restoreExtensionReflections();
     reset_unsaved_globals(fresh);
     reset_iflags_type_options(fresh);
     game.nhDisplay = keepDisplay;
     game._preNhgetchHook = keepHook;
     game._animationFrameHook = keepAnimHook;
     game.datetime = keepDatetime;
-    game.tzOffset = keepTzOffset;
     game.storage = keepStorage;
     game.mockStorage = keepMock;
     game.coreCtx = keepCoreCtx;
     game.iflags = keepIflags;
     /* restore.c:596-600: an explore rc over a normal save asks after welcome */
-    game.iflags.deferred_X = !!fresh.flags?.explore && !fresh.flags.debug && !is_discover();
+    game.iflags.deferred_X = fresh.flags.explore && !fresh.flags.debug && !is_discover();
+    /* restgamestate(): playmode:debug overrides the mode the game was saved in */
+    if (fresh.flags.debug) Object.assign(game.flags, { debug: true, explore: false, playmode: 'debug' });
     // See_invisible is a derived C property, exposed by jsmain as a
     // non-enumerable accessor. Replacing u with its saved graph drops it.
     const { See_invisible_hero } = await import('./youprop.js');
     Object.defineProperty(game.u, 'see_invis', {
         get: See_invisible_hero, configurable: true,
     });
+    /* restgamestate() ends with set_uasmon(), whose polysense() forgets the
+       species that #wizintrinsic had chosen */
+    (await import('./polyself.js')).polysense();
     // C ref: rnd.c init_random() — both RNG streams are seeded afresh by the
     // RESTORING process (sys_random_seed()), and the DISP stream (hallucination
     // glyph picks) starts at offset 0 again.  The blob would otherwise bring
@@ -560,11 +560,6 @@ export async function dorestore() {
     delete game._ate_brains;
     delete game._align_shift_moves;
     delete game._align_shift_lev;
-    // C ref: decl.c ga.A_first_hint / ga.A_second_hint (pickup.c:1335/1339,
-    // the full-menu 'A' hints) are process globals savegamestate() never
-    // writes: the restoring process counts from 0.  This port keeps them in
-    // game.gi, which the blob brings back.
-    if (game.gi) { delete game.gi.A_first_hint; delete game.gi.A_second_hint; }
     // C ref: decl.c gm.multi / gc.command_count / gc.cmd_key are process
     // globals that savegamestate() never writes, so a restored process starts
     // with no pending count: "3S" saved with gm.multi == 2 must not make the
@@ -636,6 +631,14 @@ export async function dorestore() {
     // carries the SAVING segment's splev_align and this re-rolls it.
     l_nhcore_init();
 
+    /* C ref: restore.c restgamestate() — `gd.defer_see_monsters = TRUE` ("there are
+       some things after this that can have unintended display side-effects too
+       early in the game"); released by resume_preamble_tail(). */
+    game.defer_see_monsters = true;
+    // C ref: restore.c restgamestate() -> setworn(): every worn item confers its
+    // property again. The saved word is 0 when the hero has left the tutorial.
+    for (const worn of game.invent)
+        if (worn !== game.uskin) worn_extrinsics_on(worn, worn.owornmask);
     // C getlev() restores shape-changing ability on the active level even
     // when no time elapsed, including vampires created with cham == NON_PM.
     {
@@ -667,10 +670,6 @@ export async function dorestore() {
     if (!is_wizard() && !is_discover()) delete_savefile();
 
     // C ref: restore.c — "recompute vision (not saved)"; then docrt() repaints.
-    /* C ref: restore.c restgamestate() — `gd.defer_see_monsters = TRUE` ("there are
-       some things after this that can have unintended display side-effects too
-       early in the game"); released by resume_preamble_tail(). */
-    game.defer_see_monsters = true;
     init_vision_globals();
     /* C ref: restore.c restgamestate() — "Set up the vision internals, after
        levl[] data is loaded but before docrt()": reglyph_darkroom() re-derives
@@ -678,14 +677,12 @@ export async function dorestore() {
        (a lit_corridor S_litcorr memory that is not in sight re-darkens to S_corr
        under dark_room).  The fresh process's viz_array is all zero, so cansee()
        is false everywhere. */
-    delete game._rogueSet;
     reglyph_darkroom();
     vision_reset();
     /* C ref: restore.c dorecover() — vision_reset() (which sets
        vision_full_recalc = 1) and NO vision_recalc(): the first recompute is
        docrt()'s vision_recalc(2) + vision_recalc(0), so the restore itself
        never newsym()s (draws display rng) a cell. */
-    game.vision_full_recalc = 1;
 
     // C ref: restore.c getlev() -> timeout.c restore_timers(RANGE_LEVEL) — the
     // level's timers come back through insert_timer(), which puts each BEFORE any

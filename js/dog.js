@@ -1,3 +1,4 @@
+import { stashBoxes } from './extension-branch.js';
 import { MON_OFF_MAP_BITS } from './const.js';
 // dog.js - Pet creation.
 // C ref: dog.c - pet_type, makedog.
@@ -816,7 +817,7 @@ export async function mon_arrive(mtmp, when) {
     let stway;
     const fromdlev = { dnum: 0, dlevel: 0 };
 
-    if (mtmp.terrain_fallout) mtmp.terrain_fallout = false;
+    mtmp.terrain_fallout = false;
     mtmp.mstate = (mtmp.mstate || 0) | MON_STILL_ARRIVING;
     // The level array is oldest-first; its tail is C's fmon head.
     { const fm = fmon_list(); if (!fm.includes(mtmp)) fm.push(mtmp); }
@@ -853,10 +854,10 @@ export async function mon_arrive(mtmp, when) {
     /* restore_cham() below: in case Protection_from_shape_changers changed
        while mtmp was away; it waits until mtmp is on the map because
        reverting to normal shape redisplays it at <mx,my> */
-    const { restore_cham } = await import('./mon.js');
+    const MON = await import('./mon.js');
 
     if (mtmp === u.usteed) {
-        await restore_cham(mtmp); /* steed is already at the hero's spot */
+        await MON.restore_cham(mtmp); /* steed is already at the hero's spot */
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return; /* don't place steed on the map */
     }
@@ -874,7 +875,7 @@ export async function mon_arrive(mtmp, when) {
             await mnexto(mtmp, RLOC_NOMSG);
         }
         if (mtmp.mx) /* mnexto() might have put it in limbo */
-            await restore_cham(mtmp);
+            await MON.restore_cham(mtmp);
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return;
     } else if (when === Wiz_arrive) {
@@ -945,10 +946,8 @@ export async function mon_arrive(mtmp, when) {
             break;
         }
         /* find the arrival portal.  C walks gf.ftrap through ->ntrap; this
-           port keeps the level's traps in a flat array (js/trap.js:236), so
-           the equivalent walk is in insertion order. */
-        t = (game.level?.traps ?? []).find((tr) => tr.ttyp === MAGIC_PORTAL)
-            || null;
+           port keeps the level's traps in a flat array, oldest first. */
+        t = game.level.traps.findLast(trap => trap.ttyp === MAGIC_PORTAL);
         if (t) {
             xlocale = t.tx; ylocale = t.ty;
             break;
@@ -1024,7 +1023,7 @@ export async function mon_arrive(mtmp, when) {
         else /* when==Wiz_arrive => not being called by losedogs() */
             await m_into_limbo(mtmp);
     } else {
-        await restore_cham(mtmp);
+        await MON.restore_cham(mtmp);
     }
     mtmp.mstate &= ~MON_STILL_ARRIVING;
 }
@@ -1326,13 +1325,11 @@ export async function discard_migrations() {
     }
 
     /* objects get similar treatment; API.md §2 level.stashState preserves active stash boxes */
-    const { stashBoxes } = await import('./extension-branch.js');
-    const stashes = new Set(stashBoxes());
     for (let i = 0; i < g.migrating_objs.length; ) {
         const otmp = g.migrating_objs[i];
         dest.dnum = otmp.ox;
         dest.dlevel = otmp.oy;
-        if (In_endgame(dest) || stashes.has(otmp)) {
+        if (In_endgame(dest) || stashBoxes().includes(otmp)) {
             i++;                                /* keep on migrating_objs */
         } else {
             /* bypass obj_extract_self() */

@@ -7,7 +7,6 @@
 import { game, register_process_static } from './gstate.js';
 import { undo_roots, undo_vars } from './undo.js';
 import { has_mgivenname } from './const.js';
-import { clear_flags } from './const.js';
 import { setONAME } from './const.js';
 import { dist2 } from './hacklib.js';
 import { rn2, rn1, rnd } from './rng.js';
@@ -18,7 +17,7 @@ import {
 } from './const.js';
 import { maketrap, t_at, Invocation_lev } from './trap.js';
 import { m_at, newsym, pline, terrain_glyph, update_topl, Deaf_hero, stairway_find_dir } from './display.js';
-import { cmap_to_glyph, reuse_equal } from './display.js';
+import { cmap_to_glyph, remember_glyph, reuse_equal } from './display.js';
 import {
     block_point, recalc_block_point, unblock_point, vision_recalc,
 } from './vision.js';
@@ -111,7 +110,7 @@ export function walkfrom(x, y, typ) {
     if (loc0 && !IS_DOOR(loc0.typ)) {
         // might still be on edge of MAP, so don't overwrite
         loc0.typ = typ;
-        clear_flags(loc0);
+        loc0.flags = 0;
     }
 
     for (;;) {
@@ -310,10 +309,10 @@ let hero_bubble = null;
 let mb_up = false;
 register_process_static(() => { hero_bubble = null; mb_up = false; });
 undo_roots(wl);
-undo_vars(() => [hero_bubble, mb_up], (v) => [hero_bubble, mb_up] = v);
-// Livesnap (livesnap.js) saves and restores these file statics.
-export const water_statics = { wl, get hero() { return hero_bubble; }, set hero(b) { hero_bubble = b; },
-    get up() { return mb_up; }, set up(v) { mb_up = v; } };
+// Livesnap (livesnap.js) saves and restores these file statics, the last two by name.
+undo_vars(() => [hero_bubble], (v) => [hero_bubble] = v, 'hero_bubble');
+undo_vars(() => [mb_up], (v) => [mb_up] = v, 'mb_up');
+export { wl };
 
 // C ref: mkmaze.c svb.bbubbles (head) / ge.ebubbles (tail).  save_waterlevel()
 // writes the chain into the LEVEL file, so it rides with game.level exactly as
@@ -342,7 +341,7 @@ function set_wportal() {
 function set_bubble_bg(loc, glyph, typ, lit) {
     loc.typ = typ;
     loc.seenv = 0;
-    clear_flags(loc);
+    loc.flags = 0;
     loc.doormask = 0;
     loc.wall_info = 0;
     loc.horizontal = false;
@@ -351,9 +350,9 @@ function set_bubble_bg(loc, glyph, typ, lit) {
     loc.roomno = 0;
     loc.edge = false;
     loc.invisMon = false;
-    const glyphNum = cmap_to_glyph(glyph.cmap);
-    loc.remembered_glyph = reuse_equal(loc.remembered_glyph, { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap });
-    loc.glyph = glyphNum;
+    const previous = loc.remembered_glyph;
+    loc.remembered_glyph = { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap };
+    remember_glyph(loc, reuse_equal(previous, loc.remembered_glyph), cmap_to_glyph(glyph.cmap));
 }
 
 // C ref: display.h cmap_to_glyph(S_water/S_air/S_cloud) — the base element's
@@ -393,9 +392,8 @@ export async function setup_waterlevel() {
         for (let y = 0; y <= ROWNO - 1; y++) {
             const loc = g.level?.at(x, y);
             if (!loc) continue;
-            const glyphNum = cmap_to_glyph(glyph.cmap);
             loc.remembered_glyph = { ch: glyph.ch, color: glyph.color, decgfx: glyph.dec, cmap: glyph.cmap };
-            loc.glyph = glyphNum;
+            loc.glyph = cmap_to_glyph(glyph.cmap);
             if (loc.typ === STONE) loc.typ = typ;
         }
 

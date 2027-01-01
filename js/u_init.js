@@ -1377,7 +1377,7 @@ export function u_init_inventory_attrs() {
 const SPELL_LEV_PW_1 = 5;
 
 // C ref: u_init.c ini_inv_use_obj(): recognize known appearance-bearing items
-// and the oil used in a starting lamp.
+// and the oil used in a starting lamp, put on armor and learn spellbooks.
 function ini_inv_use_obj_discover(obj) {
     if (!obj) return;
     const otyp = obj.otyp;
@@ -1396,6 +1396,9 @@ function ini_inv_use_obj_discover(obj) {
         discover_object(otyp, true, true);
     if (otyp === OIL_LAMP)
         discover_object(POT_OIL, true, true);
+    ini_inv_wear_armor(obj);
+    if (obj.oclass === SPBOOK_CLASS && obj.otyp !== SPE_BLANK_PAPER)
+        initialspell(obj);
 }
 
 // C ref: u_init.c pauper_reinit() — skills drop to Unskilled (enhance.js
@@ -1422,12 +1425,9 @@ export function u_init_skills_discoveries() {
     game.u = game.u || {};
     // C ref: u_init.c u_init_skills_discoveries(): use the accepted inventory
     // once, after rerolling is complete and before initializing skills.
-    for (const obj of game.invent ?? []) {
-        ini_inv_use_obj_discover(obj);
-        ini_inv_wear_armor(obj);
-        if (obj.oclass === SPBOOK_CLASS && obj.otyp !== SPE_BLANK_PAPER)
-            initialspell(obj);
-    }
+    if (Array.isArray(game.invent))
+        for (const obj of game.invent)
+            ini_inv_use_obj_discover(obj);
     skill_init_snapshot();
     // C ref: weapon.c skill_init() — paupers lack advanced access to books.
     if (!game.u.uroleplay?.pauper)

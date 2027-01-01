@@ -6,7 +6,7 @@
 // display.js/game_display.js; this file provides the coherent tty window
 // state and behavior that callers can move to incrementally.
 
-import { menuHeadAttr, menuHeadColor } from './menuattr.js';
+import { menuHeadStyle } from './menuattr.js';
 import { game } from './gstate.js';
 import { register_process_static } from './gstate.js';
 import { raw_print } from './rawprint.js';
@@ -483,10 +483,9 @@ export function tty_exit_nhwindows(str) {
     // (FREE_ALL_MEMORY) the recorder's final cursor is where raw output last
     // left it (006-nomux-capture.patch termcap.c nomux_get_cursor()), e.g.
     // under configuration-file errors on a quit at chargen.
-    if (game._nomux_raw) game._nomux_raw_last = { ...game._nomux_raw };
+    const last = game._nomux_raw ?? game._nomux_raw_last;
     game._nomux_raw = null;
-    const last = game._nomux_raw_last ?? { row: 0, col: 0 };
-    display()?.setCursor(last.col, last.row);
+    cmov(last?.col ?? 0, last?.row ?? 0);
     free_pickinv_cache();
     for (let i = 0; i < MAXWIN; i++) {
         if (i === BASE_WINDOW) continue;
@@ -1046,11 +1045,13 @@ export function tty_end_menu(window, prompt) {
     }
     cw.mlist = reverse(cw.mlist);
     if (prompt) {
+        /* adjust_menu_promptstyle(WIN_INVEN, &iflags.menu_headings) */
+        const tty_menu_promptstyle = menuHeadStyle();
         const arr = menuArray(cw.mlist);
         arr.unshift({ identifier: {}, count: -1, selected: false, itemflags: 0, selector: '',
             gselector: '', attr: ATR_NONE, color: NO_COLOR, str: '', glyphinfo: {}, next: null });
         arr.unshift({ identifier: {}, count: -1, selected: false, itemflags: 0, selector: '',
-            gselector: '', attr: menuHeadAttr(), color: menuHeadColor(),
+            gselector: '', attr: tty_menu_promptstyle.attr, color: tty_menu_promptstyle.color,
             str: prompt, glyphinfo: {}, next: null });
         setMenuArray(cw, arr);
         cw.nitems += 2;

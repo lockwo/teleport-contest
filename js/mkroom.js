@@ -1,15 +1,16 @@
 // mkroom.js - Room helper functions.
 // C ref: mkroom.c - somex, somey, somexy, somexyspace, inside_room.
 
-import { game, hooks } from './gstate.js';
+import { game } from './gstate.js';
+import { hooks } from './gstate.js';
 import { rn1, rnd } from './rng.js';
 import {
+    MON_PARKED, MON_MIGRATING,
     ROOM, CORR, ICE, SDOOR, ROOMOFFSET,
     IS_DOOR, IS_FURNITURE, IS_POOL, IS_WALL,
     isok, LAVAPOOL, LAVAWALL, POOL, MOAT, WATER,
     is_pool, is_lava, ANY_TYPE, ANY_SHOP, SHOPBASE, OROOM
 } from './const.js';
-import { MON_PARKED, MON_MIGRATING } from './const.js';
 
 // C ref: trap.c:6502 t_at — return the trap at (x,y), or null.
 export function t_at(x, y) {
@@ -297,12 +298,12 @@ export function restore_level_chains(level) {
         damage = node;
     }
     if (level) level.damagelist = damage;
-    for (const m of level?.monsters || []) {
+    for (const m of level.monsters) {
         if (m.isgd && !m.mx && !(m.mstate & (MON_PARKED | MON_MIGRATING))) {
             m.terrain_fallout = false;
             m.mstate |= MON_PARKED;
         }
-        if (m.terrain_fallout) level.pending_terrain_effects = true;
+        level.pending_terrain_effects |= m.terrain_fallout;
         if (m.mundetected) hooks.restore_monster_cover(m, level);
     }
 }

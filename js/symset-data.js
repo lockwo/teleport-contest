@@ -338,7 +338,7 @@ export const UTF8_SYMBOLS = {
         S_expl_bc: 0x2581,
     },
     enhanced2: {
-        S_corr: 0x2591, S_litcorr: 0x2592, S_engrcorr: 0x2591, S_amulet: 0x2299,
+        S_corr: 0x2591, S_litcorr: 0x2592, S_engrcorr: 0x2591,
         S_cloud: 0x2601, S_vwall: 0x2551, S_hwall: 0x2550, S_tlcorn: 0x2554, S_trcorn: 0x2557,
         S_blcorn: 0x255a, S_brcorn: 0x255d, S_crwall: 0x256c, S_tuwall: 0x2569,
         S_tdwall: 0x2566, S_tlwall: 0x2563, S_trwall: 0x2560, S_ndoor: 0x00b7, S_vodoor: 0x2592,

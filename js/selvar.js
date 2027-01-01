@@ -54,7 +54,7 @@ export function selection_new() {
 }
 
 export function selection_clone(sel) {
-    const t = Object.create(Selection.prototype);
+    const t = new Selection();
     t.wid = sel.wid;
     t.hei = sel.hei;
     t.bounds = { ...sel.bounds };

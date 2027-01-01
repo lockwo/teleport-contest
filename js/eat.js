@@ -6,7 +6,6 @@ import { has_oname } from './const.js';
 import { rn2, rnd, rn1, d } from './rng.js';
 import { livelog_printf, LL_CONDUCT } from './livelog.js';
 import { monster_by_pmidx, mon_cwt, mon_cnutrit, name_to_pmidx } from './makemon.js';
-import { objectFieldIndex } from './extension-types.js';
 import { game, hooks, register_process_static } from './gstate.js';
 import { undo_vars } from './undo.js';
 import { s_suffix } from './hacklib.js';
@@ -350,8 +349,8 @@ function foodword(otmp) {
     return FOODWORDS[oc_material(otmp.otyp)];
 }
 
-function food_delay(otyp) { return FOOD_PROPS[objectFieldIndex(otyp)]?.[0] ?? 0; }
-export function food_nutrit(otyp) { return FOOD_PROPS[objectFieldIndex(otyp)]?.[1] ?? 0; }
+function food_delay(otyp) { const p = FOOD_PROPS[otyp]; return p ? p[0] : 0; }
+export function food_nutrit(otyp) { const p = FOOD_PROPS[otyp]; return p ? p[1] : 0; }
 
 // C ref: eat.c:325 obj_nutrition(otmp) — a corpse's nutrition is the species
 // cnutrit, a glob's is its current weight, everything else is the objects[]
@@ -4097,12 +4096,11 @@ const ARMOR_CLASS_ = 3, TOOL_CLASS_ = 6, WAND_CLASS_ = 11, GEM_CLASS_ = 13;
 const GLASS_MAT = 19, GEMSTONE_MAT = 20, MINERAL_MAT = 21;
 const AMULET_OF_YENDOR_FAKE = 212;
 function oc_nutrition(otmp) {
-    const otyp = objectFieldIndex(otmp.otyp);
+    const otyp = _mkobj?.objects[otmp.otyp]?.mod_like ?? otmp.otyp;
     if (otmp.oclass === FOOD_CLASS) return food_nutrit(otyp);
     switch (otmp.oclass) {
     case WEAPON_CLASS: case ARMOR_CLASS_: case TOOL_CLASS_:
-        if (otyp !== otmp.otyp) return _mkobj ? _mkobj.base_oc_weight({ otyp }) : 0;
-        return _mkobj ? _mkobj.weight({ ...otmp, quan: 1 }) : 0;
+        return _mkobj ? _mkobj.base_oc_weight({ otyp }) : 0;
     case RING_CLASS:   return 15;
     case AMULET_CLASS: return (otyp === AMULET_OF_YENDOR_FAKE) ? 1 : 20;
     case POTION_CLASS: return 10;
@@ -4229,3 +4227,4 @@ export async function cant_finish_meal(corpse) {
         await newuhs(false);
     }
 }
+export { FOOD_PROPS };

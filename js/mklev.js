@@ -15,6 +15,7 @@ import { dmonsfree } from './mon.js';
 import { init_rect, rnd_rect, get_rect, split_rects, within_bounded_area } from './rect.js';
 import { depth as depth_of_level, distmin } from './hacklib.js';
 import { set_mktrap_victim, bind_sp_lev_externs, filler_region, lspo_map, lspo_region, fill_special_room, themeroom_fill, themeroom_map_contents, makemaz_bigroom, makemaz_bar_strt, makemaz_bar_loca, makemaz_bar_goal, makemaz_arc_strt, makemaz_arc_loca, makemaz_arc_goal, makemaz_pri_strt, makemaz_pri_loca, makemaz_pri_goal, makemaz_tower1, makemaz_tower2, makemaz_tower3, makemaz_soko1, makemaz_soko_upper, makemaz_valley, makemaz_knox, makemaz_sanctum, makemaz_minetown2, makemaz_minetown3, makemaz_minetown5, makemaz_minetown7, makemaz_minend1, makemaz_minend2, makemaz_minend3, makemaz_medusa1, makemaz_medusa2, makemaz_medusa3, makemaz_medusa4, makemaz_asmodeus, makemaz_baalz, makemaz_juiblex, makemaz_orcus, makemaz_wizard1, makemaz_wizard2, makemaz_wizard3, makemaz_fakewiz1, makemaz_fakewiz2, makemaz_air, makemaz_earth, makemaz_fire, makemaz_water, makemaz_astral, makemaz_cav_strt, makemaz_cav_loca, makemaz_cav_goal, makemaz_cav_fila, makemaz_cav_filb, makemaz_hea_strt, makemaz_hea_loca, makemaz_hea_goal, makemaz_hea_fila, makemaz_hea_filb, makemaz_kni_strt, makemaz_kni_goal, makemaz_kni_loca, makemaz_kni_fila, makemaz_kni_filb, makemaz_mon_strt, makemaz_mon_loca, makemaz_mon_goal, makemaz_ran_strt, makemaz_ran_loca, makemaz_ran_goal, makemaz_ran_fila, makemaz_ran_filb, makemaz_rog_strt, makemaz_rog_loca, makemaz_rog_goal, makemaz_sam_strt, makemaz_sam_loca, makemaz_sam_goal, makemaz_sam_fila, makemaz_sam_filb, makemaz_tou_strt, makemaz_tou_loca, makemaz_tou_goal, makemaz_tou_fila, makemaz_tou_filb, makemaz_val_strt, makemaz_val_loca, makemaz_val_goal, makemaz_val_fila, makemaz_val_filb, makemaz_wiz_loca, makemaz_wiz_goal, makemaz_wiz_strt, shuffle,
+         sp_lev_state,
          mapfrag_fromstr, mapfrag_match, selection_match, set_levltyp_lit, sel_set_ter, add_doors_to_room,
          splev_map_origin, reset_xystart_size, flip_level, bigrm_get_level_extends, level_flip_extents, set_door_orientation,
          vly_flip_updest, vly_flip_dndest,
@@ -26,13 +27,13 @@ import { set_mktrap_victim, bind_sp_lev_externs, filler_region, lspo_map, lspo_r
          splev_create_monster, splev_link_doors_rooms, remove_boundary_syms,
          ensure_way_out,
          bigrm_get_location_dry, lspo_replace_terrain, bigrm_load_map,
+         load_special,
          SET_LIT_NOCHANGE } from './sp_lev.js';
 import { splev_finish_object, splev_table_spe } from './sp_lev.js';
-import { splev_init_seen } from './sp_lev.js';
 import { create_maze, walkfrom, mz, reset_maze_bounds, mkportal, makemaz, mazexy,
+         pick_vibrasquare_location,
          check_ransacked, stolen_booty, gr as mm_gr } from './mkmaze.js';
 import { is_pool_or_lava, G_UNIQ, G_EXTINCT, G_GONE } from './const.js';
-import { clear_flags, INEDIBLE_AGE } from './const.js';
 import { setgemprobs } from './o_init.js';
 import {
     selection_new, selection_clone, selection_clear, selection_setpoint,
@@ -45,6 +46,7 @@ import {
 } from './selvar.js';
 import { Is_special, builds_up, In_hell, Is_valley, dunlevs_in_dungeon, level_difficulty, init_mapseen, insert_branch, u_on_newpos, is_exclusion_zone } from './dungeon.js';
 import { In_quest, Is_waterlevel, BR_PORTAL, BR_NO_END1, BR_NO_END2,
+         INEDIBLE_AGE,
          Is_knox_level, Is_earthlevel, Is_botlevel } from './const.js';
 import { roles, races } from './role.js';
 import { mflags2_of } from './monflags_data.js';
@@ -218,7 +220,7 @@ function bad_location(x, y, nlx, nly, nhx, nhy) {
 }
 
 // C ref: mkmaze.c put_lregion_here().
-async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev, placeHero) {
+async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev) {
     let mtmp;
     if (bad_location(x, y, nlx, nly, nhx, nhy) || is_exclusion_zone(rtype, x, y)) {
         if (!oneshot) {
@@ -253,7 +255,7 @@ async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev, p
                 return false;
             }
         }
-        await placeHero(x, y);
+        await u_on_newpos(x, y);
         break;
     case LR_PORTAL:
         await mkportal(x, y, lev.dnum, lev.dlevel);
@@ -271,7 +273,7 @@ async function put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev, p
 
 // C ref: mkmaze.c place_lregion — pick a location in area (lx, ly, hx, hy) but
 // not in (nlx, nly, nhx, nhy) and place something (based on rtype) there.
-export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, lev, placeHero = u_on_newpos) {
+export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, lev) {
     if (!lx) { /* default to whole level */
         /* if there are rooms and this a branch, let place_branch choose
            the branch location (to avoid putting branches in corridors). */
@@ -292,14 +294,14 @@ export async function place_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, l
     for (let trycnt = 0; trycnt < 200; trycnt++) {
         const x = rn1((hx - lx) + 1, lx);
         const y = rn1((hy - ly) + 1, ly);
-        if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev, placeHero))
+        if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev))
             return;
     }
     // Deterministic fallback
     oneshot = true;
     for (let x = lx; x <= hx; x++)
         for (let y = ly; y <= hy; y++)
-            if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev, placeHero))
+            if (await put_lregion_here(x, y, nlx, nly, nhx, nhy, rtype, oneshot, lev))
                 return;
 }
 
@@ -474,7 +476,6 @@ async function makelevel() {
     // anyway, so this cannot regress them).
     const slev = Is_special(g.u?.uz);
     if (slev && game.extensions?.builders.has(slev.proto)) {
-        const { load_special } = await import('./sp_lev.js');
         await load_special(slev.proto);
         return;
     }
@@ -2350,7 +2351,7 @@ function shrine_pos(roomno) {
     const pos = { x: bx, y: by };
     /* mkroom.c:597 (0f0e7c99b): irregular room or the location is blocked */
     const loc = g.level.at(bx, by);
-    if (roomno !== loc.roomno || (loc.typ !== ROOM && loc.typ !== ICE && loc.typ !== CLOUD))
+    if (roomno !== loc.roomno || ![ROOM, ICE, CLOUD].includes(loc.typ))
         somexyspace(troom, pos);
     return pos;
 }
@@ -4022,7 +4023,8 @@ function mtown1_object_random(otyp) {
 // des.object({id="corpse", montype=...}) with no coordinate.
 function mtown1_corpse_random(montype) {
     const c = bigrm_get_location_dry();
-    const otmp = splev_table_spe(mksobj_at(CORPSE, c.x, c.y, true, true), { montype });
+    const otmp = splev_table_spe(mksobj_at(CORPSE, c.x, c.y, true, true));
+    splev_table_spe(otmp, { montype }); // the gender in the name
     const pmidx = name_to_pmidx(montype);
     if (pmidx >= 0) set_corpsenm(otmp, pmidx);
     return splev_finish_object(otmp);
@@ -4494,7 +4496,7 @@ function hf_lvlfill_solid(filling, lit) {
         for (let y = 0; y <= mz.y_maze_max; y++) {
             if (!set_levltyp_lit(x, y, filling, lit)) continue;
             const loc = game.level.at(x, y);
-            clear_flags(loc);
+            loc.flags = 0;
             loc.horizontal = false;
             loc.roomno = 0;
             loc.edge = false;
@@ -4532,13 +4534,13 @@ function hf_mazewalk(mx, my, dir, ftyp) {
     }
 
     let loc = game.level?.at(x, y);
-    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; clear_flags(loc); }
+    if (loc && !IS_DOOR(loc.typ)) { loc.typ = ftyp; loc.flags = 0; }
 
     // walkfrom() needs odd parity, biased away from the entry direction.
     if (!(x % 2)) {
         x += (dir === W_EAST) ? 1 : -1;
         loc = game.level?.at(x, y);
-        if (loc) { loc.typ = ftyp; clear_flags(loc); }
+        if (loc) { loc.typ = ftyp; loc.flags = 0; }
     }
     if (!(y % 2)) y += (dir === W_SOUTH) ? 1 : -1;
 
@@ -4951,7 +4953,7 @@ function hf_rnd_hell_prefab(coldhell) {
 // implicit BOOL_RANDOM). "noflip" only clears coder->allow_flips.
 function hf_style_prologue(...flags) {
     // des.level_init(): sel_set_ter() then records ICE's icedpool (sp_lev.c:4654).
-    splev_init_seen();
+    sp_lev_state().splev_init_present = true;
     hf_lvlfill_solid(STONE, 0);
     const lf = game.level.flags;
     for (const f of flags) {
@@ -5333,7 +5335,7 @@ function castle_feature(typ, x, y) {
     const loc = game.level?.at(c.x, c.y);
     if (!loc) return;
     loc.typ = typ;
-    clear_flags(loc);
+    loc.flags = 0;
     loc.horizontal = false;
     if (typ === FOUNTAIN && game.level?.flags) {
         game.level.flags.nfountains = (game.level.flags.nfountains || 0) + 1;
@@ -6835,8 +6837,8 @@ function find_okay_roompos(croom, crd) {
 // tree; anything sp_lev.js can import without cycling is imported directly
 // there instead of going through EXT.
 bind_sp_lev_externs({ topologize, mkstairs, add_door, stairway_add, count_level_features,
-    set_wall_state,
-    induced_align, wallification, level_finalize_topology, mineralize, create_room, create_subroom, mktrap,
+    set_wall_state, pick_vibrasquare_location,
+    induced_align, wallification, mktrap,
     // sp_lev.c:1985 create_monster(): `PM_ARCHEOLOGIST <= id <= PM_WIZARD` -> mk_mplayer(pm, x, y, FALSE)
     mk_mplayer: (pm, x, y, special) => mk_mplayer(pm, x, y, special, { mongets: mongets_pub }) });
 
@@ -8069,7 +8071,7 @@ export async function mkinvpos(x, y, dist) {
 
     /* fake out saved state */
     lev.seenv = 0;
-    clear_flags(lev);
+    lev.flags = 0;
     if (dist < 6)
         lev.lit = true;
     lev.waslit = true;

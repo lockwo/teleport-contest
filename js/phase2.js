@@ -8,17 +8,17 @@
 //   importLivesnap(record, config, context)  check the record's launch
 //       settings (refuseImportIfConfigDiffers, README "Refusing a record"), expand the
 //       fields the record leaves at their defaults (livesnap.js withDefaults()),
-//       launch from them with bootOptions() appended to the rc file, play to
-//       the first command prompt, then install the record (applyLivesnap()).
+//       initialize the saved character and modules (prepareLivesnap()), then
+//       install the record at the first command prompt (applyLivesnap()).
 //
-// Session lifecycle (class Phase2Session)
+// Session lifecycle (makePhase2Session)
 //   launch() starts _play(), which runs the engine (NethackGame.start(), then
 //   moveloop_core() until game over) as a coroutine.  The engine blocks in its
 //   key read: GameDisplay.onEmptyQueue -> _waitForKey() hands the current
 //   observation to the caller and parks a promise; step(key) resolves it
 //   (_send) and waits for the next observation.  close() rejects the parked
 //   read with CLOSED and waits for _play() to unwind.  One engine, so a new
-//   session closes the previous one (activeSession).
+//   session closes the previous one (activeSessionClose).
 //
 // Observation capture
 //   Capture at a blocking read or when the game ends. Internal queued keys
@@ -43,9 +43,7 @@ import { overlay_topline } from './display.js';
 import { snapshotCells } from './screen_serialize.js';
 import { NetHackGameOver, NetHackPanic } from './panic.js';
 import { History, request_history, undo_enabled } from './undo.js';
-import { applyLivesnap, exportLivesnap, bootOptions, loadRecordModules, withDefaults } from './livesnap.js';
-
-const DEFAULT_HISTORY_LIMIT = 100;
+import { applyLivesnap, exportLivesnap, prepareLivesnap, withDefaults } from './livesnap.js';
 // Engine reads end on this message (jsmain.js runSegment); close() reuses it.
 const CLOSED = 'Input queue empty - session closed';
 const RNG_CALL = /^(?:rn2|rnd|rn1|rnl|rne|rnz|d)\(-?\d+(?:,-?\d+)?\)=-?\d+$/;
@@ -62,225 +60,208 @@ function screenNow(raw) {
 }
 
 // ---------------------------------------------------------------- session
-let activeSession = null;
+// Keep the shutdown function independent of the caller's writable session API.
+let activeSessionClose = null;
 
-class Phase2Session {
-    constructor(config, storage, record) {
-        this._config = config;
-        this._bootRecord = record;
-        this._frames = [];
-        this._key = null;         // engine waiting for input
-        this._reply = Promise.withResolvers(); // caller waiting for an observation
-        this._terminal = null;
-        this._closed = false;
-        this._storage = storage;
-        this._history = new History(config.historyLimit ?? DEFAULT_HISTORY_LIMIT);
-        this._phase = null;       // phase of the last observation delivered
-        this._count = null;       // count keys typed at the boundary, while they still are one
+function makePhase2Session(config, storage, _bootRecord) {
+    let _history = new History(config.historyLimit ?? 100);
+    let _frames = [], _terminal, _closed, _run;
+    let _key;                             // engine waiting for input
+    let _reply = Promise.withResolvers(); // caller waiting for an observation
+    let _phase, _count = null;             // last phase and its pending count keys
+
+    async function launch() {
+        const record = _bootRecord;
+        _run = _play();
+        const first = await _reply.promise;
+        return record ? resume(record, first) : first;
     }
 
-    launch() {
-        this._run = this._play();
-        return this._reply.promise;
-    }
-
-    async _play() {
+    async function _play() {
         try {
             const nhGame = new NethackGame({
-                ...this._config,
-                tzOffset: this._config.tzOffset ?? 0,
-                nethackrc: this._config.nethackrc + (this._bootRecord ? bootOptions(this._bootRecord) : ''),
-                storage: this._bootRecord ? null : this._storage,
+                ...config,
+                tzOffset: config.tzOffset ?? 0,
+                storage: _bootRecord ? null : storage,
             });
-            if (this._bootRecord) nhGame._loadModules = () => loadRecordModules(this._bootRecord);
-            nhGame._installCaptureHook = () => {
-                game._animationFrameHook = () => this._captureFrame();
-            };
+            nhGame._installCaptureHook = () => { game._animationFrameHook = _captureFrame; };
             const display = new GameDisplay(null);
-            display.onEmptyQueue = () => this._waitForKey();
+            display.onEmptyQueue = _waitForKey;
             nhGame._pendingDisplay = display;
-            await nhGame.start();
+            await nhGame.start(_bootRecord ? () => prepareLivesnap(_bootRecord) : null);
             // moveloop_core() absorbs the end-of-game sentinel and returns.
             while (!game.program_state?.gameover) await moveloop_core();
         } catch (e) {
-            const closed = this._closed && e?.message === CLOSED;
+            const closed = _closed && e?.message === CLOSED;
             if (!closed && !(e instanceof NetHackGameOver) && !(e instanceof NetHackPanic)) {
                 console.error(`phase2 session ended by engine error: ${e?.stack || e}`);
-                this._phase = 'terminal';
-                this._reply.reject(e);
+                _phase = 'terminal';
+                _reply.reject(e);
                 return;
             }
         }
-        this._phase = 'terminal';
-        this._terminal = this._observe();
-        this._reply.resolve(this._terminal);
+        _phase = 'terminal';
+        _terminal = _observe();
+        _reply.resolve(_terminal);
     }
 
-    _takeRng() {
+    function _takeRng() {
         const log = getRngLog();
-        const calls = log.filter((call) => RNG_CALL.test(call));
+        const calls = log.filter(call => RNG_CALL.test(call));
         log.length = 0;
         return calls;
     }
 
-    _observe() {
+    function _observe() {
         const observation = {
-            phase: this._phase,
+            phase: _phase,
             turn: Math.max(0, game.moves | 0),
             screen: screenNow(game._nomux_raw),
-            rng: this._takeRng(),
-            animationFrames: this._frames,
+            rng: _takeRng(),
+            animationFrames: _frames,
         };
-        this._frames = [];
+        _frames = [];
         return observation;
     }
 
     // C ref: nh_delay_output() — the recorder captures a frame at each delay.
-    _captureFrame() {
+    function _captureFrame() {
         const term = game.nhDisplay;
         const undo = term?.grid ? overlay_topline(term) : null;
-        this._frames.push(screenNow());
+        _frames.push(screenNow());
         undo?.();
     }
 
     // Terminal.readKey() found no key: deliver the observation and block the
     // engine until step() supplies one.
-    _waitForKey() {
-        if (this._closed) throw new Error(CLOSED);
-        this._phase = game.input_phase;
-        let obs = this._observe();
-        if (this._phase === 'command' && !this._bootRecord)
-            obs = this._onCommandBoundary(obs);
-        this._key = Promise.withResolvers();
-        this._reply.resolve(obs);
-        return this._key.promise;
+    function _waitForKey() {
+        if (_closed) throw new Error(CLOSED);
+        _phase = game.input_phase;
+        let obs = _observe();
+        if (_phase === 'command' && !_bootRecord) obs = _onCommandBoundary(obs);
+        _key = Promise.withResolvers();
+        _reply.resolve(obs);
+        return _key.promise;
     }
 
     // UNDO.md: each top-level command boundary ends a move, unless the move
     // was #undo, #redo or a cancelled extended command.
-    _onCommandBoundary(obs) {
-        const h = this._history, request = game.historyRequest;
+    function _onCommandBoundary(obs) {
+        const request = game.historyRequest;
         game.historyRequest = null;
-        if (request?.kind === 'cancel') {
-            if (h.waitingMoves) return h.go(0);
-            h.replace(obs);
-            return obs;
-        }
-        if (request) return h.go(request.kind === 'undo' ? request.count : -request.count);
-        h.push(obs);
+        if (!request) _history.push(obs);
+        else if (request.kind !== 'cancel')
+            return _history.go(request.kind === 'undo' ? request.count : -request.count);
+        else if (_history.waitingMoves) return _history.go(0);
+        else _history.replace(obs);
         return obs;
     }
 
-    // phase2/state/FIELDS.md section 0: the launch settings travel with the save.
-    exportLivesnap() {
-        if (this._phase !== 'command') throw new Error('exportLivesnap: not at a command boundary');
-        return exportLivesnap(buildSessionConfig(this._config), { historyEnabled: undo_enabled() });
-    }
-
     // Play the launch to its first command prompt, then install the record
-    // over that game; the restored boundary shows the record's screen and
-    // reports no PRNG calls.  The launch takes its character from the record
-    // (bootOptions), so it asks no questions; options-file errors, --More-- and
-    // the intro text are dismissed with Enter.
-    async resume(record, first) {
+    // over that game. Dismiss only launch messages, not character choices.
+    // The restored boundary reports no PRNG calls or animation frames.
+    async function resume(record, first) {
         let obs = first;
-        for (let i = 0; obs.phase === 'prompt' && i < 50; i++) obs = await this.step('\r');
+        for (let i = 0; obs.phase === 'prompt' && i < 50; i++) obs = await step('\r');
         if (obs.phase !== 'command') throw new Error('importLivesnap: the launch never reached a command prompt');
         await applyLivesnap(record);
-        this._bootRecord = null;
-        game.storage = this._storage; // launch must not restore or delete a save file
+        _bootRecord = null;
+        game.storage = storage; // launch must not restore or delete a save file
         game.iflags.undo = record.settings.historyEnabled;
         getRngLog().length = 0;
-        this._frames.length = 0;
-        return this._onCommandBoundary(this._observe());
+        _frames.length = 0;
+        return _onCommandBoundary(_observe());
     }
 
-    async step(key) {
-        if (this._terminal || this._closed) {
-            const last = this._terminal || { phase: 'terminal', turn: 0, screen: screenNow({ row: 0, col: 0 }) };
+    async function step(key) {
+        if (_terminal || _closed) {
+            const last = _terminal || { phase: 'terminal', turn: 0, screen: screenNow({ row: 0, col: 0 }) };
             return { ...last, rng: [], animationFrames: [] };
         }
         const code = String(key).charCodeAt(0) & 0xff;
-        const undo = this._countedUndoMoves(code);
+        const undo = _countedUndoMoves(code);
         if (undo) {
-            if (this._phase === 'command') return this._history.go(undo);
+            if (_phase === 'command') return _history.go(undo);
             // Discard the count prompt. The same boundary as #undo applies
             // the requested count without running the command's turn.
             request_history('undo', undo);
             let obs;
-            do { obs = await this._send(27); } while (obs.phase === 'prompt');
+            do { obs = await _send(27); } while (obs.phase === 'prompt');
             return obs;
         }
         // UNDO.md "Undo conduct": the first key of a move played over undone
         // moves counts one use of undo, before the key is played.  A move
         // that turns out not to discard them restores its boundary instead.
-        if (this._phase === 'command' && this._history.waitingMoves) {
+        if (_phase === 'command' && _history.waitingMoves) {
             const conduct = (game.u.uconduct ??= {});
             conduct.reserved1 = (conduct.reserved1 | 0) + 1;
         }
-        return this._send(code);
+        return _send(code);
     }
 
-    _send(code) {
-        this._reply = Promise.withResolvers();
-        this._key.resolve(code);
-        this._key = null;
-        return this._reply.promise;
+    function _send(code) {
+        _reply = Promise.withResolvers();
+        _key.resolve(code);
+        _key = null;
+        return _reply.promise;
     }
 
     // UNDO.md "^Z": with undo on, the undo key at a command boundary, or after
     // a decimal count typed there ('n' first with number_pad), undoes that
     // many moves.  Returns the count, or 0 when the key goes to the game.
-    _countedUndoMoves(code) {
+    function _countedUndoMoves(code) {
         // Turning undo on inside an options menu doesn't turn its prompts
         // into command boundaries.
-        if (this._phase === 'command') this._count = undo_enabled() ? '' : null;
-        const count = this._count, ip = game.iflags || {};
+        if (_phase === 'command') _count = undo_enabled() ? '' : null;
+        const count = _count;
         if (count === null) return 0;
-        const ch = String.fromCharCode(code), digit = ch >= '0' && ch <= '9';
+        const { num_pad, num_pad_mode } = game.iflags;
         // number_pad:-1 swaps y and z, and the undo key with them.
-        if (code === (!ip.num_pad && ip.num_pad_mode === 1 ? 0x19 : 0x1a)) {
-            this._count = null;
-            const digits = count.replace('n', '');
-            return digits ? +digits : 1;
+        if (code === (!num_pad && num_pad_mode === 1 ? 0x19 : 0x1a)) {
+            _count = null;
+            return +(count.replace('n', '') || 1);
         }
-        // A rebound 'n' can open a prompt instead of entering get_count().
-        const countKey = ip.num_pad && count === '' ? ch === 'n' && code === Cmd_spkey(NHKF.COUNT) : digit;
-        this._count = countKey ? count + ch : null;
+        // Raw 'n' (110) can be rebound, in which case it does not enter get_count().
+        // Only raw '0' through '9' (48 through 57) extend the decimal count.
+        const countKey = num_pad && count === '' ? code === 110 && code === Cmd_spkey(NHKF.COUNT)
+            : code >= 48 && code <= 57;
+        _count = countKey ? count + String.fromCharCode(code) : null;
         return 0;
     }
 
-    async close() {
-        if (this._closed) return;
-        this._closed = true;
-        const blocked = this._key;
-        this._key = null;
+    async function close() {
+        if (_closed) return;
+        _closed = true;
+        const blocked = _key;
+        _key = null;
         blocked?.reject(new Error(CLOSED));
-        await this._run;
-        this._history = null;
-        this._bootRecord = null;
-        if (activeSession === this) activeSession = null;
+        await _run;
+        _history = null;
+        _bootRecord = null;
+        if (activeSessionClose === close) activeSessionClose = null;
     }
+
+    const session = {
+        step, close,
+        // FIELDS.md section 0: the launch settings travel with the save.
+        exportLivesnap() {
+            if (_phase !== 'command') throw new Error('exportLivesnap: not at a command boundary');
+            return exportLivesnap(buildSessionConfig(config), { historyEnabled: undo_enabled() });
+        },
+    };
+    return { session, launch };
 }
 
 // ---------------------------------------------------------------- entry points
-function sessionApi(session) {
-    return {
-        step: (key) => session.step(key),
-        close: () => session.close(),
-        exportLivesnap: () => session.exportLivesnap(),
-    };
-}
 
 // The engine keeps one game in module state, so a new session ends any
 // session still open.
 async function openSession(config, { storage }, record) {
-    if (activeSession) await activeSession.close();
-    const session = activeSession = new Phase2Session(config, storage, record);
+    if (activeSessionClose) await activeSessionClose();
+    const { session, launch } = makePhase2Session(config, storage, record);
+    activeSessionClose = session.close;
     try {
-        const first = await session.launch();
-        const observation = record ? await session.resume(record, first) : first;
-        return { session: sessionApi(session), observation };
+        return { session, observation: await launch() };
     } catch (e) {
         await session.close();
         throw e;

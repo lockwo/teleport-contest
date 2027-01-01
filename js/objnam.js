@@ -36,11 +36,11 @@ import { currency, bimanual as inv_bimanual, count_contents } from './invent.js'
 import { body_part } from './polyself.js';
 import { tin_variety, tintxts, vegetarian, SPINACH_TIN, ROTTEN_TIN, HOMEMADE_TIN } from './eat.js';
 import { artifact_name as arti_artifact_name, find_artifact as arti_find_artifact,
+         artilist,
          bare_artifactname as arti_bare_artifactname,
          glow_color as arti_glow_color, glow_verb as arti_glow_verb,
          permapoisoned as arti_permapoisoned,
          undiscovered_artifact as arti_undiscovered_artifact } from './artifact.js';
-import { artilist } from './artifact.js';
 import { artifact_light as light_artifact_light, arti_light_description as light_arti_light_description,
          find_mid as light_find_mid } from './light.js';
 import { peek_timer as timeout_peek_timer } from './timeout.js';
@@ -63,9 +63,9 @@ import {
     POTION_CLASS, SCROLL_CLASS, SPBOOK_CLASS, WAND_CLASS, COIN_CLASS,
     GEM_CLASS, ROCK_CLASS, BALL_CLASS, CHAIN_CLASS, VENOM_CLASS,
     GOLD_PIECE,
+    Is_box,
 } from './mkobj.js';
 import { OBJ_ARMCAT } from './objarmor_data.js';
-import { base_armcat } from './objarmor_data.js';
 import { OBJ_COST } from './objcost_data.js';
 import { MFLAGS2, M2_PNAME } from './monflags_data.js';
 import { monster_by_pmidx } from './makemon.js';
@@ -267,7 +267,7 @@ export const o_ranges = [
 ];
 
 // Alternate spellings.  C ref: objnam.c spellings[].  (otyp numbers.)
-export const alt_spellings = [
+export const spellings = [
     ['pickax', 259 /*PICK_AXE*/],
     ['whip', 82 /*BULLWHIP*/],
     ['saber', 51 /*SILVER_SABER*/],
@@ -398,12 +398,15 @@ export function rnd_otyp_by_namedesc(name, oclass, xtra_prob) {
     const minglob = GLOB_OF_GRAY_OOZE;
     const maxglob = GLOB_OF_BLACK_PUDDING;
 
-    const lo = oclass ? bases[oclass & 0xff] : MAXOCLASSES;
-    const hi = oclass ? bases[(oclass & 0xff) + 1] : NUM_OBJECTS;
-    for (let i = lo; i < objects.length; ++i) {
-        // Native classes occupy contiguous ranges. Module rows follow all of them.
-        if (i === hi) i = NUM_OBJECTS;
-        if (i >= objects.length) break;
+    let lo, hi;
+    if (oclass) {
+        lo = bases[oclass & 0xff];
+    } else {
+        lo = MAXOCLASSES; // STRANGE_OBJECT + 1
+    }
+    hi = objects.length - 1; // module rows of any class follow the native ones
+
+    for (let i = lo; i <= hi; ++i) {
         if (oclass && objects[i].oclass !== oclass) continue;
         // C ref: options.c:7341 — SLIME_MOLD is renamed "fruit".
         let zn = i === SLIME_MOLD_ ? 'fruit' : OBJ_NAME(objects[i]);
@@ -502,6 +505,7 @@ const CXN_NORMAL = 0, CXN_SINGULAR = 1, CXN_ARTICLE = 8, CXN_NOCORPSE = 16;
 const CXN_ADDGNDR = 32;
 /* objnam.c:1217-1219 */
 const DONAME_WITH_PRICE = 1, DONAME_VAGUE_QUAN = 2, DONAME_FOR_MENU = 4;
+const DONAME_FORCE_GENDER = 8;
 
 /* prop.h:101-127 owornmask bits.  NOTE js/invent.js deliberately REMAPS these
    (see its W_* block); this port uses the real prop.h values. */
@@ -549,7 +553,6 @@ const KNIFE = 40, CRYSKNIFE = 43, SHORT_SWORD = 46, BROADSWORD = 52,
       SHIELD_OF_REFLECTION = 158, LEATHER_GLOVES = 159,
       HAWAIIAN_SHIRT = 136, T_SHIRT = 137,
       FAKE_AMULET_OF_YENDOR = 212, AMULET_OF_YENDOR_ = 213,
-      LARGE_BOX_ = 214, CHEST_ = 215,
       LOCK_PICK = 222, TALLOW_CANDLE_ = 224, WAX_CANDLE_ = 225,
       BRASS_LANTERN_ = 226, OIL_LAMP_ = 227, MAGIC_LAMP_ = 228,
       LENSES = 232, TOWEL = 234, LEASH_ = 236, FIGURINE_ = 241,
@@ -597,7 +600,7 @@ register_process_static(() => { gd_distantname = 0; });
 // ── objclass field accessors ──────────────────────────────────────────────
 function oc_charged(otyp) { return !!(objects[otyp]?.flags & F_CHARGED); }
 function oc_unique(otyp) { return !!(objects[otyp]?.flags & F_UNIQUE); }
-function oc_armcat(otyp) { return base_armcat(otyp); }
+function oc_armcat(otyp) { return OBJ_ARMCAT[otyp] | 0; }
 
 // ── obj/mon predicates (obj.h, objclass.h, mondata.h) ─────────────────────
 function is_weptool(o) {
@@ -664,7 +667,6 @@ function is_damageable(o) {
     return is_rustprone(o) || is_flammable(o) || is_rottable(o)
         || is_corrodeable(o) || is_crackable(o);
 }
-function Is_box(o) { return o.otyp === LARGE_BOX_ || o.otyp === CHEST_ || !!objects[o.otyp]?.mod_box; }
 /* obj.h Is_container(o) = objects[].oc_container == objects.h F_CONTAINER */
 function Is_container(o) { return !!(objects[o.otyp]?.flags & F_CONTAINER); }
 function Has_contents(o) { return !!(o?.cobj && o.cobj.length); }
@@ -1008,8 +1010,8 @@ export function obj_is_pname(obj) {
     if (!obj.oartifact || !has_oname(obj))
         return false;
     if (!program_state().gameover && !iflags().override_ID) {
-        const known = artilist[obj.oartifact]?.identified ? { ...obj, bknown: 1, lknown: 1 } : obj;
-        if (not_fully_identified(known))
+        if (artilist[obj.oartifact]?.identified) obj = { ...obj, bknown: 1, lknown: 1 };
+        if (not_fully_identified(obj))
             return false;
     }
     return true;
@@ -1143,14 +1145,18 @@ function corpse_xname(otmp, adjective, cxn_flags) {
     if (the_prefix)
         nambuf += 'the ';
 
-    const gender = !(cxn_flags & CXN_ADDGNDR) ? ''
-        : (otmp.spe & CORPSTAT_MALE) ? 'male ' : (otmp.spe & CORPSTAT_FEMALE) ? 'female ' : '';
+    if (cxn_flags & CXN_ADDGNDR) {
+        const gender = (otmp.spe & CORPSTAT_MALE) ? 'male'
+            : (otmp.spe & CORPSTAT_FEMALE) ? 'female' : '';
+        if (gender)
+            mnam = possessive && adjective?.length ? `${mnam} ${gender}` : `${gender} ${mnam}`;
+    }
     if (!adjective || !adjective.length) {
-        nambuf += gender + mnam;
+        nambuf += mnam; /* normal case:  newt corpse */
     } else {
         /* adjective positioning depends upon format of monster name */
-        nambuf += possessive ? `${mnam} ${gender}${adjective}`
-            : `${adjective} ${gender}${mnam}`;
+        nambuf += possessive ? `${mnam} ${adjective}` /* Medusa's ... corpse */
+            : `${adjective} ${mnam}`;                 /* cursed troll corpse */
         nambuf = mungspaces(nambuf);
         /* doname() might include a count in the adjective argument */
         if (digit(adjective[0]))
@@ -1659,7 +1665,7 @@ export function singular(otmp, func) {
 // The two internal goto labels are hoisted out of the switch as the
 // `goto_charges` / `goto_ring` blocks below; each label is only ever entered at
 // its top and is followed by `break`, so running it after the switch is exact.
-export function doname_base(obj, doname_flags, corpseGender = false) {
+export function doname_base(obj, doname_flags) {
     let ispoisoned = false;
     const with_price = (doname_flags & DONAME_WITH_PRICE) !== 0,
           vague_quan = (doname_flags & DONAME_VAGUE_QUAN) !== 0,
@@ -1857,11 +1863,10 @@ export function doname_base(obj, doname_flags, corpseGender = false) {
         if (obj.otyp === CORPSE_) {
             /* (quan == 1) => want corpse_xname() to supply the article,
                (quan != 1) => already have a count or "some" as prefix */
-            const cxarg = ((obj.quan === 1) ? CXN_ARTICLE : 0) | CXN_NOCORPSE
-                | (corpseGender ? CXN_ADDGNDR : 0);
+            const cxarg = (((obj.quan !== 1) ? 0 : CXN_ARTICLE) | CXN_NOCORPSE);
             const save_xnamep = gx.xnamep;
 
-            const cxstr = corpse_xname(obj, prefix, cxarg);
+            const cxstr = corpse_xname(obj, prefix, cxarg | (doname_flags & DONAME_FORCE_GENDER ? CXN_ADDGNDR : 0));
             prefix = `${cxstr} `;
             releaseobuf(cur_obuf()); /* avoid consuming an extra obuf */
             gx.xnamep = save_xnamep;
@@ -2022,6 +2027,7 @@ export function doname_base(obj, doname_flags, corpseGender = false) {
             bp += ` (${obj.owt} aum)`;
     }
 
+    bp = bp.slice(0, BUFSZ - 1 - PREFIX); /* what Concat() had room for */
     bp = strprepend(bp, prefix);
 
     /* last-gasp bounds check (objnam.c:1713-1748) */

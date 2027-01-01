@@ -506,6 +506,7 @@ export async function wildmiss(mtmp, mattk) {
         ? could_seduce(mtmp, YOUMONST, mattk) : 0);
     const { Monnam } = await import('./uhitm.js');
     const Monst_name = Monnam(mtmp);
+    (await import('./hack.js')).set_msg_xy(mtmp.mx, mtmp.my);
 
     if (unotseen) {
         const swings = (mattk.aatyp === AT_BITE) ? 'snaps'
@@ -914,7 +915,9 @@ export async function gulpmu(mtmp, mattk) {
     if (physical_damage) {
         // Same AC reduction as hitmu.  Note C's `if (tmp < 0) tmp = 1;` —
         // it clamps NEGATIVE damage up to 1, it does not clamp zero.
-        if ((u.uac | 0) < 0 && !no_ac_reduction) tmp -= rnd(-(u.uac | 0));
+        if (!no_ac_reduction) {
+            if ((u.uac | 0) < 0) tmp -= rnd(-(u.uac | 0));
+        }
         if (tmp < 0) tmp = 1;
         if (Half_physical_damage_u()) tmp = Math.trunc((tmp + 1) / 2);
     }

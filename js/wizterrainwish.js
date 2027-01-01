@@ -40,7 +40,6 @@ import {
     DB_UNDER, DB_FLOOR, DB_MOAT, DB_LAVA, DB_ICE,
     is_pool, is_lava, is_ice
 } from './const.js';
-import { clear_flags } from './const.js';
 import { isok, an, An, upstart } from './hacklib.js';
 import { fix_wall_spines } from './mklev.js';
 
@@ -118,12 +117,12 @@ function count_level_features() {
 
 // C ref: pager.c:561 waterbody_name(x, y) with EHalluc_resistance forced on, so
 // the hallucinatory liquid names never apply here.
-function waterbody_name_sober(lev, x, y) {
+function waterbody_name_sober(lev) {
     switch (lev.typ) {
     case LAVAPOOL: return 'molten lava';
     case ICE: return 'ice';
     case POOL: return 'pool of water';
-    case MOAT: return branchWaterName(x, y) ?? 'moat';
+    case MOAT: return branchWaterName(game.u.ux, game.u.uy) ?? 'moat';
     case WATER: return 'wall of water';
     case LAVAWALL: return 'wall of lava';
     default: return 'pool of water';
@@ -197,12 +196,12 @@ export function wizterrainwish(d, out) {
         const ltyp = sfx(bp, 'pool') ? POOL : sfx(bp, 'moat') ? MOAT : WATER;
         if (!is_dbridge) {
             lev.typ = ltyp;
-            clear_flags(lev);
+            lev.flags = 0;
         } else {
             lev.drawbridgemask = ((lev.drawbridgemask | 0) & ~DB_UNDER) | DB_MOAT;
         }
         del_engr_at(x, y);
-        if (!is_dbridge) out.push(`${An(waterbody_name_sober(lev, x, y))}.`);
+        if (!is_dbridge) out.push(`${An(waterbody_name_sober(lev))}.`);
         else dbterrainmesg(out, 'Moat', lev);
         // C ref: objnam.c:3640 water_damage_chain(level.objects[x][y], TRUE) soaks
         // the floor pile (topmost first, force FALSE: Luck's rn2(20) per object).
@@ -217,7 +216,7 @@ export function wizterrainwish(d, out) {
         const ltyp = sfx(bp, 'wall of lava') ? LAVAWALL : LAVAPOOL;
         if (!is_dbridge) {
             lev.typ = ltyp;
-            clear_flags(lev);
+            lev.flags = 0;
         } else {
             lev.drawbridgemask = ((lev.drawbridgemask | 0) & ~DB_UNDER) | DB_LAVA;
         }
@@ -292,13 +291,13 @@ export function wizterrainwish(d, out) {
         madeterrain = true;
     } else if (sfx(bp, 'bars')) {
         lev.typ = IRONBARS;
-        clear_flags(lev);
+        lev.flags = 0;
         set_wallprop_from_str(bp, lev);
         out.push('Iron bars.');
         madeterrain = true;
     } else if (sfx(bp, 'cloud')) {
         lev.typ = CLOUD;
-        clear_flags(lev);
+        lev.flags = 0;
         out.push('A cloud.');
         del_engr_at(x, y);
         madeterrain = true;
@@ -349,7 +348,7 @@ export function wizterrainwish(d, out) {
             wall = VWALL;
         madeterrain = true;
         lev.typ = wall;
-        clear_flags(lev);
+        lev.flags = 0;
         set_wallprop_from_str(bp, lev);
         // C ref: objnam.c:3833 — re-derive the neighbours' wall corner/T modes.
         fix_wall_spines(Math.max(0, x - 1), Math.max(0, y - 1),

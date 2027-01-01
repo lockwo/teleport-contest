@@ -27,6 +27,7 @@ import { menuHeadAttr, menuHeadStyle } from './menuattr.js';
 import { roles, align_gname, align_str } from './role.js';
 import {
     A_STR, A_INT, A_WIS, A_DEX, A_CON, A_CHA,
+    W_SWAPWEP, W_ART, W_ARTI,
     A_LAWFUL, A_NEUTRAL, A_CHAOTIC,
     ROLE_MALE, ROLE_FEMALE, ROLE_GENDMASK,
     G_GONE, G_GENOD, G_EXTINCT,
@@ -50,7 +51,6 @@ import { simpleonames, the } from './objnam.js';
 import { MFLAGS2, M2_PNAME, humanoid } from './monflags_data.js';
 import { sticks } from './monattk_data.js';
 import { NOT_HUNGRY } from './const.js';
-import { W_SWAPWEP, W_QUIVER } from './const.js';
 import { W_ARMC, W_ARM, W_ARMU, W_ARMH, W_ARMG, W_ARMF, W_ARMS, W_AMUL, W_TOOL, W_RING, W_RINGL, W_WEP } from './const.js';
 const G_UNIQ = 0x1000; // monflag.h
 import { magic_negation } from './mhitu.js';
@@ -71,29 +71,6 @@ const MC_TYPES = ['', 'warded', 'guarded', 'protected'];
 const W_ARMOR_MASK = 0x7f; // monst.h W_ARMOR: the seven armour slots
 // C ref: prop.h Antimagic == EAntimagic || HAntimagic.  The extrinsic is worn
 // gear with oc_oprop ANTIMAGIC; no session grants the intrinsic.
-function worn_property_sources() {
-    const seen = new Set();
-    const sources = [];
-    const add = (o) => {
-        if (o && !seen.has(o)) {
-            seen.add(o);
-            sources.push(o);
-        }
-    };
-    // C worn.c's worn[] order.  Saved games can have a valid hero slot before
-    // the inventory list is reconstructed, so do not rely on invent alone.
-    for (const o of [game.uarm, game.uarmc, game.uarmh, game.uarms, game.uarmg,
-        game.uarmf, game.uarmu, game.uleft, game.uright, game.uamul,
-        game.ublindf]) add(o);
-    // C ref: worn.c setworn() — W_SWAPWEP/W_QUIVER confer nothing, and a wielded
-    // object only confers its oc_oprop when it is a weapon or weptool (a wielded
-    // amulet of life saving is not saving anyone).
-    if (game.uwep && (game.uwep.oclass === WEAPON_CLASS || is_weptool(game.uwep)))
-        add(game.uwep);
-    for (const o of (game.invent || []))
-        if ((o.owornmask || 0) & W_GIVES_PROP) add(o);
-    return sources;
-}
 // C ref: youprop.h:57 Antimagic == (HAntimagic || EAntimagic).  EAntimagic is
 // set by any oc_oprop source AND by a carried artifact with CARY(AD_MAGM)
 // (artifact.c set_artifact_intrinsic), which is what what_gives() walks.
@@ -107,7 +84,7 @@ function Antimagic() {
 const W_GIVES_PROP = W_ARMOR_MASK | 0x00020000 /*W_RINGL*/ | 0x00040000 /*W_RINGR*/
                      | 0x00010000 /*W_AMUL*/ | 0x00080000 /*W_TOOL*/;
 // C ref: attrib.c abil_to_adtyp()/abil_to_spfx() — the reverse of what a worn
-// or carried ARTIFACT grants, keyed by prop.h index so what_gives_artifact()
+// or carried ARTIFACT grants, keyed by prop.h index so what_gives()
 // below can look up which field of the artifact row to compare.  PROTECTION
 // is deliberately absent from the spfx table: C's own abil_to_spfx() omits it
 // (unlike artifact.js's forward set_artifact_intrinsic() grant table), so an
@@ -142,26 +119,22 @@ const BLND_RES_PROP = 38; // prop.h BLND_RES
 // bookkeeping set_artifact_intrinsic() did (mirrors C re-deriving from
 // inventory on demand rather than trusting a cache).  Grayswandir's
 // HALLUC_RES is the prototypical case: SILVER_SABER has no oc_oprop at all.
-function what_gives_artifact(propidx) {
+// An item without own powers gives the property when it fills exactly the slots in E<Prop>.
+function what_gives(propidx) {
+    const wornmask = W_GIVES_PROP | W_ART | W_ARTI | (game.u.twoweap ? W_SWAPWEP : 0);
+    const wornbits = worn_extrinsic(propidx) & wornmask;
     const dtyp = propToAdtyp()[propidx];
     const spfx = propToSpfx()[propidx];
-    if (!dtyp && !spfx && propidx !== BLND_RES_PROP) return null;
     for (const o of (game.invent || [])) {
-        if (!o.oartifact) continue;
+        if (!o.oartifact || (propidx === 32 /*WARN_OF_MON*/ && !game.context.warntype?.obj)) {
+            if (wornbits && wornbits === (o.owornmask & wornmask)) return o;
+            continue;
+        }
         const art = get_artifact(o);
-        /* C ref: artifact.c what_gives(): E<prop> never has W_SWAPWEP/W_QUIVER
-           bits (the alternate weapon confers nothing unless twoweapon). */
-        const worn = (o.owornmask || 0) & ~(W_QUIVER | (game.u?.twoweap ? 0 : W_SWAPWEP));
+        const worn = o.owornmask & ~(W_ART | W_ARTI);
         if (art === artilist[ART_NONARTIFACT]) continue;
         if (dtyp && (art.cary.adtyp === dtyp
                      || (art.defn.adtyp === dtyp && worn))) return o;
-        /* C ref: artifact.c set_artifact_intrinsic(SPFX_WARN): an artifact with
-           an m2 mask (Orcrist, Sting, Grimtooth) grants EWarn_of_mon, one
-           without grants EWarning; what_gives() also needs warntype.obj for the
-           former. */
-        if (spfx === SPFX_WARN && propidx === 31 /*WARNING*/ && art.mtype) continue;
-        if (spfx === SPFX_WARN && propidx === 32 /*WARN_OF_MON*/
-            && (!art.mtype || !game.context?.warntype?.obj)) continue;
         if (spfx && ((art.cspfx & spfx) === spfx
                      || ((art.spfx & spfx) === spfx && worn))) return o;
         // C ref: artifact.c set_artifact_intrinsic() — Sunsword grants
@@ -171,36 +144,12 @@ function what_gives_artifact(propidx) {
     }
     return null;
 }
-// C ref: attrib.c what_gives(&u.uprops[propidx].extrinsic) — the worn item
-// whose oc_oprop is `propidx`, or the artifact granting it, or null.
-function what_gives(propidx) {
-    // C ref: artifact.c what_gives(): wornbits is E<prop>'s worn-slot bits, and
-    // an item matches only when its own slot bits equal them exactly, so two
-    // rings of one kind (both W_RINGL and W_RINGR set) match neither.
-    const srcs = worn_property_sources().filter((o) => OBJECTS[o.otyp]?.oc_oprop === propidx);
-    let wornbits = 0;
-    for (const o of srcs) wornbits |= (o.owornmask || 0) & W_GIVES_PROP;
-    for (const o of srcs)
-        if (wornbits && wornbits === ((o.owornmask || 0) & W_GIVES_PROP))
-            return o;
-    // C ref: artifact.c:2419 — C matches ANY worn non-artifact object whose slot
-    // bits equal the property's extrinsic word, not just one whose oc_oprop is
-    // the property.  Dragon armor grants its property through
-    // dragon_armor_handling() (yellow: EStone_resistance |= W_ARM), kept in the
-    // same extrinsic store as every other worn source.
-    const eb = worn_extrinsic(propidx) & W_GIVES_PROP;
-    if (eb)
-        for (const o of worn_property_sources())
-            if (!o.oartifact && eb === ((o.owornmask || 0) & W_GIVES_PROP))
-                return o;
-    return what_gives_artifact(propidx);
-}
 // C ref: E<Prop> != 0: any worn source counts, even when what_gives() cannot
 // name a single one (e.g. two rings of conflict).
 function has_extrinsic(propidx) {
     /* the E<Prop> word, not a scan of the worn items: nhl_gamestate() leaves a
        hero wearing gear whose extrinsics were wiped on tutorial exit */
-    return !!worn_extrinsic(propidx) || !!what_gives_artifact(propidx);
+    return !!worn_extrinsic(propidx);
 }
 // C ref: prop.h <Prop> == E<Prop> || H<Prop>.  hkey names the u.uprops mirror
 // this port stores the intrinsic under (several modules write game.u[hkey]
@@ -550,17 +499,6 @@ const ACHIEVE_MSG = {
     31: [LL_MINORAC, "learned castle drawbridge's tune"],
 };
 
-// end.c:1174. Blindness and nudism count after tangible progress.
-// Ascension always comes last.
-export function record_final_achievements(ascended) {
-    const u = game.u;
-    if (u.uachieved?.[0] || !game.flags.beginner) {
-        if (u.uroleplay?.blind) record_achievement(ACH_BLND);
-        if (u.uroleplay?.nudist) record_achievement(ACH_NUDE);
-    }
-    if (ascended) record_achievement(ACH_UWIN);
-}
-
 // C ref: insight.c record_achievement(achidx) — append to u.uachieved (ignoring
 // duplicates) and chronicle it.  This was a `{}` stub in invent.js, so no
 // achievement ever reached the #chronicle window.  Ranks are stored as the
@@ -591,9 +529,10 @@ export function record_achievement(achidx) {
         const ach = game.context?.achieveo || {};
         const otyp = (achidx === 11) ? ach.soko_prize_otyp : ach.mines_prize_otyp;
 
-        const item = OBJECTS[otyp]?.name;
-        livelog_printf(entry[0], achidx === 11 && game.extensions?.branch
-            ? `acquired the ${item} of ${sokoName()}` : `${entry[1]} ${item}`);
+        if (achidx === 11 && game.extensions.branch)
+            livelog_printf(entry[0], `acquired the ${OBJECTS[otyp]?.name} of ${sokoName()}`);
+        else
+            livelog_printf(entry[0], `${entry[1]} ${OBJECTS[otyp]?.name}`);
         return;
     }
     livelog_printf(entry[0], achidx === 21 ? `entered ${sokoName()}` : entry[1]);
@@ -662,8 +601,8 @@ async function render_conduct_menu(lines, footer = '--More--') {
     const textCol = offx + 1;
     // tty_clear_nhwindow(WIN_MESSAGE) leaves an acknowledged prompt alone
     // when display_nhwindow_message() has already marked the window empty.
-    if (!game._toplinStale || game._toplinStale !== game._pending_message)
-        for (let c = 0; c < offx; c++) disp.setCell(c, 0, ' ', NO_COLOR, 0);
+    if (game._toplinStale !== game._pending_message)
+        for (let c = 0; c < cols; c++) disp.setCell(c, 0, ' ', NO_COLOR, 0);
     const moreRow = lines.length;
     if (offx > 0) note_corner_window(offx - 1, moreRow);
     for (let r = 0; r <= moreRow; r++) {
@@ -1150,6 +1089,7 @@ const PROPKEY = {
     [FREE_ACTION]: 'Free_action', [FIXED_ABIL]: 'Fixed_abil',
     [LIFESAVED]: 'Lifesaved',
 };
+export { PROPKEY };
 // Properties whose intrinsic word js/timeout.js, js/eat.js and #wizintrinsic
 // store under a spelling other than the youprop.h macro name above.
 const PROPALIAS = {
@@ -1596,7 +1536,7 @@ export function background_enlightenment(_unused_mode, final) {
         /* this gives away the fact that the knox branch is only 1 level */
         buf = `on the ${game.dungeons?.[u.uz?.dnum ?? 0]?.dname} level`;
     } else {
-        let dgnbuf = String(dungeon_display_name(game.dungeons?.[u.uz?.dnum ?? 0]) ?? '');
+        let dgnbuf = dungeon_display_name(game.dungeons[u.uz.dnum]);
         if (/^the /i.test(dgnbuf))
             dgnbuf = lowc(dgnbuf.charAt(0)) + dgnbuf.slice(1);
         tmpbuf = `level ${In_quest(u.uz) ? (u.uz?.dlevel | 0) : depth(u.uz)}`;
@@ -3068,20 +3008,21 @@ export function show_conduct(final) {
     // Only report the rules and voluntary conducts once the branch was entered.
     if (sokoban_in_play()) {
         let presentverb = 'have violated', pastverb = 'violated';
-        const def = game.extensions?.branch?.definition;
+        const def = game.extensions.branch?.definition;
 
         if (!uc.sokocheat) {
             presentverb = 'have not violated';
             pastverb = 'did not violate';
-            buf = def?.rulesName ? ` any ${def.rulesName} rules` : ' any of the special Sokoban rules';
+            buf = ' any of the special Sokoban rules';
         } else {
-            buf = def?.rulesName ? ` the ${def.rulesName} rules ` : ' the special Sokoban rules ';
+            buf = ' the special Sokoban rules ';
             buf += N_times(uc.sokocheat);
         }
+        if (def?.rulesName) buf = buf.replace(/(of the )?special Sokoban/, () => def.rulesName);
         enl_msg(You_, presentverb, pastverb, buf, '', final);
         for (const conduct of def?.conducts || [])
             if (branchState(conduct.state) !== true)
-                enl_msg(You_, 'have been', 'were', ` ${conduct.text}`, '', final);
+                you_have_been(conduct.text, final);
     }
 
     /* UNDO.md "Undo conduct": conduct.reserved1 counts uses of undo */
@@ -3615,6 +3556,8 @@ function menu_headings_attr() {
 // module statically imports insight.js (a cycle if taken at the top).
 async function yn_function(query, resp, def, addcmdq) {
     const { yn_function: ynf } = await import('./extcmd-handlers.js');
+    // Both multi-species disclosure prompts accept ESC past the visible choices.
+    if (resp === ynaqchars) resp += '\x1b\x1b';
     return ynf(query, resp, def, addcmdq);
 }
 

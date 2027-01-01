@@ -72,7 +72,7 @@ export class GameDisplay {
     // taken the screen, so raw output (configuration-file errors) is over and
     // the cursor is the windows' again (nomux_reset_raw_mode()).
     clearScreen() {
-        if (game._nomux_raw) game._nomux_raw_last = { ...game._nomux_raw };   // nomux_raw_last_row/col
+        if (game._nomux_raw) game._nomux_raw_last = game._nomux_raw;   // nomux_raw_last_row/col
         game._nomux_raw = null;
         return this.terminal.clearScreen();
     }

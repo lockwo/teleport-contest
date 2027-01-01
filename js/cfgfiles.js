@@ -215,8 +215,8 @@ export async function do_write_config_file() {
     const { paranoid_query } = await import('./eat.js');
     const { game } = await import('./gstate.js');
     const { vfsWriteFile } = await import('./storage.js');
-    const { all_options_strbuf, configfile: configuredPath } = await import('./options.js');
-    const name = configuredPath();
+    const { all_options_strbuf } = await import('./options.js');
+    const name = (await import('./options.js')).configfile();
     if (((game.flags?.suppress_alert) | 0) < ((3 << 24) | (7 << 16))) {
         await pline('Warning: saveoptions is highly experimental!');
         await pline('Some settings are not saved!');
@@ -716,7 +716,7 @@ export function disregard_this_config_statement(statement_idx) {
 }
 
 // C ref: cfgfiles.c:1994..2005.
-function clear_ignore_errors_on_unmatch() {
+export function clear_ignore_errors_on_unmatched() {
     ignore_errors_on_unmatched = false;
 }
 
@@ -1064,7 +1064,7 @@ export function rcfile_interface_options(result) {
     unported('options.c heed_all_options()');
     unported('options.c disregard_this_option(opt_windowtype)');
     unported('options.c disregard_this_option(opt_soundlib)');
-    clear_ignore_errors_on_unmatch();
+    clear_ignore_errors_on_unmatched();
     ignore_statement_errors = false;
 }
 

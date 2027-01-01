@@ -1,272 +1,281 @@
 // Validation for the Phase II extension host (phase2/extensions/API.md).
-// rewriteModuleImports finds specifiers for extensions.js importTree. Before
+// importTree resolves module specifiers in the validated file tree. Before
 // play, validateContent and validateDefinition check the exported declarations.
-// During play, checkExtensionState checks already-cloned JSON against portable
-// State limits, and extensionEvents tells the dispatcher when to stop a hook.
+// During play, checkExtensionState checks already-cloned JSON against portable State limits.
 
 // Manifest and declaration field helpers (API.md "Module identity and loading", §2).
-export const plain = (value, min, max) => typeof value === 'string' && value.length >= min
-    && value.length <= max && /^[ -~]*$/.test(value);
-const stateKey = value => typeof value === 'string' && /^[a-z][a-z0-9_]{1,31}$/.test(value);
-const levelId = value => typeof value === 'string' && /^[a-z][a-z0-9-]{1,31}$/.test(value);
-export const typeName = spec => spec.name === undefined ? spec.id.split(':')[1].replaceAll('_', ' ') : spec.name;
+export const inRange = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;
+export const isList = (value, min, max = min) => Array.isArray(value) && inRange(value.length, min, max);
+export const onMap = (x, y) => inRange(x, 1, 79) && inRange(y, 0, 20);
+export const matches = (value, pattern) => typeof value === 'string' && pattern.test(value);
+const matching = pattern => value => matches(value, pattern);
+const displayName = matching(/^[ -~]{1,40}$/);
+export const title = matching(/^[ -~]{1,60}$/);
+const line = matching(/^[ -~]{1,80}$/);
+const stateKey = matching(/^[a-z][a-z0-9_]{1,31}$/);
+// A relative path in the module tree, without a '..' component.
+const modulePath = matching(/^(?!\/|(.*\/)?\.\.\/)[\w./-]*\.mjs$/);
+const pathParts = path => path.split('/').filter(part => part && part !== '.');
+const levelId = matching(/^[a-z][a-z0-9-]{1,31}$/);
 export const isRecord = value => value && typeof value === 'object' && !Array.isArray(value);
-export const extensionError = id => rule => { throw new TypeError(`Extension ${id}: ${rule}`); };
-
-// Hook result policies (API.md §3). A matching result short-circuits dispatch.
-// A null policy is notification-only, so every listener runs.
-const firstFalseStops = result => result === false;
-const firstTrueStops = result => result === true;
-const firstNonEmptyStringStops = result => typeof result === 'string' && !!result;
-// object_used: a loot or broken use never stops the dispatch.
-const objectUsedStops = (result, { how }) =>
-    !['loot', 'broken'].includes(how) && (firstTrueStops(result) || result === 'used_up');
-export const extensionEvents = {
-    cmd_before: result => firstFalseStops(result) || result === 'handled',
-    hero_step: firstFalseStops, hero_bump: null, hero_kick: firstFalseStops, hero_climb: firstFalseStops,
-    door_message: firstNonEmptyStringStops,
-    attack_monster: firstFalseStops, hero_attack_monster: firstFalseStops, pick_lock: firstFalseStops, pickup: null,
-    object_used: objectUsedStops,
-    monster_lifesave: firstTrueStops, monster_action: firstFalseStops, monster_attack_hero: firstFalseStops,
-    monster_killed: null, chat: firstTrueStops, level_leave: null, level_travel: null, end_turn: null,
-};
+export const typeError = message => { throw new TypeError(message); };
+export const invalid = subject => typeError(`Invalid ${subject}`);
+export const extensionError = id => rule => typeError(`Extension ${id}: ${rule}`);
 
 // Content vocabulary (API.md §2 "content"): map spec names to engine constants.
+// monattk.h: attack types are AT_ numbers, damage types AD_ numbers.
 export const attacks = {
-    claw:'CLAW', bite:'BITE', kick:'KICK', butt:'BUTT', touch:'TUCH', sting:'STNG',
-    hug:'HUGS', spit:'SPIT', breath:'BREA', gaze:'GAZE', tentacle:'TENT', weapon:'WEAP',
+    claw: 1, bite: 2, kick: 3, butt: 4, touch: 5, sting: 6,
+    hug: 7, spit: 10, breath: 12, gaze: 15, tentacle: 16, weapon: 254,
 };
 export const damages = {
-    physical:'PHYS', magic_missile:'MAGM', fire:'FIRE', cold:'COLD', sleep:'SLEE',
-    shock:'ELEC', poison:'DRST', acid:'ACID', blind:'BLND', stun:'STUN', slow:'SLOW',
-    paralyze:'PLYS', drain_life:'DRLI', drain_energy:'DREN', wound_legs:'LEGS',
-    stick:'STCK', rust:'RUST', confuse:'CONF', drain_dexterity:'DRDX',
-    drain_constitution:'DRCO', disease:'DISE', decay:'DCAY', hallucinate:'HALU', corrode:'CORR',
+    physical: 0, magic_missile: 1, fire: 2, cold: 3, sleep: 4,
+    shock: 6, poison: 7, acid: 8, blind: 11, stun: 12, slow: 13,
+    paralyze: 14, drain_life: 15, drain_energy: 16, wound_legs: 17,
+    stick: 19, rust: 24, confuse: 25, drain_dexterity: 30,
+    drain_constitution: 31, disease: 33, decay: 34, hallucinate: 36, corrode: 42,
 };
+// monflag.h: M1_CARNIVORE, M1_HERBIVORE, both (M1_OMNIVORE) and M1_METALLIVORE.
+export const diets = { none: 0, carnivore: 0x20000000, herbivore: 0x40000000, omnivore: 0x60000000, metal: 0x80000000 };
+// A resistance is the MR_ bit of its place in the list.
 export const resistances = ['fire', 'cold', 'sleep', 'disintegration', 'shock', 'poison', 'acid', 'stone'];
-// monflag.h: MS_BELLOW (4) is not a declarable sound.
-export const sounds = ['silent', 'bark', 'mew', 'roar', null, 'growl', 'squeak', 'squawk',
+// monflag.h: MS_BELLOW (4) is not a declarable sound. No declaration can give undefined.
+export const sounds = ['silent', 'bark', 'mew', 'roar', undefined, 'growl', 'squeak', 'squawk',
     'chirp', 'hiss', 'buzz', 'grunt', 'neigh', 'moo', 'wail'];
 export const monsterNumbers = {
     level:['mlevel', 0, 49], speed:['mmove', 0, 60], ac:['ac', -40, 10],
     magic_resistance:['mr', 0, 100], alignment:['maligntyp', -20, 20],
     weight:['cwt', 0, 30000], nutrition:['cnutrit', 0, 30000],
 };
-export const boxPrototypes = ['large box', 'chest'];
 
 // API.md §1 "Persistent State" and phase2/state/FIELDS.md §4.1.1.
 // `value` is already a JSON clone (or read from a save). It starts at
 // depth five in the global State document.
 export function checkExtensionState(key, value) {
-    if (typeof key !== 'string') throw new TypeError('Extension state key must be a string');
-    if (key === '__host_enabled' && value !== true) throw new TypeError('Invalid extension enabled flag');
-    const tooLong = s => s.length > 1048576 && [...s].length > 1048576;
+    if (typeof key !== 'string') typeError('Extension state key must be a string');
+    if (key === '__host_enabled' && value !== true) invalid('extension enabled flag');
+    const tooLong = s => typeof s === 'string' && s.length > 1048576 && [...s].length > 1048576;
     function visit(k, v, depth) {
         if (k === '__proto__' || (k === 'constructor' && v && Object.hasOwn(v, 'prototype')))
-            throw new TypeError('Unsafe extension state member');
-        if (depth > 256 || tooLong(k) || (typeof v === 'string' && tooLong(v)))
-            throw new TypeError('Extension state exceeds save limits');
-        if (v && typeof v === 'object') {
+            typeError('Unsafe extension state member');
+        if (depth > 256 || tooLong(k) || tooLong(v))
+            typeError('Extension state exceeds save limits');
+        if (v && typeof v === 'object')
             for (const name of Object.keys(v)) visit(name, v[name], depth + 1);
-        }
     }
     visit(key, value, 5);
 }
 
-// In-memory import rewriting (API.md "Module identity and loading").
-// Visit JavaScript tokens, skipping comments and literal text (but not the
-// expressions inside template strings). Only module specifiers are rewritten.
-// `variables` reports a top-level let or var: module state of its own.
-export function rewriteModuleImports(source, staticURL, dynamicName) {
-    const token = /\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|[$\w]+|./gsy;
-    const template = /(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|\$\{)/y;
-    const regexp = /\/(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
-    let pos = 0, copied = 0, out = '', dynamic = false, variables = false;
-    function replace(start, end, text) {
-        out += source.slice(copied, start) + text;
-        copied = end;
+// Resolve only relative imports within the supplied, validated in-memory tree.
+// A file with a top-level let or var gets a per-game URL so state starts over
+// with each install (API.md "Persistence"), as does every file importing it.
+// Other files share the native ESM cache across games.
+let installs = 0;
+export async function importTree({ record, files }, fail) {
+    const generation = ++installs;
+    const urls = { __proto__: null };
+    function resolve(from, spec) {
+        if (!/^\.\.?\//.test(spec)) fail(`external import ${spec}`);
+        const parts = [];
+        // The first '..' steps from the importing file to its directory.
+        for (const part of pathParts(`${from}/../${spec}`))
+            if (part !== '..') parts.push(part);
+            else if (!parts.pop()) fail(`import outside module tree: ${spec}`);
+        return parts.join('/');
     }
-    function scan(substitution) {
-        let prev = '', before = '', prevPos = 0, depth = 0;
+    // The private function appended to each file for its dynamic imports goes
+    // through the same resolver and native ESM cache. Rebind it on every install.
+    // The call keeps its text: import(v) can also head a method.
+    const bridge = `data:text/javascript,export let load;export function bind(f){load=f}#${record.id}`;
+    // Visit JavaScript tokens, skipping comments and literal text (but not
+    // expressions inside templates). Only specifiers and import(...) change.
+    function rewriteModuleImports(path, importers = []) {
+        if (urls[path]) return urls[path];
+        if (importers.includes(path)) fail(`cyclic static import ${path}`);
+        const source = files.get(path) ?? fail(`missing module file ${path}`);
+        let local = '__nh_import';
+        while (source.includes(local)) local += '_';
+        // A lone quote is still a token (.) if the literal is unfinished, and a template
+        // may end with the file. The module loader reports syntax errors after
+        // rewriting its specifiers.
+        const token = /(\s+|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)|(["'])(?:\\[\s\S]|(?!\2)[^\\])*\2|[$\w]+|./sy;
+        const template = /(?:\\[\s\S]|[^\\`$]|\$(?!\{))*(?:`|(\$\{))?/y;
+        const regexp = /(?:\\.|\[(?:\\.|[^\]\\\r\n])*\]|[^/\\[\r\n])+\/[a-z]*/iy;
+        const out = []; // the text taken so far, one entry for each match
+        const braces = []; // those now open: true for a template's
+        let pos = 0, generationTag = '', before = '', prev = '', prevIndex;
+        function take(pattern) {
+            pattern.lastIndex = pos;
+            const match = pattern.exec(source);
+            if (match) {
+                pos = pattern.lastIndex;
+                out.push(match[0]);
+            }
+            return match;
+        }
         while (pos < source.length) {
-            const start = token.lastIndex = pos;
-            let t = token.exec(source)[0];
-            pos = token.lastIndex;
-            if (/^\s/.test(t) || t.startsWith('//') || t.startsWith('/*')) continue;
-            if (t === '`') {
-                for (;;) {
-                    template.lastIndex = pos;
-                    const part = template.exec(source);
-                    if (!part) throw new SyntaxError('Unterminated template');
-                    pos = template.lastIndex;
-                    if (part[0].endsWith('`')) break;
-                    scan(true);
-                }
+            let [t, ignored] = take(token);
+            if (ignored) continue;
+            if (t === '`' || (t === '}' && braces.pop())) {
+                // Code follows the opening of a substitution, else the literal ends.
+                t = take(template)[1] ? '' : '`';
+                if (!t) braces.push(true);
             } else if (t === '/' && (!prev || /^(?:[([{:;,=!?&|*+%~-]|return|throw|yield|case|await|void|typeof|delete|>)$/.test(prev))) {
-                regexp.lastIndex = start;
-                if (regexp.exec(source)) { pos = regexp.lastIndex; t = '/regexp/'; }
-            } else if (t === '{') depth++;
-            else if (t === '}' && --depth < 0 && substitution) return;
-            else if ((t[0] === '"' || t[0] === "'") && (prev === 'from' || prev === 'import')) {
+                if (take(regexp)) t = '/regexp/';
+            } else if (t === '{') braces.push(false);
+            else if (/^["']/.test(t) && (prev === 'from' || prev === 'import')) {
                 // Let the JS engine decode escapes in a quoted specifier. t
                 // is exactly one string token, never an arbitrary expression.
                 const spec = t.includes('\\') ? Function(`"use strict"; return ${t}`)() : t.slice(1, -1);
-                replace(start, pos, JSON.stringify(staticURL(spec)));
+                out[out.length - 1] = JSON.stringify(rewriteModuleImports(resolve(path, spec), [...importers, path]));
             } else if (t === '(' && prev === 'import' && before !== '.' && before !== '#') {
-                dynamic = true;
-                replace(prevPos, prevPos + 6, dynamicName);
-            } else if (!depth && !substitution && (t === 'let' || t === 'var')) variables = true;
-            before = prev; prev = t; prevPos = start;
+                out[prevIndex] = local;
+            } else if (!braces.length && (t === 'let' || t === 'var')) generationTag = `?${generation}`;
+            before = prev;
+            prev = t;
+            prevIndex = out.length - 1;
         }
+        out.push(`\nimport {load as ${local}_load} from "${bridge}";`,
+            `\nfunction ${local}(spec,options){return ${local}_load("${path}",spec,options)}\n`);
+        return urls[path] = 'data:text/javascript,'
+            + encodeURIComponent(`${out.join('')}\n//# sourceURL=extension:${record.id}/${path}${generationTag}\n`);
     }
-    scan(false);
-    return { source: out + source.slice(copied), dynamic, variables };
+    (await import(bridge)).bind(async (from, spec, options) => import(rewriteModuleImports(resolve(from, String(spec))), options));
+    return import(rewriteModuleImports(pathParts(record.entry).join('/')));
 }
 
-const inRange = (value, low, high) => Number.isSafeInteger(value) && value >= low && value <= high;
-const integer = (low, high) => value => inRange(value, low, high);
-const boolean = value => typeof value === 'boolean';
-const name = value => plain(value, 1, 40) && !value.includes(':');
-const hasName = (table, value) => typeof value === 'string' && Object.hasOwn(table, value);
+const name = value => displayName(value) && !value.includes(':');
+const isNew = (seen, value, fail) => seen.has(value) ? fail(`duplicate ${value}`) : seen.add(value);
+export const hasName = (table, value) => typeof value === 'string' && Object.hasOwn(table, value);
 
-// Closed record validation, shared by module.json and exported declarations.
-export function checkClosedRecord(record, allowed, label, fail, required = []) {
-    if (!isRecord(record) || Object.keys(record).some(key => !allowed.includes(key))
-        || required.some(key => !Object.hasOwn(record, key))) fail(`invalid ${label} fields`);
+// Closed record validation, shared by module.json, exported declarations and
+// api arguments. `rules` lists every member allowed and is checked in its
+// order: { member: check }. An empty rule, [], leaves the member to the caller.
+// An absent member is undefined to its check.
+export function checkRecord(record, rules, label, fail) {
+    if (!isRecord(record) || Object.keys(record).some(key => !Object.hasOwn(rules, key))) fail(`invalid ${label} fields`);
+    for (const [key, check] of Object.entries(rules))
+        if (typeof check === 'function' && !check(record[key], fail)) fail(`invalid ${label} ${key}`);
+    return true;
 }
+const optional = check => (value, fail) => value === undefined || check(value, fail);
+export const boolean = optional(value => typeof value === 'boolean');
+const integer = (low, high) => optional(value => inRange(value, low, high));
+// A list of `min` to `max` records, each one a `label` that follows `rules`.
+const recordList = (min, max, label, rules) => (value, fail) => isList(value, min, max)
+    && [...value].every(element => checkRecord(element, rules, label, fail));
 
 // JSON with object keys sorted (arrays keep their order): equal for records
 // that differ only in key order.
-export function canonicalJSON(value) {
-    const ordered = input => Array.isArray(input) ? input.map(ordered)
-        : input && typeof input === 'object'
-            ? Object.fromEntries(Object.keys(input).sort().map(key => [key,ordered(input[key])]))
-            : input;
-    return JSON.stringify(ordered(value));
-}
+export const canonicalJSON = value => JSON.stringify(value, (name, member) => isRecord(member)
+    ? Object.fromEntries(Object.keys(member).sort().map(key => [key, member[key]])) : member);
 
-// Content field tables also define the allowed keys. null defers validation
-// to the registry, where native prototypes and engine color names are known.
-function typeFields(spec, rules, kind, fail) {
-    checkClosedRecord(spec, ['id', 'name', ...Object.keys(rules)], kind, fail);
-    for (const [key, rule] of Object.entries(rules)) {
-        if (!rule || spec[key] === undefined) continue;
-        const [check, label = key] = rule;
-        if (!check(spec[key])) fail(`invalid ${label}`);
+// API.md "Module identity and loading": validate the whole record without
+// evaluating any code. Only the .mjs files go into the import tree.
+export function readModuleManifest(record, ids, files) {
+    const fail = extensionError(record?.id);
+    checkRecord(record, { id: [], entry: [], files: isRecord }, 'module record', fail);
+    for (const [path, source] of Object.entries(record.files)) {
+        if (typeof source !== 'string' || (path !== 'module.json' && !modulePath(path))) fail(`invalid file ${path}`);
+        const canonical = pathParts(path).join('/');
+        if (files.has(canonical)) fail(`duplicate file ${path}`);
+        files.set(canonical, source);
     }
+    files.delete('module.json');
+    let manifest;
+    try { manifest = JSON.parse(record.files['module.json']); } catch { fail('missing or invalid module.json'); }
+    checkRecord(manifest, {
+        id: id => matches(id, /^[a-z][a-z0-9_-]{1,31}$/) && id === record.id && isNew(ids, id, fail),
+        version: version => inRange(version, 1, Infinity),
+        name: title,
+        description: matching(/^[ -~]{0,160}$/),
+        defaultEnabled: value => typeof value === 'boolean',
+        entry: entry => modulePath(entry) && entry === record.entry && entry in record.files,
+        // This host supports no other branch, and no added one, with `replaces` or without.
+        adds: branch => branch === undefined || fail(`unsupported added branch ${branch}`),
+        replaces: (branch = 'sokoban') => branch === 'sokoban' || fail(`unsupported replacement branch ${branch}`),
+    }, 'module.json', fail);
+    return { ...manifest, files, record };
 }
 
-const objectRules = {
-    like: null,
-    weight: [integer(0, 30000), 'object weight'],
-    cost: [integer(0, 30000), 'object cost'],
-    invokable: [boolean], holds: [boolean],
-    fixed: [value => plain(value, 1, 80), 'fixed message'],
-    material: null,
+const attackRules = {
+    type: type => hasName(attacks, type),
+    damage: optional(damage => hasName(damages, damage)),
+    dice: dice => inRange(dice, 0, 100),
+    sides: sides => inRange(sides, 0, 100),
 };
-const monsterRules = {
-    like: null,
-    ...Object.fromEntries(Object.entries(monsterNumbers).map(([key, [, low, high]]) => [key, [integer(low, high)]])),
-    flying: [boolean], breathless: [boolean], no_corpse: [boolean], killer: [name],
-    diet: [value => ['none', 'carnivore', 'herbivore', 'omnivore', 'metal'].includes(value)],
-    sound: [value => value !== null && sounds.includes(value)],
-    resistances: [values => Array.isArray(values) && new Set(values).size === values.length
-        && Array.from(values).every(r => resistances.includes(r))],
-    attacks: [values => Array.isArray(values) && values.length <= 6],
-    color: null,
-};
-const contentRules = { object: objectRules, monster: monsterRules,
-    artifact: { object: null, cost: [integer(0, 100000), 'artifact cost'], identified: [boolean] } };
 
-// Content declarations (API.md §2): check namespaced IDs across all type kinds,
-// admissible overrides, and artifact ownership. registerContent resolves the
-// native prototypes and turns these records into engine types.
-export function validateContent({ id, content }) {
-    if (content === undefined) return;
-    const fail = extensionError(id);
-    checkClosedRecord(content, ['namespace', 'objects', 'monsters', 'artifacts'], 'content', fail);
+// Content field tables. An empty rule defers validation of a material, a color
+// or a `like` prototype to the registry (extensions.js register).
+const contentRules = {
+    object: {
+        weight: integer(0, 30000), cost: integer(0, 30000),
+        invokable: boolean, holds: boolean, fixed: optional(line),
+        material: [],
+        like: [],
+    },
+    monster: {
+        ...Object.fromEntries(Object.entries(monsterNumbers).map(([key, [, low, high]]) => [key, integer(low, high)])),
+        flying: boolean, breathless: boolean, no_corpse: boolean, killer: optional(name),
+        diet: optional(diet => hasName(diets, diet)),
+        sound: value => sounds.includes(value),
+        // A list without duplicates or unknown names is as long as its part of the vocabulary.
+        resistances: (values = []) => Array.isArray(values)
+            && resistances.filter(r => values.includes(r)).length === values.length,
+        attacks: optional(recordList(0, 6, 'attack', attackRules)),
+        color: [],
+        like: [],
+    },
+    artifact: { object: [], cost: integer(0, 100000), identified: boolean, name },
+};
+
+// Content declarations (API.md §2). One index checks uniqueness across all
+// kinds and queues each declaration for registration in that same order.
+// Do not register anything until all fields, including attacks, are valid.
+export function validateContent(content, fail) {
+    const declarations = new Map();
+    checkRecord(content, {
+        namespace: stateKey, objects: Array.isArray, monsters: Array.isArray, artifacts: optional(Array.isArray),
+    }, 'content', fail);
     // livesnap.schema.json phase2Added*Type keys: mod:<namespace>:<local>.
-    if (!stateKey(content.namespace)) fail('invalid namespace');
-    const prefix = content.namespace + ':';
-    const ids = new Set();
+    const typeId = new RegExp(`^${content.namespace}:[a-z][a-z0-9_]{1,31}$`);
     for (const [kind, rules] of Object.entries(contentRules)) {
-        const specs = content[kind + 's'];
-        if (kind === 'artifact' && specs === undefined) continue;
-        if (!Array.isArray(specs)) fail(`${kind}s must be an array`);
-        for (const spec of specs) {
-            if (typeof spec?.id !== 'string' || !spec.id.startsWith(prefix)
-                || !stateKey(spec.id.slice(prefix.length)) || ids.has(spec.id))
-                fail('invalid or duplicate type id');
-            ids.add(spec.id);
-            if (!name(typeName(spec))) fail('invalid type name');
-            typeFields(spec, rules, kind, fail);
-            if (kind === 'artifact') {
-                if (spec.name === undefined) fail('invalid artifact name');
-                if (!content.objects.some(object => object.id === spec.object)) fail('artifact must use an owned object type');
-                continue;
-            }
-            if (!plain(spec.like, 1, 80)) fail(`invalid ${kind} prototype`);
-            if (kind === 'object') {
-                if (spec.holds !== undefined && !boxPrototypes.includes(spec.like)) fail('holds requires a box prototype');
-                continue;
-            }
-            for (const attack of spec.attacks || []) {
-                checkClosedRecord(attack, ['type', 'damage', 'dice', 'sides'], 'attack', fail);
-                if (!hasName(attacks, attack.type)) fail('invalid attack type');
-                if (attack.damage !== undefined && !hasName(damages, attack.damage)) fail('invalid attack damage');
-                if (attack.dice === undefined || attack.sides === undefined) fail('attack dice and sides required');
-                for (const key of ['dice', 'sides']) if (!inRange(attack[key], 0, 100)) fail(`invalid attack ${key}`);
-            }
+        for (const spec of content[kind + 's'] ?? []) {
+            if (!matches(spec?.id, typeId) || declarations.has(spec.id)) fail('invalid or duplicate type id');
+            const { id, name: typeName = id.split(':')[1].replaceAll('_', ' ') } = spec;
+            declarations.set(id, { kind, spec, typeName });
+            checkRecord(spec, { id: [], name: optional(name), ...rules }, kind, fail);
+            if (kind === 'artifact' && declarations.get(spec.object)?.kind !== 'object')
+                fail('artifact must use an owned object type');
+            if (spec.holds !== undefined && !['large box', 'chest'].includes(spec.like)) fail('holds requires a box prototype');
         }
     }
+    return declarations;
 }
-
-const optionalName = value => value === undefined || plain(value, 1, 40);
 
 // Branch definition (API.md §2): only upward Sokoban replacements are supported.
 // Check entry-to-top level IDs/builders and distinct saved state keys.
-export function validateDefinition({ id, definition: def, replaces }) {
-    const fail = extensionError(id);
-    if (def === undefined) {
-        if (replaces) fail('branch declaration requires definition');
-        return;
-    }
-    checkClosedRecord(def, ['id', 'nativeRole', 'displayName', 'rulesName', 'conducts', 'direction', 'levels'], 'definition', fail);
-    if (!levelId(def.id) || def.nativeRole !== 'sokoban' || def.direction !== 'up') fail('invalid branch definition');
-    if (!plain(def.displayName, 1, 40)) fail('invalid branch name');
-    if (!optionalName(def.rulesName)) fail('invalid rules name');
-    if (!Array.isArray(def.levels) || !def.levels.length || def.levels.length > 5) fail('invalid branch levels');
+export function validateDefinition(definition, fail) {
     const ids = new Set(), keys = new Set();
-    const key = value => {
-        if (!stateKey(value) || keys.has(value)) fail('invalid or duplicate state key');
-        keys.add(value);
-    };
-    const stateFields = ['stashState', 'floatState', 'reflectionState'];
-    for (const level of def.levels) {
-        checkClosedRecord(level, ['id', 'displayName', 'completionState', ...stateFields, 'waterNames', 'build'], 'level', fail);
-        if (!levelId(level.id) || ids.has(level.id) || typeof level.build !== 'function')
-            fail('invalid level id or builder');
-        ids.add(level.id);
-        key(level.completionState);
-        if (!optionalName(level.displayName)) fail('invalid level name');
-        for (const field of stateFields) if (level[field] !== undefined) key(level[field]);
-        if (level.waterNames === undefined) continue;
-        if (!Array.isArray(level.waterNames) || !level.waterNames.length) fail('invalid water names');
-        for (const water of level.waterNames) {
-            checkClosedRecord(water, ['name', 'area'], 'water name', fail);
-            if (typeof water.name !== 'string' || !/^[a-z][a-z ]{0,29}$/.test(water.name)) fail('invalid water name');
-            const area = water.area;
-            if (area !== undefined && (!Array.isArray(area) || area.length !== 4 || !Array.from(area).every(Number.isInteger)
-                || area[0] < 0 || area[1] < 0 || area[2] > 79 || area[3] > 20
-                || area[0] > area[2] || area[1] > area[3])) fail('invalid area');
-        }
-    }
-    if (def.conducts !== undefined) {
-        if (!Array.isArray(def.conducts) || def.conducts.length > 4) fail('invalid conducts');
-        for (const conduct of def.conducts) {
-            checkClosedRecord(conduct, ['state', 'text'], 'conduct', fail);
-            key(conduct.state);
-            if (!plain(conduct.text, 1, 60)) fail('invalid conduct text');
-        }
-    }
+    const newKey = value => stateKey(value) && isNew(keys, value, fail), optionalKey = optional(newKey);
+    checkRecord(definition, {
+        id: levelId,
+        nativeRole: value => value === 'sokoban',
+        direction: value => value === 'up',
+        displayName, rulesName: optional(displayName),
+        levels: recordList(1, 5, 'level', {
+            id: id => levelId(id) && isNew(ids, id, fail),
+            build: value => typeof value === 'function',
+            completionState: newKey,
+            displayName: optional(displayName),
+            stashState: optionalKey, floatState: optionalKey, reflectionState: optionalKey,
+            waterNames: optional(recordList(1, Infinity, 'water name', {
+                name: matching(/^[a-z][a-z ]{0,29}$/),
+                // [lx, ly, hx, hy]: 0 <= lx <= hx <= 79 and 0 <= ly <= hy <= 20.
+                area: optional(area => isList(area, 4) && inRange(area[0], 0, area[2]) && inRange(area[2], 0, 79)
+                    && inRange(area[1], 0, area[3]) && inRange(area[3], 0, 20)),
+            })),
+        }),
+        conducts: optional(recordList(0, 4, 'conduct', { state: newKey, text: title })),
+    }, 'definition', fail);
 }

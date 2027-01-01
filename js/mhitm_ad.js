@@ -1278,7 +1278,8 @@ export async function mhitm_ad_wrap(magr, mattk, mdef, mhm, ops) {
                 if (game.flags?.verbose !== false)
                     await ops.emit(coil
                         ? `${ops.Monnam(magr)} brushes against you.`
-                        : `${ops.Monnam(magr)} brushes against your ${(await import('./polyself.js')).body_part(LEG)}.`);
+                        : `${ops.Monnam(magr)} brushes against your ${(await import('./polyself.js')).body_part(LEG)}.`,
+                    magr);
             }
         } else {
             mhm.damage = 0;

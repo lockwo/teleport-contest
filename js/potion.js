@@ -14,6 +14,7 @@ import { game, hooks, register_process_static } from './gstate.js';
 import { s_suffix, an } from './hacklib.js';
 import { rn2, rnd, rn1, rnl, d } from './rng.js';
 import { pline, update_topl, y_n, newsym, display_nhwindow_message,
+         impossible,
          unmap_object, see_monsters, flush_sting_effects, set_mimic_blocking, You_feel, status_hold, hold_botl_hp, You_see, You_hear } from './display.js';
 import { getobj, makeknown, useup, trycall, splitobj, GETOBJ_SUGGEST, GETOBJ_EXCLUDE,
          GETOBJ_EXCLUDE_NONINVENT, GETOBJ_NOFLAGS, GETOBJ_PROMPT,
@@ -35,6 +36,7 @@ import { POTION_CLASS, SPBOOK_CLASS, POT_OIL, POT_CONFUSION, POT_PARALYSIS,
          POT_SICKNESS, POT_WATER, POT_SPEED, POT_GAIN_LEVEL, POT_GAIN_ENERGY,
          objects, COIN_CLASS, RING_CLASS, mkobj_at, CORPSE } from './mkobj.js';
 import { A_STR, A_INT, A_DEX, A_CON, A_WIS, A_MAX, IS_FOUNTAIN, IS_SINK,
+         ECMD_FAIL, CQ_CANNED,
          HEAD, HAND, FOOT, FACE, G_GONE, S_LRING, ER_NOTHING, ER_DESTROYED,
          W_SADDLE, POLY_NOFLAGS, POLY_CONTROLLED, POLY_LOW_CTRL, INVIS,
          COLNO, ROWNO, SICK, SLIMED, STONED, KILLED_BY, KILLED_BY_AN, Unaware as Unaware_const, OBJ_INVENT,
@@ -3109,10 +3111,10 @@ async function p_check_unpaid(obj) { await (await import('./shk.js')).check_unpa
 // dodip() and any floor water is ignored.  js/cmd.js:4749 already maps the
 // 'altdip' inventory action to this name.
 export async function dip_into() {
-    /* C opens with `if (!cmdq_peek(CQ_CANNED)) { impossible(...); return
-       ECMD_FAIL; }` — the potion is expected to be queued already.  This port
-       has no CQ_CANNED queue for the inventory item-action path, so the guard
-       has nothing to test; the getobj() below is the same first prompt. */
+    if (!(await import('./cmd.js')).cmdq_peek(CQ_CANNED)) {
+        await impossible('dip_into: where is potion?');
+        return ECMD_FAIL;
+    }
     /* note: the drink_ok() callback for quaffing also validates a potion to
        dip INTO */
     drink_ok_extra_reset();

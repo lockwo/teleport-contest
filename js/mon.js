@@ -14,6 +14,7 @@ import { The } from './objnam.js';
 import { rn2, rn1, rnd, d, rnl } from './rng.js';
 import { ROLE_TOURIST } from './role.js';
 import { NORMAL_SPEED, A_NEUTRAL, ROOM, is_pit, MAX_CARR_CAP, WT_HUMAN,
+    mon_offmap, MON_OFF_MAP_BITS,
     W_ARM, W_ARMC, W_ARMH, W_ARMS, W_ARMG, W_ARMF, W_ARMU, I_SPECIAL,
     IS_DOOR, IS_POOL, IS_LAVA, WATER, Is_waterlevel,
     D_CLOSED, D_LOCKED, MM_APPARXY_BYYOU, Is_rogue_level,
@@ -55,13 +56,13 @@ import { mhim, mhis, hcolor as hcolor_mon } from './do_name.js';
 // already import is reached with `await import()` inside the function body.
 import { isok } from './hacklib.js';
 import { NON_PM, LOW_PM, G_GENOD, MON_FLOOR, MON_OFFMAP, MON_DETACH, MON_LIMBO,
+    NONFLYER_VS_LIQUID, CANDROWN_VS_LIQUID,
     MON_ENDGAME_FREE, MON_ENDGAME_MIGR, MON_OBLITERATE, STRAT_WAITMASK,
     W_SADDLE, DISMOUNT_FELL, MIGR_APPROX_XY, MIGR_RANDOM, POOL, MOAT, LAVAPOOL, LAVAWALL, FOUNTAIN,
     ACCESSIBLE, thats_enough_tries, ismnum, engulfing_u, Has_contents,
     M_AP_TYPE, M_AP_NOTHING, M_AP_FURNITURE, M_AP_OBJECT, M_AP_MONSTER, OBJ_AT, EDOG, MGIVENNAME, has_eshk, has_epri, has_emin,
     has_egd, has_edog, In_endgame, Is_astralevel, NC_SHOW_MSG, OBJ_FREE, OBJ_FLOOR, PLNMSG_GROWL,
     LARGEST_INT } from './const.js';
-import { mon_offmap, MON_OFF_MAP_BITS } from './const.js';
 import { M1_NOHEAD, M2_UNDEAD, M2_ELF, M2_DWARF, M2_GNOME, M2_ORC,
     M2_SHAPESHIFTER } from './monflags_data.js';
 import { AT_GAZE, AT_EXPL, AT_BOOM, mattk_of } from './monattk_data.js';
@@ -258,7 +259,8 @@ export function base_mmove(mon) {
 // C ref: monsters.h LVL() mmove — the SPECIES base speed, which is what
 // exper.c experience() reads (not the monster's adjusted movement).
 export function mmove_of(data) {
-    return data?.mmove ?? MMOVE_BY_PMIDX[data?.pmidx] ?? PET_MMOVE_BY_PMIDX[data?.pmidx] ?? NORMAL_SPEED;
+    if (data?.mmove != null) return data.mmove;
+    return MMOVE_BY_PMIDX[data?.pmidx] ?? PET_MMOVE_BY_PMIDX[data?.pmidx] ?? NORMAL_SPEED;
 }
 
 // C ref: mon.c:3135 — mondead() tallies svm.mvitals[monsndx(data)].died
@@ -738,35 +740,28 @@ export async function minliquid(mtmp) {
     return res;
 }
 
-function cant_drown(flags) {
-    return !!(flags & (M1_SWIM | M1_AMPHIBIOUS | M1_BREATHLESS));
-}
-
 // mon.c:5562,5606: check changed forms before the next monster movement pass.
-export function maybe_set_terrain_effects(mon, oldmdat) {
+// Every C caller discards its result (and so the old form it compares), so
+// neither is kept here.
+export function maybe_set_terrain_effects(mon) {
     const { mx, my, data } = mon;
     if (!(is_pool(mx, my) || is_lava(mx, my) || Is_waterlevel(game.u?.uz)
-        || game.level?.at(mx, my)?.typ === FOUNTAIN)) return false;
+        || game.level?.at(mx, my)?.typ === FOUNTAIN)) return;
     const steed_aloft = mon === game.u?.usteed && (Flying_fu() || Levitation_fu());
     const above_water = (is_flyer_m(data) || is_floater(data)) && !steed_aloft;
-    const was_above_water = oldmdat && (is_flyer_m(oldmdat) || is_floater(oldmdat)) && !steed_aloft;
-    const can_drown = !cant_drown(mflags1_of(data));
-    if (!above_water || can_drown) { // mon.c:5581-5591, hack.h:732-733 bits
-        mon.terrain_fallout |= (above_water ? 0 : 0x10000000) | (can_drown ? 0x20000000 : 0);
-        game.level.pending_terrain_effects = true;
-    }
-    return (!above_water && (!oldmdat || !!was_above_water))
-        || (can_drown && (!oldmdat || !!cant_drown(mflags1_of(oldmdat))));
+    // mon.c:5581-5591, hack.h:732-733 bits
+    mon.terrain_fallout |= (above_water ? 0 : NONFLYER_VS_LIQUID)
+        | (mflags1_of(data) & (M1_SWIM | M1_AMPHIBIOUS | M1_BREATHLESS) ? 0 : CANDROWN_VS_LIQUID);
+    game.level.pending_terrain_effects |= mon.terrain_fallout;
 }
 hooks.maybe_set_terrain_effects = maybe_set_terrain_effects;
 
 export async function terrain_effects() {
     for (const mon of fmonOrder()) {
-        if (!mon.terrain_fallout) continue;
-        if (!DEADMONSTER(mon)) await minliquid(mon);
+        if (mon.terrain_fallout && !DEADMONSTER(mon)) await minliquid(mon);
         mon.terrain_fallout = false;
     }
-    game.level.pending_terrain_effects = false;
+    game.level.pending_terrain_effects = 0;
 }
 
 /* guts of minliquid() */
@@ -783,8 +778,9 @@ async function minliquid_core(mtmp) {
     const inpool = is_pool(mtmp.mx, mtmp.my) && (!airborne || Is_waterlevel(game.u?.uz));
     const inlava = is_lava(mtmp.mx, mtmp.my) && !airborne;
     /* C ref: mon.c:980 flying/levitation keeps the steed out of the liquid */
-    if (mtmp === game.u?.usteed && !waterwall && (Flying_fu() || Levitation_fu()))
-        return 0;
+    if (mtmp === game.u?.usteed && !waterwall) {
+        if (Flying_fu() || Levitation_fu()) return 0;
+    }
     // C ref: mon.c:987 — gremlins split before the drowning/fleeing checks.
     if (ptr?.name === 'gremlin' && (inpool || typ === FOUNTAIN) && rn2(3)) {
         const { split_mon } = await import('./potion.js');
@@ -872,7 +868,8 @@ async function minliquid_core(mtmp) {
         // C ref: mon.c:1064 — most monsters drown in pools: mondied() with
         // mon_moving leaves a cadaver after corpse_chance()'s roll.
         const f1 = mflags1_of(ptr);
-        if ((waterwall || (f1 & M1_CLING) === 0) && !cant_drown(f1)) {
+        const cant_drown = (f1 & (M1_SWIM | M1_AMPHIBIOUS | M1_BREATHLESS)) !== 0;
+        if ((waterwall || (f1 & M1_CLING) === 0) && !cant_drown) {
             /* like hero with teleport intrinsic or spell, teleport away
                if possible */
             if ((f1 & M1_TPORT) !== 0) {
@@ -950,7 +947,7 @@ async function m_calcdistress(mtmp) {
 // DEADMONSTER *and* mon_offmap() monsters, and the second
 // half of that filter was missing here.  A monster that is in the level list but
 // off the map — MON_MIGRATING (muse.js mon_leave / dog.js migrate_to_level),
-// MON_LIMBO, MON_STILL_ARRIVING, MON_OFFMAP — was getting a full distress pass:
+// MON_LIMBO, MON_OFFMAP — was getting a full distress pass:
 // mon_regen() healed it, decide_to_shapeshift()/were_change() DREW RNG for it,
 // and its mblinded/mfrozen/mfleetim timers ticked down a turn early.  C gives it
 // none of that.  (The movement-reallocation loop in allmain.c:233 deliberately
@@ -1296,21 +1293,16 @@ export async function mon_break_armor(mon, polyspot) {
 // C ref: mon.c movemon_singlemon(mtmp) — drive one monster's move, returning
 // true if it still has movement points left after this action.
 async function movemon_singlemon(mtmp) {
-    // C ref: mon.c:1233 — one DEAD monster still gets a move: a vault guard
-    // parked at <0,0> whose temporary corridor is still on the map.  gd_move()
-    // is what tears that corridor down and finally clears isgd.  This test
-    // precedes both the DEADMONSTER() and the off-map returns below.
-    if (mtmp.isgd && !mtmp.mx && !(mtmp.mstate & MON_MIGRATING)) {
-        if ((game.moves || 0) > (mtmp.mlstmv || 0)) {
-            await (await import('./vault.js')).gd_move(mtmp);
-            mtmp.mlstmv = game.moves || 0;
+    /* mon.c:1233-1251 (9f7a9d2c8): dead or off-map monsters bank no movement */
+    if (DEADMONSTER(mtmp) || !(mtmp.mx > 0) || mon_offmap(mtmp)) {
+        mtmp.movement = 0;
+        // A parked guard can still need to tear down the temporary corridor.
+        if (mtmp.isgd && !mtmp.mx && !(mtmp.mstate & MON_MIGRATING)) {
+            if ((game.moves || 0) > (mtmp.mlstmv || 0)) {
+                await (await import('./vault.js')).gd_move(mtmp);
+                mtmp.mlstmv = game.moves || 0;
+            }
         }
-        mtmp.movement = 0;
-        return false;
-    }
-    /* mon.c:1239-1251 (9f7a9d2c8): dead or off-map monsters bank no movement */
-    if (DEADMONSTER(mtmp) || mtmp.mx == null || mtmp.mx <= 0 || mon_offmap(mtmp)) {
-        mtmp.movement = 0;
         return false;
     }
 
@@ -2381,7 +2373,7 @@ export function dealloc_monst(mon) {
 // 'mon' is leaving the level, either by migrating (relmon) or by dying
 // (m_detach).  Draws nothing itself; the unstuck() inside it can draw rnd(2).
 export async function mon_leaving_level(mon, defer_newsym = false) {
-    if (mon.terrain_fallout) mon.terrain_fallout = false;
+    mon.terrain_fallout = false;
     const mx = mon.mx, my = mon.my;
     const onmap = (isok(mx, my) && m_at(mx, my) === mon);
 
@@ -2593,8 +2585,7 @@ export async function lifesaved_monster(mtmp) {
     if (!lifesave && await (await import('./extensions.js')).extensionMonsterEvent('monster_lifesave', mtmp) === true) {
         mtmp.mcanmove = 1;
         mtmp.mfrozen = 0;
-        mtmp.mhpmax = Math.max(10, mtmp.mhpmax);
-        mtmp.mhp = mtmp.mhpmax;
+        mtmp.mhp = mtmp.mhpmax = Math.max(10, mtmp.mhpmax);
         return;
     }
     if (lifesave) {
@@ -2886,8 +2877,6 @@ export function set_ustuck(mtmp) {
     game.botl = true;
     if (game.disp) game.disp.botl = true;
     u.ustuck = mtmp;
-    if (u.ustuck_mid)
-        u.ustuck_mid = 0;
     if (!u.ustuck) {
         u.uswallow = 0;
         u.uswldtim = 0;

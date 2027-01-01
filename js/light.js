@@ -332,6 +332,22 @@ function delete_ls(ls) {
     }
 }
 
+// Blindness removes TEMP_LIT from the hero's view, not light from the map.
+// Light one row as vision_recalc() would, without rebuilding vision or
+// consuming a draw. While a recalculation is due, COULD_SEE is still that of
+// the hero's last position.
+export function mobile_light_at(x, y) {
+    const { ux, uy } = game.u, cs_rows = [];
+    cs_rows[y] = game.viz_array[y].map((seen, column) =>
+        game.vision_full_recalc ? clear_path(ux, uy, column, y) && COULD_SEE : seen & COULD_SEE);
+    // Only vision_recalc() may move the lights that #lightsources lists.
+    const lights = light_base();
+    game.level.light_base = lights.map(ls => ({ ...ls }));
+    do_light_sources(cs_rows);
+    game.level.light_base = lights;
+    return !!(cs_rows[y][x] & TEMP_LIT);
+}
+
 // C ref: light.c:168 do_light_sources(cs_rows) — mark locations temporarily lit
 // by mobile light sources.  cs_rows is the COULD_SEE bitmap vision_recalc() is
 // filling in (one row array per y).
@@ -464,7 +480,8 @@ export async function transient_light_cleanup() {
 
     let mtempcount = 0;
     for (const mon of fmon()) {
-        if (DEADMONSTER(mon) || (mon.isgd && !mon.mx)) continue;
+        if (DEADMONSTER(mon)) continue;
+        if (mon.isgd && !mon.mx) continue;
         if (mon.mtemplit) {
             mon.mtemplit = 0;
             ++mtempcount;

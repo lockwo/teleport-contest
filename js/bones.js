@@ -1,4 +1,3 @@
-import { mon_offmap } from './const.js';
 // bones.js — bones-file handling (death legacy levels) for the C->JS port.
 //
 // C ref: nethack-c/upstream/src/bones.c (NetHack 5.0).
@@ -31,6 +30,7 @@ import { depth as depth_of_level } from './hacklib.js';
 import { Is_special, ledger_no } from './dungeon.js';
 import { roles } from './role.js';
 import { MAGIC_PORTAL, VIBRATING_SQUARE, DELPHI, ROOMOFFSET, SHOPBASE, MAXNROFROOMS,
+         mon_offmap,
          Is_oracle_level, In_quest, OBJ_FLOOR, OBJ_CONTAINED, ONAME, has_oname, OMONST,
          DEFUNCT_MONSTER, NON_PM, MGIVENNAME, setMGIVENNAME, has_mgivenname,
          STAIRS, BR_STAIR, BR_NO_END1, BR_NO_END2, BR_PORTAL, NHF_BONESFILE } from './const.js';
@@ -40,6 +40,11 @@ import { msound_of, MS_LEADER, MS_NEMESIS, mflags2_of, is_undead_flag,
          M2_GREEDY, M2_JEWELS, M2_COLLECT, M2_MAGIC } from './monflags_data.js';
 import { can_carry, DEADMONSTER } from './mon.js';
 import { is_armed } from './monattk_data.js';
+import { delete_contents } from './shk.js';
+import { fobj, obj_attach_mid, NATIVE_OBJECT_COUNT, SLIME_MOLD } from './mkobj.js';
+import { NUMMONS } from './disprng.js';
+import { fruitadd } from './options.js';
+import { rest_engravings_fixup, reset_oattached_mids } from './restore.js';
 
 // ── small accessors that mirror the C globals/macros bones.c relies on ──
 
@@ -215,6 +220,7 @@ export async function getbones() {
     // Mid-game level changes already have a tty backing and must retain it.
     const atStartup = game.moves === 0;
     if (atStartup) game._screenBlank = true;
+    if (atStartup) game._statusClsBlank = true;
     try {
         const { y_n } = await import('./display.js');
 
@@ -242,12 +248,16 @@ export async function getbones() {
 
         // C ref: bones.c:760 — wizard "Unlink bones?" gate.  'n' (default) keeps
         // the file; 'y' deletes it.  Either way the bones stay loaded.
-        if (!is_wizard() || await y_n('Unlink bones?') !== 'n') {
-            if (storage.removeItem) {
-                storage.removeItem(key);
-                if (game.historyRequest !== undefined) (game.unlinkedBones ??= []).push([key, blob]);
-            } else if (is_wizard()) storage.setItem(key, '');
+        if (is_wizard()) {
+            if ((await y_n('Unlink bones?')) !== 'n') {
+                if (storage.removeItem) storage.removeItem(key);
+                else storage.setItem(key, '');
+            }
+        } else if (storage.removeItem) {
+            storage.removeItem(key);
         }
+        // undo puts a removed bones file back (undo.js History)
+        if (storage.getItem(key) === null) (game.unlinkedBones ??= []).push([key, blob]);
 
         // Commit the graft LAST (after both prompts) so the display kept showing
         // the departing level throughout — C's getlev swaps levl[][] here but the
@@ -314,7 +324,7 @@ export async function getbones() {
         // Medusa..Castle maze level without a downstair one.
         await bones_ghostly_fixup();
         // restore.c:1301-1304: reset_oattached_mids(ghostly), clear_id_mapping()
-        (await import('./restore.js')).reset_oattached_mids(true);
+        reset_oattached_mids(true);
         game.id_map = null;
 
         // C ref: bones.c getbones(): a bones monster whose species is extinct or
@@ -418,8 +428,8 @@ export function bones_key(uz) {
 // restobjchn()/restmon()'s `if (ghostly)` re-identification.  Returns the graft
 // bundle { level, stairs } without installing it (the caller defers that).
 async function bones_getlev(blob) {
-    const { deserializeGameState, rest_engravings_fixup } = await import('./restore.js');
-    const { next_ident, fobj } = await import('./mkobj.js');
+    const { deserializeGameState } = await import('./restore.js');
+    const { next_ident } = await import('./mkobj.js');
     const { rest_track } = await import('./track.js');
     const bundle = deserializeGameState(blob);
     const level = bundle.level || bundle;
@@ -482,6 +492,12 @@ async function bones_getlev(blob) {
     const stamp_obj = (o) => {
         if (!o) return;
         ids.set(o.o_id, o.o_id = next_ident());
+        // C ref: restore.c ghostfruit(): the dead hero's fruit keeps its name under an id of this game
+        if (o.otyp === SLIME_MOLD) {
+            let oldfruit = bundle.ffruit;
+            while (oldfruit && oldfruit.fid !== o.spe) oldfruit = oldfruit.nextf;
+            if (oldfruit) o.spe = fruitadd(oldfruit.fname, null, false);
+        }
         if (Array.isArray(o.cobj)) for (const c of o.cobj) stamp_obj(c);
     };
     // restmonchn() walks the saved fmon chain head (newest) first: the reverse
@@ -523,7 +539,6 @@ async function bones_getlev(blob) {
         const deps = {
             O: { objects, FOOD_CLASS },
             obj_extract_self, dealloc_obj, free_oname, free_omonst, set_corpsenm,
-            delete_contents: (await import('./shk.js')).delete_contents,
             exist_artifact, artifact_exists, cant_revive, is_quest_artifact, ONAME_BONES,
             /* bones.c sanitize_name(ONAME(otmp)): in place */
             sanitize_name: (o) => setONAME(o, sanitize_name(ONAME(o))),
@@ -573,23 +588,13 @@ async function bones_getlev(blob) {
 // not on the hot path.
 export function can_make_bones() {
     if (!bones_enabled()) return false;       // C: if (!flags.bones) return FALSE;
-    const ext = game.extensions;
-    if (ext?.objects.length || ext?.monsters.length) {
-        const objectTypes = new Set(ext.objects.map(type => type.otyp));
-        const species = new Set(ext.monsters.map(type => type.pmidx));
-        const customMonster = m => m && (species.has(m.mnum) || species.has(m.data?.pmidx)
-            || species.has(m.cham) || customItems(m.minvent));
-        const customItem = o => o && (objectTypes.has(o.otyp) || species.has(o.corpsenm)
-            || customMonster(o.oextra?.omonst) || customItems(o.cobj));
-        function customItems(items) {
-            if (Array.isArray(items)) return items.some(customItem);
-            for (let o = items; o; o = o.nobj) if (customItem(o)) return true;
-            return false;
-        }
-        if (customItems(game.invent ?? game.gi?.invent ?? game.u?.invent) || customItems(game.level?.objects)
-            || customItems(game.level?.buriedobjlist) || game.level?.monsters?.some(m =>
-                !DEADMONSTER(m) && customMonster(m))) return false;
-    }
+    // No bones with a module's types, which are numbered after the native ones.
+    // set_mon_data() keeps mnum equal to data's index, and every list is an array
+    const customType = thing => thing && (thing.otyp >= NATIVE_OBJECT_COUNT
+        || [thing.corpsenm, thing.mnum, thing.cham].some(species => species >= NUMMONS)
+        || [thing.oextra?.omonst, thing.cobj, thing.minvent].flat().some(customType));
+    if ([game.invent, game.level.objects, game.level.buriedobjlist].flat().some(customType)
+        || game.level.monsters.some(m => !DEADMONSTER(m) && customType(m))) return false;
     const uz = game.u?.uz;
 
     // C: if (ledger_no(&u.uz) <= 0 || ledger_no(&u.uz) > maxledgerno())
@@ -910,7 +915,7 @@ export async function savebones(how = 0, corpse = null) {
                 mongets(mtmp, MUMMY_WRAPPING);
             (await import('./worn.js')).m_dowear(mtmp, true);
         } else if (corpse) {
-            (await import('./mkobj.js')).obj_attach_mid(corpse, mtmp.m_id);
+            obj_attach_mid(corpse, mtmp.m_id);
         }
         } /* !LEAVESTATUE */
         if (mtmp) {
@@ -953,7 +958,6 @@ export async function savebones(how = 0, corpse = null) {
             O,
             obj_extract_self: inv.obj_extract_self,
             dealloc_obj: mk.dealloc_obj,
-            delete_contents: (await import('./shk.js')).delete_contents,
             free_oname: (await import('./do_name.js')).free_oname,
             free_omonst: mk.free_omonst,
             set_corpsenm: mk.set_corpsenm,
@@ -1006,7 +1010,8 @@ export async function savebones(how = 0, corpse = null) {
                     loc.seenv = 0;
                     loc.waslit = 0;
                     loc.glyph_symidx = -1;
-                    loc.remembered_glyph = loc.glyph = undefined;
+                    loc.remembered_glyph = undefined;
+                    loc.glyph = undefined;
                     loc.disp_ch = ' ';
                     loc.disp_warning = false;
                     loc.disp_monster = false;
@@ -1073,6 +1078,7 @@ export async function savebones(how = 0, corpse = null) {
             updest: g.updest, dndest: g.dndest,
             exclusion_zones: g.exclusion_zones, lastseentyp: g.lastseentyp,
             billobjs: g.billobjs, regions: g.regions, regionTimestamp: g.moves ?? 0,
+            ffruit: g.ffruit,
         }));
     } catch { /* bones write is best-effort; never break the death sequence */ }
 }
@@ -1155,7 +1161,7 @@ export async function resetobjs(ochain, restore, deps = {}) {
         if (otmp.in_use) {
             /* a bag of holding that was blowing up when the hero died
                takes what it still holds with it */
-            if (otmp.cobj?.length) deps.delete_contents?.(otmp);
+            delete_contents(otmp);
             deps.obj_extract_self?.(otmp);
             deps.dealloc_obj?.(otmp);
             continue;

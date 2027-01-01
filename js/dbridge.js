@@ -125,6 +125,7 @@ export function find_drawbridge(x, y) {
 
 // C ref: dbridge.c:210 get_wall_for_db(&x, &y) — the portcullis square of the
 // drawbridge at <x,y>.
+export { get_wall_for_db };
 function get_wall_for_db(x, y) {
     switch ((levl(x, y)?.drawbridgemask | 0) & DB_DIR) {
     case DB_NORTH: y--; break;

@@ -4,13 +4,14 @@
 import { game } from '../gstate.js';
 import { CHEST } from '../mkobj.js';
 import { STATUE } from '../mkobj.js';
+import { delete_contents } from '../shk.js';
 import {
+    splev_object_at,
     bigrm_load_map, lspo_region, quest_create_monster, quest_create_object,
     quest_drop_default_invent, quest_end_moninvent, quest_place_stair, quest_region_light,
     quest_register_branch, quest_set_door,
     reset_xystart_size,
 } from '../sp_lev.js';
-import { splev_object_at } from '../sp_lev.js';
 import {
     S_CENTAUR, S_SPIDER, quest_align_shuffle, quest_finalize,
     quest_level_init_fill, quest_monster, quest_trap,
@@ -108,22 +109,22 @@ export async function makemaz_tou_strt() {
         const guides = [[29, 3], [32, 4], [35, 2], [38, 3], [45, 3], [48, 2],
                         [49, 4], [51, 3], [57, 3], [62, 4], [66, 4]];
         for (const [gx2, gy2] of guides) quest_create_monster('guide', gx2, gy2, null);
-        quest_monster({ name: 'watchman', mx: 35, my: 8, givenName: 'Sergeant Colon', female: 0 });
-        quest_monster({ name: 'watchman', mx: 36, my: 8, givenName: 'Corporal Nobbs', female: 0 });
+        for (const [mx, givenName] of [[35, 'Sergeant Colon'], [36, 'Corporal Nobbs']])
+            quest_monster({ name: 'watchman', mx, my: 8, givenName, female: 0 });
         quest_create_monster('giant eel', 62, 12, null);
         quest_create_monster('piranha', 47, 10, null);
         quest_create_monster('piranha', 29, 11, null);
         quest_create_monster('kraken', 34, 9, null);
         quest_create_monster('kraken', 37, 9, null);
-        quest_monster({ name: 'barbarian', peaceful: 1, givenName: 'Bravd', female: 0, keep_default_invent: false });
-        quest_monster({ name: 'rogue', peaceful: 1, givenName: 'the Weasel', female: 0, keep_default_invent: false });
-        quest_monster({ name: 'werewolf', peaceful: 1, givenName: 'Angua', female: 1 });
-        quest_monster({ name: 'rock troll', peaceful: 1, givenName: 'Detritus', female: 0 });
-        const { delete_contents } = await import('../shk.js');
-        for (const [x, y] of [[34, 8], [37, 8], [34, 10], [37, 10]]) {
-            const statue = splev_object_at({ otyp: STATUE, montype: 'wumpus', historic: 1 }, x, y);
-            if (statue) delete_contents(statue);
-        }
+        for (const [name, givenName, female = 0, keep_default_invent] of [
+            ['barbarian', 'Bravd', 0, false],
+            ['rogue', 'the Weasel', 0, false],
+            ['werewolf', 'Angua', 1],
+            ['rock troll', 'Detritus'],
+        ]) quest_monster({ name, givenName, female, keep_default_invent, peaceful: 1 });
+        for (const y of [8, 10])
+            for (const x of [34, 37])
+                delete_contents(splev_object_at({ otyp: STATUE, montype: 'wumpus', historic: 1 }, x, y));
         for (let i = 0; i < 9; i++) await quest_trap();
     } finally {
         g._quest_gen = false;

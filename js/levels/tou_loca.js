@@ -4,10 +4,10 @@
 import { ROOM } from '../const.js';
 import { game } from '../gstate.js';
 import {
+    percent,
     bigrm_load_map, gx, gy, lspo_region, quest_place_stair, quest_region_light,
     quest_rndcoord, quest_set_door, reset_xystart_size,
 } from '../sp_lev.js';
-import { percent } from '../sp_lev.js';
 import { quest_named_object_at, quest_object_rnd } from './quest_common.js';
 import {
     S_SPIDER, quest_align_shuffle, quest_finalize, quest_level_init_fill,
@@ -168,9 +168,8 @@ export async function makemaz_tou_loca() {
             ['dwarf', 'Cheery', 1],
             ['clay golem', 'Dorfl'],
             ['clay golem', 'Gladys', 1],
-        ]) {
+        ])
             if (percent(10)) quest_monster({ name, givenName, female, keep_default_invent, peaceful: 1 });
-        }
     } finally {
         g._quest_gen = false;
         g._full_mon_gen = false;

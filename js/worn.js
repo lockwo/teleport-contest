@@ -75,7 +75,7 @@ export const ARM_SUIT = 0, ARM_SHIELD = 1, ARM_HELM = 2, ARM_GLOVES = 3,
 // all three are tabulated here over the whole armour range 89..172.  Order is
 // [otyp, a_ac, oc_armcat, oc_delay]; the a_ac column agrees with all 15
 // hand-derived entries in makemon.js's MERC_A_AC and the delay column with
-// invent.js's ARMOR_OC_DELAY.
+// objects.h's oc_delay (invent.js armor_delay()).
 const ARMOR_TABLE = [
     // helmets (ARM_HELM)
     [89, 1, 2, 1], [90, 1, 2, 1], [91, 2, 2, 1], [92, 0, 2, 0],
@@ -111,17 +111,19 @@ const ARMOR_TABLE = [
     [171, 1, 4, 2], [172, 1, 4, 2],
 ];
 const A_AC = new Map(), ARMCAT = new Map(), ARM_DELAY = new Map();
+// extensions.js gives a module's object type its prototype's row in each of these.
+export const ARMOR_ROWS = [A_AC, ARMCAT, ARM_DELAY];
 for (const [otyp, aac, cat, dly] of ARMOR_TABLE) {
     A_AC.set(otyp, aac); ARMCAT.set(otyp, cat); ARM_DELAY.set(otyp, dly);
 }
 
 // C ref: objects[otyp].a_ac.  0 for anything that is not armour.
-export function a_ac(otyp) { return A_AC.get(objects[otyp]?.mod_like ?? otyp) ?? 0; }
+export function a_ac(otyp) { return A_AC.get(otyp) ?? 0; }
 // C ref: objects[otyp].oc_armcat.  -1 (no category) for anything not armour.
-export function oc_armcat(otyp) { return ARMCAT.get(objects[otyp]?.mod_like ?? otyp) ?? -1; }
+export function oc_armcat(otyp) { return ARMCAT.has(otyp) ? ARMCAT.get(otyp) : -1; }
 // C ref: objects[otyp].oc_delay for ARMOR_CLASS — the donning/doffing turns
 // m_dowear_type charges a monster outside creation.
-function armor_delay(otyp) { return ARM_DELAY.get(objects[otyp]?.mod_like ?? otyp) ?? 0; }
+export function armor_delay(otyp) { return ARM_DELAY.get(otyp) ?? 0; }
 
 function is_armor(obj) {
     return !!obj && (obj.oclass ?? objects[obj.otyp]?.oclass) === ARMOR_CLASS;
@@ -255,8 +257,9 @@ const BIMANUAL = new Set([
 ]);
 function bimanual(o) {
     const cls = o?.oclass ?? objects[o?.otyp]?.oclass;
-    return (cls === WEAPON_CLASS || cls === TOOL_CLASS)
-        && BIMANUAL.has(objects[o?.otyp]?.mod_like ?? o?.otyp);
+    const prototype = objects[o?.otyp]?.mod_like;
+    if (prototype) return BIMANUAL.has(prototype);
+    return (cls === WEAPON_CLASS || cls === TOOL_CLASS) && BIMANUAL.has(o?.otyp);
 }
 
 const MUMMY_WRAPPING = 138, SPEED_BOOTS = 166, HELM_OF_OPPOSITE_ALIGNMENT = 99,
@@ -570,13 +573,9 @@ export function m_dowear(mon, creation) {
 }
 
 
-// ═══════════════════════════════════════════════════════════════════════════
-// worn.c completion — the nine routines coverage.mjs --file=worn.c listed as
-// missing.  All of them are RNG-free; the block is inert (nothing above calls
-// into it) and does not alter the canonical find_mac() above.  The W_* bits
-// below come from js/const.js, the same
-// spelling this file already used ([[worn-mask-remap-collision]]).
-// ═══════════════════════════════════════════════════════════════════════════
+// C ref: worn.c setworn(). Merged scales share the suit bit but occupy
+// uskin, outside worn[], and confer no worn properties.
+export const is_embedded_skin = (mask) => (mask & W_ARM) && (mask & I_SPECIAL);
 
 // C ref: worn.c:14 worn[] — every hero worn/wielded slot, in C's exact order,
 // with the slot mask and the "for failing sanity check's feedback" name.  C
@@ -602,6 +601,7 @@ const worn_table = [
     { w_mask: W_BALL,    key: 'uball',     on: 'u',    w_what: 'chained ball' },
     { w_mask: W_CHAIN,   key: 'uchain',    on: 'u',    w_what: 'attached chain' },
 ];
+export { bimanual, worn_table };
 function worn_slot_owner(row) { return row.on === 'u' ? game.u : game; }
 function worn_slot_read(row) { return worn_slot_owner(row)?.[row.key] ?? null; }
 function worn_slot_write(row, val) {

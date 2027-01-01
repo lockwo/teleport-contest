@@ -12,7 +12,6 @@
 import { acurr_eff } from './attrib.js';
 import { game } from './gstate.js';
 import { pline, hold_botl_con } from './display.js';
-import { flush_sting_effects } from './display.js';
 import { rnd } from './rng.js';
 import {
     update_inventory, is_plural, bimanual, otense, yobjnam, Yobjnam2, Yname2, body_part, setuswapwep, freeinv, carried,
@@ -275,7 +274,6 @@ export async function setuwep(obj, deps = {}) {
     /* worn.c setworn() -> set_artifact_intrinsic() -> make_hallucinated():
        Grayswandir's redraw/message runs before the Ogresmasher/Sunsword lines */
     await flush_hallucination_transitions();
-    await flush_sting_effects();
     /* handle Ogresmasher before Sunsword; even though they can't be happening
        at the same time, botl flag update should come before pline message */
     if (game.uwep === obj
@@ -340,7 +338,6 @@ export async function uwepgone(deps = {}) {
         hold_botl_con();                /* no disp.botl here: Ogresmasher's Con lingers */
         setuwep_slot(null);             /* setworn(0, W_WEP) */
         await flush_hallucination_transitions();
-        await flush_sting_effects();
         game.unweapon = true;
         update_inventory();
     }

@@ -16,11 +16,11 @@
 import { ledger_no } from './dungeon.js';
 import { rn2 } from './rng.js';
 import {
+    NATIVE_OBJECT_COUNT,
     objects, GemStone, MAXOCLASSES, WEAPON_CLASS, ARMOR_CLASS, COIN_CLASS, GEM_CLASS,
     AMULET_CLASS, POTION_CLASS, RING_CLASS, SCROLL_CLASS,
     SPBOOK_CLASS, WAND_CLASS, VENOM_CLASS,
 } from './mkobj.js';
-import { NATIVE_OBJECT_COUNT } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { game, hooks } from './gstate.js';
 import { undo_roots } from './undo.js';
@@ -136,7 +136,8 @@ function seedAppearance() {
         DECLARED_TOUGH = objects.map((o) => o?.oc_tough ?? 0);
         DECLARED_MATERIAL = objects.map((o) => o?.material ?? 0);
     }
-    for (let i = 0; i < NATIVE_OBJECT_COUNT; i++) {
+    for (let i = 0; i < objects.length; i++) {
+        if (i >= NATIVE_OBJECT_COUNT) break; // module rows keep their own values
         const o = objects[i];
         if (!o) continue;
         o.oc_descr_idx = o.oc_name_idx = i;
@@ -211,10 +212,11 @@ function seedAppearance() {
 function computeBases() {
     const bases = new Array(MAXOCLASSES + 2).fill(0);
     let first = MAXOCLASSES;
+    // o_init.c:170 stops at NUM_OBJECTS. Module rows are in no class run.
     while (first < NATIVE_OBJECT_COUNT) {
         const oclass = objects[first]?.oclass;
         let last = first + 1;
-        while (last < NATIVE_OBJECT_COUNT && objects[last]?.oclass === oclass) last++;
+        while (last < objects.length && objects[last]?.oclass === oclass) last++;
         if (oclass != null) bases[oclass] = first;
         first = last;
     }
@@ -1509,6 +1511,7 @@ export async function doclassdisco() {
         }
         break;
     }
+    if (c === 'a' && ct) tmpwin.lines[0].attr = disco_menu_heading_attr(); // both lists begin with their title
     if (ct)
         await display_nhwindow(tmpwin, true);
     await destroy_nhwindow(tmpwin);
@@ -1642,7 +1645,7 @@ async function display_nhwindow(win, _blocking) {
     const perPage = rows - 1;
     const { tty_putstr_text } = await import('./pager.js');
     const lines = [];
-    for (const s of win.lines) tty_putstr_text(lines, { text: s });
+    for (const s of win.lines) tty_putstr_text(lines, s);
     const pages = [];
     for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
     if (!pages.length) pages.push([]);
@@ -1691,6 +1694,8 @@ async function disco_menu_style() {
 }
 // C ref: flag.h iflags.menu_headings.attr — ATR_INVERSE by default.
 function disco_menu_heading_attr() { return menuHeadAttr(); }
+// C ref: artifact.c disp_artifact_discoveries() and dump_artifact_info() give
+// their first line, "Artifacts", the menu heading attribute.
 // C ref: objclass.h def_char_to_objclass(sym) — scan def_oc_syms for the symbol,
 // returning MAXOCLASSES when it names no class.  js/invent.js:1281,
 // js/options.js:1570 and js/readobjnam.js:87 each keep a private copy.

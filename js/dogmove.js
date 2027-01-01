@@ -574,7 +574,7 @@ function heroInvent() {
 // is append-ordered.
 function nearMagicPortal() {
     const u = game.u;
-    for (const t of (game.level?.traps || []).toReversed()) {
+    for (const t of game.level.traps.toReversed()) {
         if (t.ttyp === MAGIC_PORTAL) {
             // distu(t.tx,t.ty) <= 2 (the first magic portal found ends the scan).
             return dist2(t.tx, t.ty, u.ux, u.uy) <= 2;
@@ -993,12 +993,13 @@ export async function mdrop_obj(mtmp, obj, verbosely) {
     // dropped item with a duplicate stack already on the tile, so fobj scans
     // (dog_goal's dogfood() obj_resists rn2(100)) see one object, as in C.
     const { flooreffects } = await import('./do.js');
-    const objcopy = unwornmask ? { ...obj } : null;
+    // Extrinsics only need the type if the floor destroys the object.
+    const { otyp } = obj;
     if (!await flooreffects(obj, omx, omy, 'fall')) {
         place_object(obj, omx, omy);
         stackobj(obj);
     } else if (unwornmask) {
-        obj = objcopy;
+        obj = { otyp };
     }
     // C ref: steal.c:846 — do this last, after placing obj on the floor;
     // removing a steed's saddle throws the rider.

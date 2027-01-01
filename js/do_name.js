@@ -18,7 +18,6 @@ import { BOGUSMON_B64 } from './bogusmon_data.js';
 import { monster_by_pmidx, name_to_pmidx, pmname_of_pmidx,
          MGEND_MALE, MGEND_FEMALE, MGEND_NEUTRAL } from './makemon.js';
 import { mflags2_of, M2_PNAME, msound_of } from './monflags_data.js';
-import { MS_ANIMAL } from './monflags_data.js';
 import { objects, SIR_TERRY_NOVELS } from './mkobj.js';
 import { m_at } from './display.js';
 import { Hallucination_u } from './display.js';
@@ -434,6 +433,7 @@ export function christen_monst(mtmp, name) {
 
 // C ref: monst.h / youprop.h readers used by do_mgivenname().
 const G_UNIQ = 0x1000;          // mkobj.h / monflag.h G_UNIQ
+const MS_ANIMAL = 17;
 function Deaf_dn() { return Deaf_hero(); }
 // C ref: monst.h helpless(mon) — asleep, paralyzed/frozen or not yet arrived.
 function helpless_dn(mon) {
@@ -530,7 +530,7 @@ export async function do_mgivenname() {
 // C ref: hack.h isok(x, y).
 function isok_dn(x, y) { return x >= 1 && x <= 79 && y >= 0 && y <= 20; }
 // C ref: monst.h M_AP_TYPE(mon).
-function M_AP_TYPE_dn(mon) { return (mon?.m_ap_type | 0) & 7; }
+function M_AP_TYPE_dn(mon) { return mon?.m_ap_type & 7; }
 
 // ── hallucination generators ──
 // C ref: do_name.c:1441 hcolors[] — 71 entries; SIZE() is the modulus of the

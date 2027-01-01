@@ -16,15 +16,14 @@
 import { game, register_process_static } from './gstate.js';
 import { rn2, rnd } from './rng.js';
 import {
+    MM_NOCOUNTBIRTH,
     COLNO, ROWNO, STONE, VWALL, HWALL, DBWALL, TREE, SDOOR, POOL, MOAT, WATER,
     LAVAPOOL, LAVAWALL, IRONBARS, DOOR, CORR, ROOM, STAIRS, FOUNTAIN, THRONE, ALTAR, ICE,
     MAX_TYPE, INVALID_TYPE, NO_ROOM, D_NODOOR, D_BROKEN, D_ISOPEN, D_CLOSED, D_LOCKED,
     W_NONDIGGABLE, LA_DOWN, ENGRAVE, BURN, NON_PM, SPACE_POS,
     MAGIC_PORTAL, WEB, TRAPDOOR, SQKY_BOARD, SLP_GAS_TRAP, OBJ_FLOOR, STRAT_WAITFORU } from './const.js';
-import { MM_NOCOUNTBIRTH } from './const.js';
 import { GameMap } from './game.js';
 import { wallification, set_wall_state, mkstairs } from './mklev.js';
-import { bound_digging } from './mklev.js';
 import { objects, mksobj, mksobj_at, next_ident, blessorcurse, curse, set_corpsenm, BOULDER, KELP_FROND, add_to_container, weight, CORPSE, STATUE, EGG, TIN, FIGURINE } from './mkobj.js';
 import { name_to_pmidx, monster_by_pmidx, makemon, set_malign } from './makemon.js';
 import { make_engr_at } from './engrave.js';
@@ -161,7 +160,8 @@ function regionLit(cx1, cy1, cx2, cy2, lit) {
 // C ref: sp_lev.c:3957 lspo_engraving() passes engraving time 0L.
 function engrave(cx, cy, type, text) {
     const { x, y } = A(cx, cy);
-    const ep = make_engr_at(x, y, text, text, 0, type);
+    const ep = make_engr_at(x, y, text, text, game.moves ?? 1, type);
+    if (ep) ep.engr_time = 0;
     if (ep) ep.nowipeout = true;
 }
 
@@ -332,7 +332,7 @@ function runTutProgram() {
     tut_ctrl_key = null; // reset the tut_key_help state for this level build
 
     // des.level_init({ style="solidfill", fg=" " }); — solidfill already filled
-    // by clear (STONE).  The lit roll is consumed in genTutorialLevel() before
+    // by clear (STONE).  The lit roll is consumed in makemaz_tutorial() before
     // this runs (splev_initlev), matching the trace position.
 
     setTerrain(lvl);
@@ -348,7 +348,8 @@ function runTutProgram() {
     // svd.dndest; goto_level()/u_on_rndspot() later place the hero there.
     {
         const p = A(9, 3);
-        const rgn = { lx: p.x, ly: p.y, hx: p.x, hy: p.y, nlx: -1, nly: -1, nhx: -1, nhy: -1 };
+        const rgn = { lx: p.x, ly: p.y, hx: p.x, hy: p.y, nlx: 0, nly: 0, nhx: 0, nhy: 0 };
+        Object.assign(rgn, { nlx: -1, nly: -1, nhx: -1, nhy: -1 }); // no exclude (sp_lev.c:5450)
         game.updest = { ...rgn };
         game.dndest = { ...rgn };
     }
@@ -647,29 +648,13 @@ function tutSolidfillLit(lvl, lit) {
         }
 }
 
-function buildTutorialLevel(lvl, viaGoto) {
+function buildTutorialLevel(lvl) {
     ORG_X = ORG_Y = OFF;
     // splev_initlev solidfill: linit->lit = rn2(2) (BOOL_RANDOM), then
     // lvlfill_solid() lights (or not) every square x 2..78, y 0..20.
     tutSolidfillLit(lvl, rn2(2));
 
     runTutProgram();
-
-    if (viaGoto) {
-        // C ref: mklev.c level_finalize_topology() -> bound_digging(), then the
-        // mineralize() kelp scan.
-        bound_digging();
-        // The map has one 'W' water cell (Lua {2,13}); C scans the two
-        // POOL/WATER pools.
-        for (let x = 2; x < COLNO - 2; x++)
-            for (let y = 1; y < ROWNO - 1; y++) {
-                const typ = lvl.at(x, y)?.typ;
-                if (((typ === POOL || typ === WATER) && !rn2(10))
-                    || (typ === MOAT && !rn2(30)))
-                    mksobj_at(KELP_FROND, x, y, true, false);
-            }
-        rn2(1); rn2(1);     // place_lregion teleport_region (mkmaze.c:396,397)
-    }
 
     // C ref: lspo_finalize_level -> wallification(1,0,COLNO-1,ROWNO-1) then
     // level_finalize_topology -> set_wall_state().  No PRNG; converts the flat
@@ -753,63 +738,13 @@ function setTutorialLevelFlags(lvl) {
     lvl.flags.noteleport = false;
 }
 
-// ── Build the tut-1 level into a fresh GameMap, consuming the full PRNG
-//    sequence C generates at the tutorial-yes step. Returns the new level. ──
-export function genTutorialLevel() {
-    // C ref: mklev.c:1582 mklev() — init_mapseen(&u.uz) for the new level, which
-    // also wipes the shared svl.lastseentyp[][] (the caller must already have
-    // kept the departing level's array, see do_tutorial_goto()).
-    init_mapseen(game.u.uz);
-    // getbones() inside mklev() (rn2(3)).
-    getbones();
-    // nhlib.lua align shuffle (rn2(3),rn2(2)) on lua prelude load.
-    nhlibAlignShuffle();
-
-    // Build the tutorial level into a fresh GameMap WITHOUT disturbing the
-    // currently-displayed level (game.level): the des.* helpers operate on
-    // game.level, so we temporarily point it at the new map during generation
-    // and restore the previous level afterwards.  The caller swaps it in for
-    // real at the --More-- acknowledgement.
-    const prevLevel = game.level;
-    const prevFmon = game.fmon;
-    const prevInMklev = game.in_mklev;
-    // C: clear_level_structures() -> stairway_free_all(): the new level's stair
-    // list starts empty and must not inherit the level being left.
-    const prevStairs = game.stairs;
-    // C: goto_level() saves the departing level's svu.updest/svd.dndest before mklev() sets the tutorial's
-    const prevDests = [game.updest, game.dndest];
-    game.stairs = null;
-    const lvl = new GameMap();
-    setTutorialLevelFlags(lvl);
-    game.level = lvl;
-    game.fmon = null;
-    // C: gi.in_mklev is TRUE throughout makemaz/load_special — this gates
-    // mkobj_erosions (may_generate_eroded) and the mktrap victim roll.
-    game.in_mklev = true;
-
-    buildTutorialLevel(lvl, true);
-
-    // Restore the previously-displayed level; stash the tutorial level for the
-    // deferred enter.
-    game.level = prevLevel;
-    game.fmon = prevFmon;
-    game.in_mklev = prevInMklev;
-    game._tutorial_stairs = game.stairs;
-    game.stairs = prevStairs;
-    game._tutorial_level = lvl;
-    game._tutorial_dests = [game.updest, game.dndest];
-    [game.updest, game.dndest] = prevDests;
-    return lvl;
-}
-
 // C ref: mklev.c makelevel() -> makemaz("tut-1") -> sp_lev.c load_special().
-// The in-place builder for a level REPLACING the current one (wizard-mode
-// #wizmakemap while in the tutorial): mklev() has already drawn getbones(), and
-// makelevel() has cleared game.level into a fresh GameMap with in_mklev set.
-// The kelp scan and hero placement draws that genTutorialLevel() makes inline
-// come later here, from mineralize() and makemap_prepost()'s u_on_rndspot().
+// mklev() has already drawn getbones(), and makelevel() has cleared game.level
+// into a fresh GameMap with in_mklev set.  The kelp scan comes later, from
+// mineralize(), and the hero placement draws from goto_level()'s (or
+// makemap_prepost()'s) u_on_rndspot().
 export function makemaz_tutorial() {
     nhlibAlignShuffle();
     setTutorialLevelFlags(game.level);
-    buildTutorialLevel(game.level, false);
+    buildTutorialLevel(game.level);
 }

@@ -7,12 +7,12 @@
 // RNG each one consumes is annotated with its C callsite.
 
 import {
+    ONAME_LEVEL_DEF,
     A_NEUTRAL, ENGRAVE, G_EXTINCT, G_GONE, G_UNIQ, LADDER, NO_TRAP, ROCKTRAP,
     STAIRS, WEB,
 } from '../const.js';
 import { des_engraving_at } from '../engrave.js';
 import { game } from '../gstate.js';
-import { artilist } from '../artifact.js';
 import { oname_assign } from '../artifact.js';
 import { makemon, mkclass, mm_mon_at, monster_by_pmidx,
     mongets_pub, name_to_pmidx, set_malign
@@ -27,8 +27,6 @@ import {
     Align2amask_noncoalignment, LOC_DRY, pm_to_humidity, q_absx, q_absy,
     splev_find_montype, splev_get_location_rnd, splev_traptype_rnd,
 } from '../sp_lev.js';
-import { setONAME } from '../const.js';
-import { ONAME_LEVEL_DEF } from '../const.js';
 
 // C ref: monflags.h G_NOGEN — mkclass()'s "ignore the never-generate flag" arg.
 const G_NOGEN = 0x0200;

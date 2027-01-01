@@ -49,7 +49,8 @@ import { find_misc, use_misc, searches_for_item, find_offensive,
     use_offensive as muse_use_offensive } from './muse.js';
 import {
     COLNO, ROWNO, MTSZ, BOLT_LIM, DOOR, ROOM, D_CLOSED, D_LOCKED, D_BROKEN,
-    D_ISOPEN, D_NODOOR, D_TRAPPED, D_WARNED,
+    D_ISOPEN, D_NODOOR, D_TRAPPED,
+    D_WARNED,
     IS_OBSTRUCTED, IS_DOOR, IS_POOL, IS_LAVA, isok, OBJ_AT, is_pit,
     IS_STWALL, IS_WALL, IS_TREE, IS_ROOM, W_NONPASSWALL, ALLOW_DIG,
     ARROW_TRAP, DART_TRAP, ROCKTRAP, SQKY_BOARD, BEAR_TRAP, LANDMINE,
@@ -73,7 +74,6 @@ import {
     Is_botlevel, Is_stronghold, MIGR_RANDOM, MON_FLOOR, EMIN, A_LAWFUL, NC_SHOW_MSG, G_GENOD,
     is_ice
 } from './const.js';
-import { mon_offmap, clear_flags, In_sokoban } from './const.js';
 import { phase_of_the_moon, NEW_MOON, night, midnight } from './calendar.js';
 import { Amonnam as Amonnam_dn, mhis, mhim, y_monnam, YMonnam, hliquid, Adjmonnam } from './do_name.js';
 import { quest_talk, com_pager, quest_stat_check, angry_guards } from './questpgr.js';
@@ -160,6 +160,7 @@ import { Monnam, mon_nam, canspotmon, make_corpse, dmgval,
     setmangry, is_blunt_weapon_uh } from './uhitm.js';
 import { is_flimsy } from './mkobj.js';
 import { NATTK, M_ATTK_MISS, M_ATTK_HIT, M_ATTK_AGR_DIED, M_ATTK_AGR_DONE, M_ATTK_DEF_DIED, M_AP_TYPE, SLT_ENCUMBER, FORCETRAP, FORCEBUNGLE, Unaware,
+    mon_offmap, In_sokoban,
     M_POISONGAS_OK, M_POISONGAS_MINOR, M_POISONGAS_BAD, HURTLING } from './const.js';
 import { visible_region_at as visible_region_at_mf, region_is_poisoncloud } from './region.js';
 import { wipe_engr_at, engr_at, sengr_at } from './engrave.js';
@@ -2015,20 +2016,6 @@ function hideunder_decide(mtmp) {
     return { undetected, seenmon, seenobj, seenlocomo };
 }
 
-// restore.c getlev() rechecks hiders after reading the floor. Stored
-// levels are also read during a save. Scope the synchronous decision to
-// the level being loaded, without drawing it over the current one.
-function restore_monster_cover(mon, level) {
-    if (mon === game.u?.usteed || !hides_under_pm(mon.data)) return;
-    const current = game.level;
-    try {
-        game.level = level;
-        mon.mundetected = Number(hideunder_decide(mon).undetected);
-    } finally {
-        game.level = current;
-    }
-}
-
 // Commit the decision and publish the glyph only when hiding changed.
 // A caller announcing the change may already have stored the new flag.
 function hideunder_settle(mtmp, d, oldUndetected = mtmp.mundetected) {
@@ -2093,7 +2080,16 @@ function hideunder_hero_decide() {
     return undetected;
 }
 hooks.hideunder = hideunder;
-hooks.restore_monster_cover = restore_monster_cover;
+// restore.c getlev() rechecks hiders after reading the floor. Stored
+// levels are also read during a save. Scope the synchronous decision to
+// the level being loaded, without drawing it over the current one.
+hooks.restore_monster_cover = (mon, level) => {
+    if (!hides_under_pm(mon.data)) return;
+    const current = game.level;
+    game.level = level;
+    mon.mundetected = Number(hideunder_decide(mon).undetected);
+    game.level = current;
+};
 hooks.maybe_unhide_at = maybe_unhide_at;
 
 // C ref: trap.c floor_trigger(ttyp) — traps that only fire on a creature
@@ -3403,16 +3399,28 @@ function m_easy_escape_pit(mtmp) {
 // opens a door.") or hears it ("You hear a door open."). A D_TRAPPED door
 // runs mb_trapped() instead (rnd(15) damage, can kill the opener -> MMOVE_DIED).
 // UnblockDoor's recalc_block_point() step below is load-bearing — see its comment.
+// Local versions of the three message routines for what mon does to its door;
+// action() names it when a message is shown.
+// You_see and You_hear add their sensory prefix before calling replace.
+function monsterDoorText(mon, action) {
+    const replace = message => extensionDoorMessage(mon.mx, mon.my, action(), 'monster', message);
+    return {
+        emitU: async (message, target) => emitU(await replace(message), target),
+        You_see: message => You_see(message, replace),
+        You_hear: message => You_hear(message, replace),
+    };
+}
+
 // C ref: monmove.c mb_trapped(mtmp, canseeit) — the monster set off a door
 // trap. Returns TRUE when it dies. rnd(15) is drawn unconditionally, so
 // skipping this call shifts every later draw on the level.
 export async function mb_trapped(mtmp, canseeit) {
     if (game.flags?.verbose !== false) {
-        const doorText = message => extensionDoorMessage(mtmp.mx, mtmp.my, 'exploded', 'monster', message);
+        const { emitU, You_hear } = monsterDoorText(mtmp, () => 'exploded');
         if (canseeit && !Unaware()) {
-            await emitU(await doorText('KABOOM!!  You see a door explode.'), mtmp);
+            await emitU('KABOOM!!  You see a door explode.', mtmp);
         } else if (!Deaf_hero()) {
-            await You_hear(`a ${mdistu(mtmp) > 7 * 7 ? 'distant' : 'nearby'} explosion.`, doorText);
+            await You_hear(`a ${mdistu(mtmp) > 7 * 7 ? 'distant' : 'nearby'} explosion.`);
         }
     }
     await wake_nearto(mtmp.mx, mtmp.my, 7 * 7);
@@ -3462,13 +3470,6 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
         vision_recalc(0);
         canseeit = didseeit || cansee(mtmp.mx, mtmp.my);
     };
-    const doorText = (action, message) => extensionDoorMessage(mtmp.mx, mtmp.my, action, 'monster', message);
-    const announce = async (action, seen, sound) => {
-        const replace = text => doorText(action, text);
-        if (canseeit && canspotmon(mtmp)) await emitU(await replace(`${Monnam(mtmp)} ${seen}.`), mtmp);
-        else if (canseeit) await You_see(sound, replace);
-        else if (!Deaf) await You_hear(sound, replace);
-    };
     // C ref: monmove.c:1548 — an amorphous monster flows/oozes UNDER a shut
     // door: message only, the door is untouched.  This was hardcoded false, so
     // an acid blob (M1_AMORPHOUS) — which mfndpos() already lets step onto a
@@ -3476,25 +3477,34 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
     // rewriting doormask to D_BROKEN and permanently changing every later
     // mfndpos() cnt near that door (and so the rn2(4*(cnt-j)) moduli).
     const amorphousMon = amorphous(ptr);
+    let action;
+    const { emitU, You_see, You_hear } = monsterDoorText(mtmp, () => action);
     if ((here.doormask & (D_LOCKED | D_CLOSED)) !== 0 && amorphousMon) {
         if (verbose && canseemon_mm(mtmp)) {
             const PM_FOG_CLOUD = 106, S_LIGHT = 25;  // this port's mons[] indices
             const flows = monsndx_of(ptr) === PM_FOG_CLOUD || ptr?.mcls === S_LIGHT;
-            await emitU(await doorText('oozed', `${YMonnam(mtmp)} ${flows ? 'flows' : 'oozes'} under the door.`), mtmp);
+            action = 'oozed';
+            await emitU(`${YMonnam(mtmp)} ${flows ? 'flows' : 'oozes'} under the door.`, mtmp);
         }
     } else if ((here.doormask & D_LOCKED) !== 0 && can_unlock) {
         UnblockDoor(!btrapped ? D_ISOPEN : D_NODOOR);
         if (btrapped) {
             if (await mb_trapped(mtmp, canseeit)) return true;
         } else if (verbose) {
-            await announce('unlocked', 'unlocks and opens a door', 'a door unlock and open.');
+            action = 'unlocked';
+            if (canseeit && canspotmon(mtmp)) await emitU(`${Monnam(mtmp)} unlocks and opens a door.`, mtmp);
+            else if (canseeit) await You_see('a door unlock and open.');
+            else if (!Deaf) await You_hear('a door unlock and open.');
         }
     } else if (here.doormask === D_CLOSED && can_open) {
         UnblockDoor(!btrapped ? D_ISOPEN : D_NODOOR);
         if (btrapped) {
             if (await mb_trapped(mtmp, canseeit)) return true;
         } else if (verbose) {
-            await announce('opened', 'opens a door', 'a door open.');
+            action = 'opened';
+            if (canseeit && canspotmon(mtmp)) await emitU(`${Monnam(mtmp)} opens a door.`, mtmp);
+            else if (canseeit) await You_see('a door open.');
+            else if (!Deaf) await You_hear('a door open.');
         }
     } else if ((here.doormask & (D_LOCKED | D_CLOSED)) !== 0) {
         // doorbuster (is_giant): the resulting state is D_NODOOR when trapped
@@ -3504,7 +3514,10 @@ async function m_move_door(mtmp, ptr, can_open, can_unlock, can_tunnel) {
         if (btrapped) {
             if (await mb_trapped(mtmp, canseeit)) return true;
         } else if (verbose) {
-            await announce('crashed_open', 'smashes down a door', 'a door crash open.');
+            action = 'crashed_open';
+            if (canseeit && canspotmon(mtmp)) await emitU(`${Monnam(mtmp)} smashes down a door.`, mtmp);
+            else if (canseeit) await You_see('a door crash open.');
+            else if (!Deaf) await You_hear('a door crash open.');
         }
         // C ref: monmove.c:1620 -- a smashed shop door is scheduled for repair.
         if (in_rooms_shk(mtmp.mx, mtmp.my, SHOPBASE_RT)[0])
@@ -4289,7 +4302,7 @@ async function m_respond_shrieker(mtmp) {
             mdat = monster_by_pmidx(((adult?.difficulty ?? 0) > maxdiff)
                                     ? PM_BABY_PURPLE_WORM : PM_PURPLE_WORM);
         }
-        await makemon_announced(mdat, 0, 0, 0);
+        await makemon_announced(mdat, 0, 0);
     }
     aggravate();
 }
@@ -4308,15 +4321,6 @@ export async function m_respond(mtmp) {
 }
 
 export async function dochug(mtmp) {
-    if (!mtmp.data.mod_id) return dochug_native(mtmp);
-    if (await extensionMonsterEvent('monster_action', mtmp, {phase:'before'}) === false) return 0;
-    const result = await dochug_native(mtmp);
-    if (!DEADMONSTER(mtmp) && !mon_offmap(mtmp))
-        await extensionMonsterEvent('monster_action', mtmp, {phase:'after'});
-    return result;
-}
-
-async function dochug_native(mtmp) {
     const mdat = mtmp.data;
     if (DEADMONSTER(mtmp)) return 1;
 
@@ -5221,7 +5225,7 @@ export async function m_consume_obj(mtmp, otmp) {
     } else {
         const vis = canseemon_mm(mtmp);
         const otyp = otmp.otyp;
-        const corpsenm = (otyp === CORPSE) ? otmp.corpsenm : -1;
+        const corpsenm = otmp.corpsenm;
         const ofood = otyp === CORPSE || otyp === EGG_OTYP || otyp === TIN_OTYP;
         const fcn = ofood ? otmp.corpsenm : -1;
         const { pm_to_cham } = await import('./makemon.js');
@@ -5237,8 +5241,6 @@ export async function m_consume_obj(mtmp, otmp) {
         const heal = ofood && fcn === _name_to_pmidx_cf('nurse');
         const eyes = otyp === CARROT_OTYP;
         const mstone = mstoning_obj(otmp);
-        /* not 'corpsenm', which is only set for corpses */
-        const pyroegg = otyp === EGG_OTYP && otmp.corpsenm === _name_to_pmidx_cf('pyrolisk');
         delobj(otmp); /* munch */
         if (poly || slimer) {
             const ptr = slimer ? monster_by_pmidx(_name_to_pmidx_cf('green slime')) : null;
@@ -5270,12 +5272,13 @@ export async function m_consume_obj(mtmp, otmp) {
             const { quickmimic } = await import('./dogmove.js');
             await quickmimic(mtmp);
         }
-        if (pyroegg) {
+        if (otyp === EGG_OTYP && corpsenm === _name_to_pmidx_cf('pyrolisk')) {
             const { explode } = await import('./explode.js');
             await explode(mtmp.mx, mtmp.my, -11, d(3, 6), 0, 5 /* EXPL_FIERY */);
         }
-        if (corpsenm !== -1 && corpsenm != null)
-            await mon_givit(mtmp, monster_by_pmidx(corpsenm));
+        if (otyp === CORPSE)
+            if (corpsenm !== -1 && corpsenm != null)
+                await mon_givit(mtmp, monster_by_pmidx(corpsenm));
     }
 }
 
@@ -7088,12 +7091,9 @@ export async function ohitmon(mtmp, otmp, range, verbose, bx, by, thrower) {
     // C ref: mthrowu.c:334 — gn.notonhead is set from bhitpos vs the monster's
     // own square (a long worm's tail); potionhit() reads it for "head"/"body".
     game.notonhead = (bx !== mtmp.mx || by !== mtmp.my);
-    if (mtmp.data.mod_id && !await extensionAttack(mtmp, 'projectile', false)) {
-        if (!range) {
-            await drop_thrown_missile(thrower,otmp,bx,by,0);
-            return true;
-        }
-        return false;
+    if (!await extensionAttack(mtmp, 'projectile', false)) {
+        if (!range) await drop_thrown_missile(thrower, otmp, bx, by, 0);
+        return !range;
     }
     // C's ohitmon() does not call shade_miss(); the callers' flight loops do,
     // before reaching here.
@@ -7927,7 +7927,7 @@ const P_SLING_SKILL = 21;
 const S_IMP = 9;            // defsym.h MONSYM index
 // C ref: objects.h WEAPON()'s `bi` field for the PWEP/arwep entries.  Every
 // polearm is two-handed; the lance and the aklys are not (objects.h:294-384).
-// (js/invent.js keeps the full BIMANUAL_OTYPS set but does not export it, and a
+// (kept here because a
 // static import of invent.js here would close a module cycle.)
 const BIMANUAL_RWEP = new Set([63, 64, 61, 68, 65, 60, 67, 62, 69, 70, 66, 59]);
 
@@ -8570,7 +8570,11 @@ export async function dochugw(mtmp, chug = true) {
     const x = mtmp.mx, y = mtmp.my;             /* pre-move position */
     const H = await import('./hack.js');
     const already_saw_mon = (chug && H.occupation_active()) ? canspotmon(mtmp) : false;
+    const module_turn = chug && mtmp.data.mod_id;
+    if (module_turn && await extensionMonsterEvent('monster_action', mtmp, {phase:'before'}) === false) chug = false;
     const rd = chug ? await dochug(mtmp) : 0;
+    if (module_turn && chug && !DEADMONSTER(mtmp) && !mon_offmap(mtmp))
+        await extensionMonsterEvent('monster_action', mtmp, {phase:'after'});
     const LIM = (BOLT_LIM + 1) * (BOLT_LIM + 1);   /* hack.h BOLT_LIM 8 -> 81 */
     const u = game.u || {};
     if (H.occupation_active() && !rd
@@ -8647,7 +8651,7 @@ const MV_SKELETON_KEY = mv_otyp('skeleton key');
 const MV_LOCK_PICK = mv_otyp('lock pick');
 const MV_TALLOW_CANDLE = mv_otyp('tallow candle');
 const MV_WAX_CANDLE = mv_otyp('wax candle');
-const MV_AMULET_CLASS = 2, MV_RING_CLASS = 4;
+const MV_AMULET_CLASS = 5, MV_RING_CLASS = 4;
 const MV_ARM_GLOVES = 3, MV_ARM_CLOAK = 5, MV_ARM_SHIRT = 6;
 const MV_PM_QUEEN_BEE = 5, MV_PM_FOG_CLOUD = 106;
 
@@ -9012,7 +9016,7 @@ export async function dissolve_bars(x, y) {
     if (!loc) return;
     loc.typ = (loc.edge === 1 || loc.edge === true) ? DOOR
         : (Is_special(game.u?.uz) || in_rooms_shk(x, y, 0)[0]) ? ROOM_TYP : CORR_TYP; /* C: *in_rooms() */
-    clear_flags(loc); /* doormask = D_NODOOR */
+    loc.flags = 0; /* doormask = D_NODOOR */
     loc.doormask = 0;
     newsym(x, y);
     if (u_at(x, y)) {

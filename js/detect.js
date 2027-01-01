@@ -8,6 +8,8 @@ import { body_part } from './polyself.js';
 import { makeplural } from './plural.js';
 import { game } from './gstate.js';
 import { pline, newsym, terrain_background_glyph, show_glyph_cell,
+         snapDisp, applyDisp, cmap_to_glyph, show_bg_glyph, DARKROOMSYM,
+         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_glyph, remember_glyph,
          object_glyph, corr_glyph_cell, vobj_at, trap_glyph, engraving_glyph, bg_attr, obj_is_piletop, obj_is_generic, Deaf_hero, map_object as display_map_object, You_see, You_feel } from './display.js';
 import { engr_at } from './engrave.js';
 import { visible_region_at } from './region.js';
@@ -18,17 +20,14 @@ import { COLNO, ROWNO, BOLT_LIM, SDOOR, SCORR, DOOR, CORR, A_WIS, IS_FURNITURE,
          Is_rogue_level, Is_waterlevel, Is_airlevel } from './const.js';
 import { room_discovered } from './dungeon.js';
 import { update_lastseentyp, under_water, under_ground } from './display.js';
-import { disp_cell_color, cmap_to_glyph, trap_to_glyph, engraving_to_glyph, seen_obj_to_glyph, is_litcorr_cell,
-         back_to_glyph as terrain_glyph_num, GLYPH_NOTHING, glyph_parts, remembered_cell, draw_remembered_cell } from './display.js';
 import { BOULDER, COIN_CLASS, GOLD_PIECE, objects } from './mkobj.js';
-import { NATIVE_OBJECT_COUNT, is_lockbox_otyp } from './mkobj.js';
 import { NO_COLOR, CLR_WHITE, ATR_INVERSE } from './terminal.js';
 import { rnd } from './rng.js';
 
 // Additional imports used only by the translated block at the end of this file.
 import { m_at, docrt, cls, covers_objects, map_invisible, unmap_object,
          terrain_glyph, see_monsters, update_topl, flush_screen,
-         Hallucination_u, impossible, warning_of, display_nhwindow_message, female_attr,
+         Hallucination_u, impossible, warning_of, display_nhwindow_message, female_attr, pet_attr,
          flash_cell_at, mon_to_glyph_cell } from './display.js';
 import { Blind, cansee, unblock_point, recalc_block_point, do_clear_area_async } from './vision.js';
 import { TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, TER_FULL, SVALL,
@@ -38,6 +37,7 @@ import { TER_DETECT, TER_MAP, TER_TRP, TER_OBJ, TER_MON, TER_FULL, SVALL,
          FOUNTAIN, THRONE, SINK, ALTAR, GRAVE,
          IS_WALL as IS_WALL_D } from './const.js';
 import { MAXOCLASSES, POTION_CLASS, FOOD_CLASS, ROCK_CLASS, CHEST, LARGE_BOX,
+         NATIVE_OBJECT_COUNT, Is_box as d_Is_box,
          STRANGE_OBJECT } from './mkobj.js';
 import { rn2 } from './rng.js';
 import { NUMMONS } from './disprng.js';
@@ -235,10 +235,11 @@ export async function show_map_spot(x, y, cnf) {
     const oldrg = lev.remembered_glyph;
     // C's oldglyph is glyph_at() (the displayed gbuf glyph), so a pile-top
     // object glyph comes back as a pile: hilite_pile's inverse survives.
+    const shown = snapDisp(lev);
     const oldcell = {
-        ch: lev.disp_ch, color: disp_cell_color(lev), dec: lev.disp_decgfx,
+        ch: lev.disp_ch, color: lev.disp_color, dec: lev.disp_decgfx,
         memColor: (oldrg && oldrg.ch === lev.disp_ch) ? oldrg.color : undefined,
-        pile: lev.disp_pile ?? oldrg?.pile, attr: lev.disp_attr | 0, bwEngr: oldrg?.bwEngr,
+        pile: oldrg?.pile, bwEngr: oldrg?.bwEngr,
         female: oldrg?.female, corpsenm: oldrg?.corpsenm, hallucotyp: oldrg?.hallucotyp,
     };
     lev.seenv = 0xff;
@@ -276,7 +277,7 @@ export async function show_map_spot(x, y, cnf) {
             const g = engraving_glyph(lev);
             if (game.level?.flags?.hero_memory) {
                 lev.invisMon = false; /* levl[x][y].glyph replaced: a remembered 'I' is gone */
-                lev.glyph = engraving_to_glyph(ep);
+                lev.glyph = g.glyph;
                 lev.remembered_glyph = { ch: g.ch, color: g.color, decgfx: g.dec,
                                          bwEngr: g.bwEngr };
             }
@@ -293,8 +294,7 @@ export async function show_map_spot(x, y, cnf) {
                     corpsenm: oldcell.corpsenm, hallucotyp: oldcell.hallucotyp,
                 };
             }
-            show_glyph_cell(x, y, oldcell.ch, oldcell.color, oldcell.dec, oldcell.attr, false, false, !!oldcell.pile);
-            if (glyph_is_object(oldglyph)) lev.disp_objglyph = oldnum;
+            applyDisp(lev, shown);
         }
     }
     // C ref: detect.c:1416 — "possibly update #overview".  Magic mapping learns
@@ -410,9 +410,6 @@ export async function gold_detect(sobj) {
     await display_nhwindow_message();
     await cls();
     unconstrain_map();
-    for (let x = 1; x < COLNO; x++)
-        for (let y = 0; y < ROWNO; y++)
-            show_glyph_cell(x, y, ' ', NO_COLOR, false);
     // Discover gold locations.
     let ugold = false;
     const ter_typ0 = TER_DETECT | TER_OBJ;
@@ -490,7 +487,7 @@ export function premap_detect() {
             if (loc.typ === SDOOR)
                 loc.wall_info = 0; /* C ref: detect.c:2146 (see rm.h for explanation) */
             const bg = terrain_background_glyph(loc, x, y);
-            loc.glyph = terrain_glyph_num(x, y);
+            loc.glyph = bg.glyph;
             loc.remembered_glyph = { ch: bg.ch, color: bg.color, decgfx: bg.dec, wall: !!bg.wall, bars: !!bg.bars };
             const obj = vobj_at(x, y);
             /* C: map_object(obj, 1) -- a hallucinating hero memorises a random
@@ -503,7 +500,7 @@ export function premap_detect() {
         const loc = game.level?.at(trap.tx, trap.ty);
         if (!loc || skip_premap_detect(trap.tx, trap.ty)) continue;
         const tg = trap_glyph(trap);
-        loc.glyph = trap_to_glyph(trap);
+        loc.glyph = tg.glyph;
         loc.remembered_glyph = { ch: tg.ch, color: tg.color, decgfx: tg.dec };
     }
 }
@@ -539,7 +536,6 @@ export function premap_detect() {
 /* obj.h:334-340 */
 function d_Has_contents(o) { return !!(o && Array.isArray(o.cobj) && o.cobj.length); }
 function d_cobj(o) { return d_Has_contents(o) ? o.cobj : []; }
-function d_Is_box(o) { return !!o && is_lockbox_otyp(o.otyp); }
 function d_SchroedingersBox(o) { return !!o && o.otyp === LARGE_BOX && o.spe === 1; }
 
 /* monst.h:214 */
@@ -761,8 +757,7 @@ function glyph_to_obj(g) { return g?.otyp ?? STRANGE_OBJECT; }
 // C ref: display.c back_to_glyph(x,y) — the bare terrain glyph (js/display.js
 // terrain_glyph is this port's copy).
 function back_to_glyph(x, y) {
-    const loc = game.level?.at(x, y);
-    return loc ? terrain_glyph(loc, x, y) : { ch: ' ', color: NO_COLOR, dec: false };
+    return terrain_background_glyph(game.level.at(x, y), x, y);
 }
 
 // display.c magic_map_background(): choose the glyph before applying
@@ -772,11 +767,12 @@ function magic_map_background(x, y, show) {
     if (!loc) return;
     let glyph = terrain_glyph_num(x, y);
     if (!cansee(x, y) && !loc.waslit) {
-        if (loc.typ === ROOM && glyph === cmap_to_glyph(S_room))
+        if (loc.typ === ROOM) {
             glyph = game.flags?.dark_room && game.iflags?.use_color
-                ? cmap_to_glyph(Is_rogue_level(game.u?.uz) ? S_stone : S_darkroom) : GLYPH_NOTHING;
-        else if (loc.typ === CORR && glyph === cmap_to_glyph(S_litcorr))
+                ? cmap_to_glyph(DARKROOMSYM()) : GLYPH_NOTHING;
+        } else if (loc.typ === CORR) {
             glyph = cmap_to_glyph(S_corr);
+        }
     }
     // C ref: display.c:251-253 magic_map_background() — only overwrite the
     // remembered glyph when it was unexplored or already a bare cmap/terrain
@@ -787,17 +783,14 @@ function magic_map_background(x, y, show) {
     // show_map_spot()'s tail when the trap still exists and is seen, or when it
     // was the glyph DISPLAYED before mapping (oldglyph); a trap that was deleted
     // meanwhile (arrow trap used up) and sat under a sensed monster is forgotten.
-    const old = game.level.flags.hero_memory && glyph_parts(loc.glyph);
-    const remember = old && (glyph_is_unexplored(old) || glyph_is_cmap(old));
-    if (remember || show) {
-        const cell = remembered_cell(glyph, x, y);
-        if (remember) {
-            loc.glyph = glyph;
-            loc.remembered_glyph = cell;
+    if (game.level?.flags?.hero_memory) {
+        const old = glyph_parts(loc.glyph);
+        if (glyph_is_unexplored(old) || glyph_is_cmap(old)) {
+            remember_glyph(loc, remembered_cell(glyph, x, y), glyph);
             loc.mapped_trap_ttyp = 0;
         }
-        if (show) draw_remembered_cell(x, y, cell);
     }
+    if (show) draw_glyph(x, y, glyph);
     update_lastseentyp(x, y); /* display.c:257 */
 }
 
@@ -808,60 +801,19 @@ export function map_trap(trap, show) {
     if (!loc) return;
     const g = trap_glyph(trap);
     if (game.level?.flags?.hero_memory) {
-        loc.glyph = trap_to_glyph(trap);
+        loc.glyph = g.glyph;
         loc.remembered_glyph = { ch: g.ch, color: g.color, decgfx: g.dec };
         loc.mapped_trap_ttyp = trap.ttyp;
         loc.invisMon = false; /* levl[x][y].glyph replaced: the remembered 'I' is gone */
     }
     if (show) {
-        show_glyph_cell(x, y, g.ch, g.color, g.dec);
-        loc.disp_trap = true;
+        show_bg_glyph(x, y, g);
     }
 }
 
-// C ref: display.c map_object(obj, show).  The generic-object upgrade and the
-// Hallucination statue split are both reproduced; the hallucinated draws come
-// off the DISPLAY rng (obj_to_glyph(obj, newsym_rn2)).
+// C ref: display.c map_object(obj, show), ported in display.js.
 function map_object(obj, show) {
-    const x = obj.ox, y = obj.oy, loc = game.level?.at(x, y);
-    if (!loc) return;
-    let g;
-    const halluc = Hallucination_u();
-    if (halluc) {
-        // obj_to_glyph -> random_obj_to_glyph / statue_to_glyph on the display
-        // rng (display.js owns that machinery, including the hallucinated
-        // statue's second remembered draw).
-        return display_map_object(obj, show);
-    } else {
-        g = object_glyph(obj);
-        // C ref: display.c map_object: only a generic glyph (obj_is_generic: !dknown
-        // potion/gem/spellbook) seen from close up is observed and re-glyphed.
-        if (obj_is_generic(obj) && cansee(x, y)) {
-            const r = ((game.u?.xray_range ?? 0) > 2) ? game.u.xray_range : 2;
-            if (d_distu(x, y) <= (r * r) * 2 - r) {
-                observe_object(obj);
-                g = object_glyph(obj);
-            }
-        }
-    }
-    if (!g) return;
-    /* C ref: display.h obj_to_glyph() -> obj_is_piletop(): MG_OBJPILE */
-    const pile = obj_is_piletop(obj);
-    if (game.level?.flags?.hero_memory) {
-        loc.invisMon = false; /* levl[x][y].glyph replaced: the remembered 'I' is gone */
-        /* C ref: display.h obj_to_glyph() — a corpse/statue glyph carries its
-           monster type (GLYPH_BODY_OFF + corpsenm), which autodescribe and
-           lookat() read back out of levl[x][y].glyph. */
-        loc.glyph = seen_obj_to_glyph(obj);
-        loc.remembered_glyph = { ch: g.ch, color: g.color, decgfx: g.dec,
-                                 objotyp: obj.otyp, pile, female: !!g.female,
-                                 corpsenm: g.corpsenm };
-        loc.mapped_trap_ttyp = 0;
-    }
-    if (show) {
-        show_glyph_cell(x, y, g.ch, g.color, g.dec, bg_attr({ pile }));
-        loc.disp_objotyp = obj.otyp;
-    }
+    return display_map_object(obj, show);
 }
 
 // ── detect.c ───────────────────────────────────────────────────────────────
@@ -888,15 +840,6 @@ export function reconstrain_map() {
     u.uinwater = iflags.save_uinwater; iflags.save_uinwater = 0;
     u.uburied = iflags.save_uburied;   iflags.save_uburied = 0;
     u.uswallow = iflags.save_uswallow; iflags.save_uswallow = 0;
-}
-
-// C ref: display.c cls() clear_nhwindow(WIN_MAP) + clear_glyph_buffer().  The
-// retained display buffer here backs normal redraws, so blank every map cell
-// explicitly; map_redisplay()'s docrt() restores the real map afterwards.
-function blank_map_cells() {
-    for (let x = 1; x < COLNO; x++)
-        for (let y = 0; y < ROWNO; y++)
-            show_glyph_cell(x, y, ' ', NO_COLOR, false);
 }
 
 // C ref: detect.c:93 map_redisplay() — reconstrain, then redraw the screen to
@@ -950,7 +893,7 @@ export function map_monst(mtmp, showtail) {
     // MG_FEMALE (inverse for `wizard && iflags.wizmgender`).
     const attr = (data.mlet === ' ')
         ? (game.flags?.use_inverse !== false ? ATR_INVERSE : 0)
-        : (mtmp.mtame && game.flags?.hilite_pet) ? ATR_INVERSE : female_attr(mtmp.female);
+        : (mtmp.mtame && game.flags?.hilite_pet) ? pet_attr() : female_attr(mtmp.female);
     show_glyph_cell(mtmp.mx, mtmp.my, g.ch, g.color, false, attr);
     /* show_glyph() of a monster glyph: the displayed glyph IS a monster, which
        getpos autodescribe (pager.c do_screen_description) reads back */
@@ -1158,7 +1101,6 @@ export async function food_detect(sobj) {
 
         game.known = true;
         await cls();
-        blank_map_cells();
         unconstrain_map();
         for (const obj of d_fobj()) {
             const temp = o_in(obj, oclass);
@@ -1277,14 +1219,6 @@ export async function object_detect(detector, oclass) {
 
     await cls();
     unconstrain_map();
-    // C's cls() clears the physical map before object_detect() paints only
-    // detected glyphs.  Our retained display buffer backs normal redraws, so
-    // clear it explicitly here; map_redisplay()'s docrt() restores the real
-    // map after browse_map() returns.  This mirrors monster_detect()'s map
-    // preparation and keeps unseen terrain from leaking behind the detector.
-    for (let x = 1; x < COLNO; x++)
-        for (let y = 0; y < ROWNO; y++)
-            show_glyph_cell(x, y, ' ', NO_COLOR, false);
 
     /* map all buried objects first */
     for (const obj of d_buriedobjs()) {
@@ -1433,7 +1367,6 @@ export async function display_trap_map(cursed_src) {
     let ter_typ = TER_DETECT | (cursed_src ? TER_OBJ : TER_TRP);
 
     await cls();
-    blank_map_cells();
     unconstrain_map();
     /* chest traps first, buried before floor so floor traps override */
     await detect_obj_traps(d_buriedobjs(), true, cursed_src, null);
@@ -1467,8 +1400,7 @@ export async function display_trap_map(cursed_src) {
     }
 
     /* redisplay hero unless sense_trap() revealed something at <ux,uy> */
-    const glyph = glyph_at(u.ux, u.uy);
-    if (!(glyph_is_trap(glyph) || glyph_is_object(glyph))) {
+    if (game.level.at(u.ux, u.uy).disp_ch === ' ') {
         newsym(u.ux, u.uy);
         ter_typ |= TER_MON;
     }
@@ -1862,7 +1794,7 @@ export function reveal_terrain_getglyph(x, y, swallowed, default_glyph, which_su
         const remembered = loc.invisMon ? { kind: 'invisible', x, y }
             : (game.level?.flags?.hero_memory && loc.remembered_glyph)
                 ? { kind: 'cmap', sym: loc.remembered_glyph.ch,
-                    cell: loc.remembered_glyph }
+                    cell: { ...loc.remembered_glyph, glyph: loc.glyph } }
                 : seenv ? { kind: 'cmap', sym: back_to_glyph(x, y).ch,
                             cell: back_to_glyph(x, y) }
                         : default_glyph;
@@ -1930,7 +1862,7 @@ export function reveal_terrain_getglyph(x, y, swallowed, default_glyph, which_su
             glyph = { kind: 'cmap', sym: defsyms[S_room].sym,
                       cell: { ch: defsyms[S_room].sym, color: defsyms[S_room].color,
                               dec: false } };
-        else if (glyph.cell && is_litcorr_cell(glyph.cell)) {
+        else if (glyph.cell?.glyph === cmap_to_glyph(S_litcorr)) {
             const dark = corr_glyph_cell(false);
             glyph = { kind: 'cmap', sym: dark.ch, cell: dark };
         }
@@ -1990,8 +1922,6 @@ async function show_map_spot_cnf(x, y, cnf) {
     lev.seenv = SVALL;
     if (lev.typ === SCORR) { lev.typ = CORR; unblock_point(x, y); }
 
-    const oldglyph = glyph_at(x, y);
-    const oldnum = lev.glyph;
     if (game.level?.flags?.hero_memory) {
         magic_map_background(x, y, 0);
         newsym(x, y);                               /* show it, if not blocked */
@@ -2008,21 +1938,11 @@ async function show_map_spot_cnf(x, y, cnf) {
             const g = engraving_glyph(lev);
             if (game.level?.flags?.hero_memory) {
                 lev.invisMon = false; /* levl[x][y].glyph replaced: a remembered 'I' is gone */
-                lev.glyph = engraving_to_glyph(ep);
+                lev.glyph = g.glyph;
                 lev.remembered_glyph = { ch: g.ch, color: g.color, decgfx: g.dec,
                                          bwEngr: g.bwEngr };
             }
             show_glyph_cell(x, y, g.ch, g.color, g.dec, bg_attr(g));
-        } else if (glyph_is_trap(oldglyph) || glyph_is_object(oldglyph)) {
-            if (oldglyph.cell)
-                show_glyph_cell(x, y, oldglyph.cell.ch, oldglyph.cell.color,
-                                oldglyph.cell.dec);
-            if (game.level?.flags?.hero_memory && oldglyph.cell) {
-                lev.glyph = oldnum;
-                lev.remembered_glyph = { ch: oldglyph.cell.ch,
-                                         color: oldglyph.cell.color,
-                                         decgfx: oldglyph.cell.dec };
-            }
         }
     }
     if (!cnf && (lev.roomno ?? 0) >= ROOMOFFSET)

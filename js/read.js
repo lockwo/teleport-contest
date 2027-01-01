@@ -227,10 +227,6 @@ function read_ok(obj) {
 }
 
 
-async function read_extension_scroll(scroll) {
-    if (!await extensionObjectEvent(scroll, 'read'))
-        await pline('You have a strange feeling for a moment, then it passes.');
-}
 // C ref: read.c seffects — apply a scroll (or fake-spellbook) effect.  Magic
 // scrolls exercise Wisdom "just for trying" (rn2(19) via exercise) before the
 // per-type effect.  Returns true if the object was consumed inside seffects.
@@ -238,8 +234,9 @@ export async function seffects(sobj) {
     const otyp = sobj.otyp;
     if (scroll_is_magic(otyp))
         exercise(A_WIS, true);
-    if (sobj.oclass === SCROLL_CLASS && objects[otyp]?.mod_id) {
-        await read_extension_scroll(sobj);
+    if (objects[otyp]?.mod_id) {   /* a module's scroll, or its book, which is like the novel */
+        if (!await extensionObjectEvent(sobj, 'read'))
+            await pline('You have a strange feeling for a moment, then it passes.');
         return false; // doread consumes a scroll, irrespective of the hook's answer
     }
 
@@ -538,8 +535,7 @@ async function seffect_scare_monster(sobj) {
     for (const mtmp of fmonOrder()) {
         if (DEADMONSTER(mtmp)) continue;
         if (cansee(mtmp.mx, mtmp.my)) {
-            if (otyp === SPE_CAUSE_FEAR && mtmp.data.mod_id
-                && !await extensionAttack(mtmp, 'magic:fear', false)) continue;
+            if (otyp === SPE_CAUSE_FEAR && !await extensionAttack(mtmp, 'magic:fear', false)) continue;
             if (confused || scursed) {
                 mtmp.mflee = 0; mtmp.mfrozen = 0; mtmp.msleeping = 0;
                 mtmp.mcanmove = 1;
@@ -1867,7 +1863,8 @@ export async function doread() {
     // study a spellbook (multi-turn occupation + its own RNG) that C rejects.
     if (Blind() && otyp !== SPE_BOOK_OF_THE_DEAD) {
         let what = null;
-        if (otyp === SPE_NOVEL || objects[otyp]?.mod_like === SPE_NOVEL) what = 'words';
+        if (otyp === SPE_NOVEL) what = 'words';
+        else if (objects[otyp]?.mod_like === SPE_NOVEL) what = 'words';
         else if (scroll.oclass === SPBOOK_CLASS) what = 'mystic runes';
         else if (!scroll.dknown) what = 'formula on the scroll';
         if (what) {
@@ -1899,7 +1896,7 @@ export async function doread() {
 
     if (scroll.oclass === SPBOOK_CLASS) {
         if (objects[otyp]?.mod_id) {
-            await read_extension_scroll(scroll);
+            await seffects(scroll);
             return ECMD_TIME;
         }
         return (await study_book(scroll)) ? ECMD_TIME : ECMD_OK;
@@ -2110,7 +2107,7 @@ export function erode_obj_text(otmp, buf) {
 }
 
 // C ref: read.c:100 tshirt_text() — shirt_msgs[], indexed by o_id.  No RNG.
-const shirt_msgs = [
+const SHIRT_MSGS = [
     "I explored the Dungeons of Doom and all I got was this lousy T-shirt!",
     'Is that Mjollnir in your pocket or are you just happy to see me?',
     "It's not the size of your sword, it's how #enhance'd you are with it.",
@@ -2185,7 +2182,7 @@ const shirt_msgs = [
 ];
 export function tshirt_text(tshirt) {
     return erode_obj_text(tshirt,
-                          shirt_msgs[(tshirt?.o_id | 0) % shirt_msgs.length]);
+                          SHIRT_MSGS[(tshirt?.o_id | 0) % SHIRT_MSGS.length]);
 }
 
 // C ref: read.c:254 apron_text() — apron_msgs[], indexed by o_id.  No RNG.
@@ -2246,8 +2243,7 @@ export async function p_glow3(otmp, color) {
 // non-cursed arm draws resist()'s rn2(100 + alev - dlev) for every candidate,
 // and tamedog() draws its own.
 export async function maybe_tame(mtmp, sobj) {
-    if (sobj.otyp === SPE_CHARM_MONSTER && mtmp.data.mod_id
-        && !await extensionAttack(mtmp, 'magic:charm', false)) return 0;
+    if (sobj.otyp === SPE_CHARM_MONSTER && !await extensionAttack(mtmp, 'magic:charm', false)) return 0;
     const was_tame = mtmp.mtame;
     const was_peaceful = mtmp.mpeaceful;
 
@@ -3444,13 +3440,10 @@ export async function create_particular_parse(str, d) {
         d.randmonst = true;
         return true;
     }
-    const custom = game.extensions?.monsters.find(m => m.name.toLowerCase() === bufp.toLowerCase());
+    const custom = game.extensions.monsters.find(m => m.name.toLowerCase() === bufp.toLowerCase());
     if (custom) {
         d.which = custom.pmidx;
-        if (d.fem === -1) d.fem = NEUTRAL;
-        return true;
-    }
-    {
+    } else {
         const found = await name_to_mon_read(bufp);
         d.which = found.mndx;
         gender_name_var = found.gender;
@@ -3467,6 +3460,7 @@ export async function create_particular_parse(str, d) {
     } else {                           /* no explicit gender term specified */
         d.fem = gender_name_var;
     }
+    if (custom) return true;
     if (d.which >= LOW_PM && d.which < NUMMONS)
         return true;                   /* got one */
     {

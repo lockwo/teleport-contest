@@ -3,6 +3,7 @@
 // the gameplay sessions are ported here.
 
 import { Half_physical_damage_hero, Half_spell_damage_hero, Stunned_hero, Drain_resistance_hero, Antimagic_hero, Unchanging_hero, Levitation_hero } from './youprop.js';
+import { Reflecting_hero } from './youprop.js';
 import { game, register_process_static } from './gstate.js';
 import { undo_roots, undo_vars } from './undo.js';
 
@@ -12,15 +13,15 @@ import { get_obj_location } from './light.js';
 import { hard_helmet } from './do_wear.js';
 import { rn2, rn1, rnd, rnl, d } from './rng.js';
 import { pline, newsym, m_at, show_glyph_cell, update_topl, urgent_topl, topl_more, y_n,
+         symOverrideChar, update_topl as show_topl,
          bot, flush_screen, canseemon_shared, map_invisible, unmap_object, shieldeff,
          impossible, display_nhwindow_message, useDECgraphics, You_hear, You_feel, Deaf_hero,
          Hallucination_u as Hallucination, nh_delay_output } from './display.js';
-import { symOverrideChar, newsym_force } from './display.js';
 import { getobj, makeknown, useupall, useup, delobj, GETOBJ_SUGGEST, GETOBJ_EXCLUDE,
          GETOBJ_NOFLAGS, xname, near_capacity, check_capacity, splitobj, delobj_core, obfree,
          obj_extract_self, sobj_at, encumber_msg, is_weptool, update_inventory,
          display_minventory, worn_extrinsic, worn_blocked, yname, Ring_gone, setnotworn, body_part, distant_name_pub, display_cinventory,
-         set_cknown_lknown, display_binventory, stackobj, useupf, shk_your, Tobjnam, adj_abon_attrib } from './invent.js';
+         set_cknown_lknown, newsym_force, display_binventory, stackobj, useupf, shk_your, Tobjnam, adj_abon_attrib } from './invent.js';
 import { makeplural } from './plural.js';
 import { simpleonames } from './objnam.js';
 import { mon_mr } from './monmr_data.js';
@@ -46,10 +47,12 @@ import { WAND_CLASS, GEM_CLASS, TOOL_CLASS, POTION_CLASS, SCROLL_CLASS, WEAPON_C
          SPBOOK_CLASS, mkobj as _mkobj, place_object, objects,
          mkcorpstat, CORPSE, AMULET_OF_YENDOR, BELL_OF_OPENING, nextoid,
          CANDELABRUM_OF_INVOCATION, SPE_BOOK_OF_THE_DEAD,
+         Is_box as Is_box_z,
          is_rider_pm, ROCK_CLASS, unbless, uncurse, container_weight,
          has_omonst, get_mtraits, has_omid, OMID, free_omid, free_omonst,
          obj_ice_effects, dealloc_obj, eaten_stat, weight, age_is_relative } from './mkobj.js';
 import { A_WIS, A_STR, A_INT, A_CON, A_DEX, A_CHA, ROWNO, COLNO, ZAP_POS, IS_DOOR, IS_ROOM, IS_WALL, isok, ROOM, STONE,
+         has_mgivenname, MGIVENNAME, REFLECTING,
          D_CLOSED, D_LOCKED, CORPSTAT_INIT, EXT_ENCUMBER, HEADSTONE, ENGRAVE, TELEDS_TELEPORT,
          DUST, MM_NOMSG, In_mines, W_ARM, W_ARMC, W_ARMH, W_ARMS, W_ARMG,
          W_ARMF, W_ARMU, POOL, IS_FOUNTAIN, Is_waterlevel,
@@ -75,8 +78,8 @@ import { A_WIS, A_STR, A_INT, A_CON, A_DEX, A_CHA, ROWNO, COLNO, ZAP_POS, IS_DOO
          Is_airlevel, Is_rogue_level, SDOOR, SCORR, DOOR, WM_MASK, D_NODOOR, D_BROKEN,
          SHOP_DOOR_COST, M_SEEN_REFL, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, ERODE_BURN, EF_GREASE, ER_NOTHING, PLNMSG_ENVELOPED_IN_GAS, PLNMSG_OBJ_GLOWS, TIMEOUT, INTRINSIC,
     is_pool, is_ice, is_lava, is_moat } from './const.js';
-import { clear_flags } from './const.js';
 import { extensionDoorMessage, extensionAttack, extensionMagicKind } from './extensions.js';
+import { christen_monst, noit_mon_nam, YMonnam } from './do_name.js';
 import { in_rooms } from './shkroom.js';
 import { create_gas_cloud } from './region.js';
 import { CLR_ORANGE, CLR_BLACK, CLR_GREEN, CLR_YELLOW, CLR_WHITE, CLR_BRIGHT_BLUE } from './terminal.js';
@@ -91,11 +94,12 @@ export function show_beam_cell(x, y, dx, dy, beamtype) {
     const ch = dx === dy ? '\\' : (dx && dy) ? '/' : dx ? '-' : '|';
     const dec = useDECgraphics() && (ch === '-' || ch === '|');
     /* any other symset or SYMBOLS= entry: IBMgraphics' S_vbeam shows as '3' */
-    const ov = !dec && symOverrideChar(ch === '\\' ? 'S_lslant' : ch === '/' ? 'S_rslant' : ch === '-' ? 'S_hbeam' : 'S_vbeam');
+    const ov = !dec && symOverrideChar({ '\\': 'S_lslant', '/': 'S_rslant', '-': 'S_hbeam', '|': 'S_vbeam' }[ch]);
     show_glyph_cell(x, y, dec ? (ch === '-' ? 'q' : 'x') : (ov || ch),
                     ZAPCOLORS[beamtype] ?? CLR_ORANGE, dec);
 }
 import { DEADMONSTER, set_ustuck, dealloc_monst, replmon,
+         copy_mextra,
          restore_cham, unstuck, mongone } from './mon.js';
 import { MON_WEP, is_vampshifter, monflee, Invis as Invis_hero_mm } from './monmove.js';
 import { killed, canspotmon, mon_nam, Monnam, x_monnam,
@@ -1038,8 +1042,7 @@ export async function bhito(obj, otmp) {
                     const pname = !!cptr && (mflags2_of(cptr) & M2_PNAME) !== 0;
                     if (cansee(ox, oy)) {
                         if (canspotmon(mtmp)) {
-                            const { YMonnam } = await import('./do_name.js');
-                            await pline(`${mtmp.mtame ? YMonnam(mtmp) : Monnam(mtmp)} is resurrected!`);
+                            await pline(`${YMonnam(mtmp)} is resurrected!`);
                             learn_it = by_u ? true : !!game.zap_oseen;
                         } else {
                             /* saw corpse but don't see monster: maybe
@@ -1376,8 +1379,9 @@ async function bhit(ddx, ddy, range, obj) {
     const u = game.u;
     let result = null;
     let shopdoor = false;
-    /* dozap() tracks the wand being zapped through current_wand */
-    const tracked = (obj === game.current_wand);
+    /* dozap() tracks the wand being zapped through current_wand: it is
+       cleared when the wand, or one wand of a stack, is destroyed */
+    const tracked = obj === game.current_wand;
     game.bhitpos = { x: u.ux, y: u.uy };
     while (range-- > 0) {
         game.bhitpos.x += ddx;
@@ -1471,10 +1475,10 @@ function is_whirly_z(ptr) {
 }
 export async function bhitm(mtmp, otmp) {
     if (!mtmp || !otmp) return 0;
-    /* dozap() tracks the wand being zapped through current_wand */
-    const tracked = (otmp === game.current_wand);
-    if (otmp.otyp !== WAN_NOTHING && game.extensions?.modules.length
-        && !await extensionAttack(mtmp, extensionMagicKind(otmp))) return 0;
+    /* dozap() tracks the wand being zapped through current_wand: it is
+       cleared when the wand, or one wand of a stack, is destroyed */
+    const tracked = otmp === game.current_wand;
+    if (otmp.otyp !== WAN_NOTHING && !await extensionAttack(mtmp, extensionMagicKind(otmp))) return 0;
     const u = game.u;
     let ret = 0;
     let wake = true;            /* most 'zaps' should wake monster */
@@ -1932,8 +1936,7 @@ export async function bhitm(mtmp, otmp) {
     }
     /* angering a temple priest brings down his god's lightning, which
        might have destroyed the wand */
-    if (tracked && !game.current_wand)
-        learn_it = false;
+    if (tracked && !game.current_wand) return ret;
     /* if effect was observable then discover the wand type provided
        that the wand itself has been seen */
     if (learn_it)
@@ -2037,8 +2040,9 @@ export async function weffects(obj) {
     let disclose = false;
     const was_unkn = !objects[otyp]?.oc_name_known;
     exercise(A_WIS, true);
-    /* dozap() tracks the wand being zapped through current_wand */
-    const tracked = (obj === game.current_wand);
+    /* dozap() tracks the wand being zapped through current_wand: it is
+       cleared when the wand, or one wand of a stack, is destroyed */
+    const tracked = obj === game.current_wand;
     const u = game.u;
     if (u.usteed && objects[otyp]?.dir !== NODIR && !u.dx && !u.dy
         && (u.dz | 0) > 0 && await zap_steed(obj)) {
@@ -2081,8 +2085,7 @@ export async function weffects(obj) {
     // name-known and credit_hero is set, exercises Wisdom -> rn2(19)); a wand
     // whose type was previously unknown also grants a little score/experience.
     /* the priest's god's lightning might have destroyed the wand */
-    if (tracked && !game.current_wand)
-        disclose = false;
+    if (tracked && !game.current_wand) return;
     if (disclose) {
         learnwand(obj);
         if (was_unkn) more_experienced(0, 10);
@@ -2609,8 +2612,8 @@ export async function dobuzz(type, nd, sx, sy, dx, dy,
     // C's `buzzmonst:` label, shared by a monster in the beam's path and by a
     // steed that takes the bolt aimed at its rider.  Returns true where C
     // breaks out of the beam loop (a Rider or Death absorbing the ray).
-    const buzzmonst = async (mon, redirectedToSteed = false) => {
-        if (game.extensions?.modules.length && (type < 0 || !redirectedToSteed)) {
+    const buzzmonst = async (mon) => {
+        if (type < 0 || mon !== u.usteed) { /* m_at() never finds the steed: this is the redirected bolt */
             const kind = 'magic:' + ['magic-missile', 'fire', 'cold', 'sleep', 'death', 'lightning', 'poison-gas', 'acid'][damgtype];
             if (!await extensionAttack(mon, kind, type >= 0)) return false;
         }
@@ -2739,7 +2742,7 @@ export async function dobuzz(type, nd, sx, sy, dx, dy,
                 if (u.usteed && !rn2(3) && !(await mon_reflects(u.usteed, null))) {
                     // C: `mon = u.usteed; goto buzzmonst;` jumps into the
                     // monster branch, which skips this arm's tail below.
-                    if (await buzzmonst(u.usteed, true))
+                    if (await buzzmonst(u.usteed))
                         break;
                 } else {
                     if (!forcemiss && await zap_hit(u.uac | 0, 0)) {
@@ -2749,7 +2752,7 @@ export async function dobuzz(type, nd, sx, sy, dx, dy,
                         // accessiblemsg turns into a "(south): " prefix.
                         (await import('./hack.js')).set_msg_xy(u.ux - dx, u.uy - dy);
                         await update_topl(`${flash_The(fltyp)} hits you!`);
-                        if (await ureflects(null, null)) {
+                        if (Reflecting_hero()) { // C ref: zap.c dobuzz(), a source that ureflects() cannot name counts too
                             if (!Blind())
                                 await ureflects('But %s reflects from your %s!', 'it');
                             else
@@ -2887,7 +2890,7 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
                     msgtxt = 'Some water evaporates.';
             } else {
                 rangemod -= 3;
-                lev.typ = ROOM; clear_flags(lev);
+                lev.typ = ROOM; lev.flags = 0;
                 t = trapmod.maketrap(x, y, PIT);
                 if (see_it)
                     msgtxt = 'The water evaporates.';
@@ -3068,7 +3071,9 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
     // C ref: zap.c:5397-5487.  Doors absorb a ray; destructive rays update
     // vision before the feedback message, which can pause with --More--.
     if (lev && (lev.typ === SDOOR || closed_door_at(x, y))) {
-        const doorText = (action, message) => extensionDoorMessage(x, y, action, 'magic', message);
+        let action = 'revealed';
+        const doorText = message => extensionDoorMessage(x, y, action, 'magic', message);
+        const update_topl = async message => show_topl(await doorText(message));
         const yourzap = type >= 0 && !exploding_wand_typ;
         const fltyp = zaptype(type);
         const zapverb = exploding_wand_typ || fltyp >= 20 ? 'blast'
@@ -3082,7 +3087,7 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
             recalc_block_point(x, y);
             newsym(x, y);
             if (see_it)
-                await update_topl(await doorText('revealed', `${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`));
+                await update_topl(`${yourzap ? 'Your' : 'The'} ${zapverb} reveals a secret door.`);
             else if (Is_rogue_level(game.u?.uz)) {
                 const { draft_message } = await import('./dig.js');
                 await draft_message(false);
@@ -3091,7 +3096,7 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
         if (closed_door_at(x, y)) {
             rangemod = -1000;
             let newmask = -1, see_txt, sense_txt, hear_txt;
-            let action;
+            action = 'absorbed';
             switch (damgtype) {
             case ZT_FIRE:
                 action = 'burned';
@@ -3127,19 +3132,19 @@ export async function zap_over_floor(x, y, type, shopdamage = null,
                 lev.doormask = newmask;
                 recalc_block_point(x, y);
                 if (see_it) {
-                    await update_topl(await doorText(action, see_txt));
+                    await update_topl(see_txt);
                     newsym(x, y);
-                } else if (sense_txt) await update_topl(await doorText(action, sense_txt));
-                else if (hear_txt) await You_hear(hear_txt, message => doorText(action, message));
+                } else if (sense_txt) await update_topl(sense_txt);
+                else if (hear_txt) await You_hear(hear_txt, doorText);
                 const { picking_at, reset_pick } = await import('./lock.js');
                 if (picking_at(x, y)) {
                     await stop_occupation_zap();
                     reset_pick();
                 }
             } else if (see_it) {
-                await update_topl(await doorText('absorbed', exploding_wand_typ ? 'The door remains intact.'
-                    : `The door absorbs ${yourzap ? 'your' : 'the'} ${zapverb}!`));
-            } else await You_feel('vibrations.', message => doorText('absorbed', message));
+                await update_topl(exploding_wand_typ ? 'The door remains intact.'
+                    : `The door absorbs ${yourzap ? 'your' : 'the'} ${zapverb}!`);
+            } else await You_feel('vibrations.', doorText);
         }
     }
     if (pile_at(x, y).length && damgtype === ZT_FIRE) {
@@ -3252,22 +3257,20 @@ export async function burn_floor_objects(x, y, give_feedback, u_caused) {
 // message and the makeknown are the observable.
 const SHIELD_OF_REFLECTION_OTYP = 158, AMULET_OF_REFLECTION_OTYP = 208;
 export async function ureflects(fmt, str) {
-    const { makeknown } = await import('./invent.js');
-    if (game.uarms && game.uarms.otyp === SHIELD_OF_REFLECTION_OTYP) {
+    if (worn_extrinsic(REFLECTING) & W_ARMS) {
         if (fmt != null && str != null) {
             await update_topl(fmt.replace('%s', str).replace('%s', 'shield'));
             makeknown(SHIELD_OF_REFLECTION_OTYP);
         }
         return true;
     }
-    const { REFLECTING } = await import('./const.js');
     const reflecting = worn_extrinsic(REFLECTING);
     if (reflecting & W_WEP) {
         if (fmt != null && str != null)
             await update_topl(fmt.replace('%s', str).replace('%s', 'weapon'));
         return true;
     }
-    if (game.uamul && game.uamul.otyp === AMULET_OF_REFLECTION_OTYP) {
+    if (reflecting & W_AMUL) {
         if (fmt != null && str != null) {
             await update_topl(fmt.replace('%s', str).replace('%s', 'medallion'));
             makeknown(AMULET_OF_REFLECTION_OTYP);
@@ -3465,8 +3468,7 @@ export async function miss(str, mon) {
     const { The } = await import('./objnam.js');
     const bp = game.bhitpos || { x: mon?.mx, y: mon?.my };
     const named = (cansee(bp.x, bp.y) || canspotmon(mon)) && game.flags?.verbose !== false;
-    const { noit_mon_nam } = await import('./do_name.js');
-    await update_topl(`${The(str)} ${vtense(str, 'miss')} ${named ? (mon.mtame ? noit_mon_nam(mon) : mon_nam(mon)) : 'it'}.`);
+    await update_topl(`${The(str)} ${vtense(str, 'miss')} ${named ? (mon.mtame ? noit_mon_nam : mon_nam)(mon) : 'it'}.`);
 }
 // C ref: mon.c wakeup(mon, via_attack).  uhitm.js's wakeupAttack() is the full
 // port (seemimic, finish_meating() ending a pet's meal, setmangry(), the
@@ -4364,8 +4366,9 @@ async function zap_getdir() {
 // and desynchronized the rest of the session.
 export async function zapyourself(obj, ordinary) {
     let learn_it = false;
-    /* dozap() tracks the wand being zapped through current_wand */
-    const tracked = (obj === game.current_wand);
+    /* dozap() tracks the wand being zapped through current_wand: it is
+       cleared when the wand, or one wand of a stack, is destroyed */
+    const tracked = obj === game.current_wand;
     let damage = 0;
     let orig_dmg = 0;   /* for passing to destroy_items() */
     const u = game.u;
@@ -4577,8 +4580,6 @@ export async function zapyourself(obj, ordinary) {
         // clear_nhwindow(WIN_MESSAGE) left the topline empty, so the first message
         // just arms NEED_MORE (no --More-- yet) and the second (a "You die"-prefixed
         // line, which update_topl never combines) fires more() to page the first.
-        game._toplin = 0;
-        game._pending_message = '';
         await urgent_topl('You irradiate yourself with pure energy!');
         await urgent_topl('You die.');
         await done_selfzap(0 /* DIED */);
@@ -4725,10 +4726,8 @@ export async function zapyourself(obj, ordinary) {
     }
     // C ref: zap.c zapyourself() tail — discover the wand type if its effect
     // was observable and the wand itself has been seen.
-    /* the effect might have used up the wand (dealloc_obj() clears
-       current_wand when it does) */
-    if (tracked && !game.current_wand)
-        learn_it = false;
+    /* the effect might have used up the wand */
+    if (tracked && !game.current_wand) return damage;
     if (learn_it) learnwand(obj);
     return damage;
 }
@@ -4919,23 +4918,19 @@ export async function dozap() {
         if (!Blind()) await pline(`The ${xname(obj)} glows and fades.`);
         /* make him pay for knowing !NODIR */
     } else if (need_dir && !u.dx && !u.dy && !u.dz) {
-        // C ref: dozap() — getdir() returned self (dx=dy=dz=0), so the wand's
-        // effect lands on the hero.  zapyourself() returns the physical damage to
-        // charge via losehp(); WAN_DEATH runs done(DIED) itself and returns 0.
-        // The effect might use up the wand, so name it first and track it
-        // through current_wand, which dealloc_obj() clears.
+        // Name a self-zap's cause before the effect can use up the wand.
         const { killer_xname } = await import('./objnam.js');
         const him = game.u.Upolyd ? (game.u.mfemale ? 'her' : 'him')
                                   : (game.flags?.female ? 'her' : 'him');
         const buf = `zapped ${him}self with ${killer_xname(obj)}`;
         game.current_wand = obj;
         const damage = await zapyourself(obj, true);
-        obj = game.current_wand;
+        obj = game.current_wand; /* null when destroyed */
         game.current_wand = 0;
         if (damage)
             await losehp(Maybe_Half_Phys(damage),
-            buf,
-            NO_KILLER_PREFIX);
+                         buf,
+                         NO_KILLER_PREFIX);
     } else {
         game.current_wand = obj;
         await weffects(obj);
@@ -4988,7 +4983,6 @@ const RIN_ADORNMENT = otyp_by_name('adornment', RING_CLASS),
       BAG_OF_HOLDING = otyp_by_name('bag of holding', TOOL_CLASS),
       LARGE_BOX = otyp_by_name('large box', TOOL_CLASS),
       CHEST = otyp_by_name('chest', TOOL_CLASS),
-      ICE_BOX = otyp_by_name('ice box', TOOL_CLASS),
       FIGURINE = otyp_by_name('figurine', TOOL_CLASS),
       SCR_BLANK_PAPER = otyp_by_name('blank paper', SCROLL_CLASS),
       SPE_BLANK_PAPER = otyp_by_name('blank paper', SPBOOK_CLASS),
@@ -5095,10 +5089,6 @@ const PM_KNIGHT_ROLE = 4;
 // js/invent.js:378 owns the private port; reading mkobj.js's F_CONTAINER flag
 // (objects.h BITS() cont field) keeps this from drifting out of sync.
 function Is_container_z(o) { return !!(objects[o?.otyp]?.flags & F_CONTAINER_Z); }
-// C ref: obj.h Is_box(o) = (otyp == LARGE_BOX || otyp == CHEST || otyp == ICE_BOX).
-function Is_box_z(o) {
-    return o?.otyp === LARGE_BOX || o?.otyp === CHEST || o?.otyp === ICE_BOX || !!objects[o?.otyp]?.mod_box;
-}
 // C ref: obj.h SchroedingersBox(o) = (otyp == LARGE_BOX && spe == 1).
 function SchroedingersBox_z(o) { return o?.otyp === LARGE_BOX && o?.spe === 1; }
 // Walk a C nobj chain; accepts an already-flat array unchanged.
@@ -5807,13 +5797,11 @@ export async function revive(corpse, by_hero) {
                     mtmp.mtame = ghost.mtame;
                 }
             }
-            const { has_mgivenname, MGIVENNAME } = await import('./const.js');
             if (has_mgivenname(ghost)) {
-                const { christen_monst } = await import('./do_name.js');
                 mtmp = christen_monst(mtmp, MGIVENNAME(ghost));
                 use_corpse_name = false;
             }
-            (await import('./mon.js')).copy_mextra(mtmp, ghost);
+            copy_mextra(mtmp, ghost);
             /* was ghost, now alive, it's all very confusing */
             mtmp.mconf = 1;
             /* separate ghost monster no longer exists */
@@ -5823,10 +5811,10 @@ export async function revive(corpse, by_hero) {
     }
 
     /* monster retains its name */
-    if (use_corpse_name && has_oname(corpse) && !unique_corpstat(mtmp.data)) {
-        const { christen_monst } = await import('./do_name.js');
-        mtmp = christen_monst(mtmp, ONAME(corpse));
-    }
+    if (use_corpse_name)
+        if (has_oname(corpse) && !unique_corpstat(mtmp.data)) {
+            mtmp = christen_monst(mtmp, ONAME(corpse));
+        }
     /* partially eaten corpse yields wounded monster */
     if (corpse.oeaten)
         mtmp.mhp = eaten_stat(mtmp.mhp, corpse);

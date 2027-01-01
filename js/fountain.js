@@ -1,4 +1,4 @@
-import { mon_offmap, clear_flags } from './const.js';
+import { livelog_printf, LL_ARTIFACT } from './livelog.js';
 // fountain.js - fountain interactions (dip / dry up).
 // C ref: fountain.c dipfountain()/dryup().  Faithful port of the branches a
 // non-polymorphed contest hero reaches (potion/food/other dip, curse/uncurse,
@@ -43,6 +43,7 @@ import { observe_object } from './o_init.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { del_engr_at } from './engrave.js';
 import {
+    mon_offmap,
     ER_NOTHING, ER_GREASED, ER_DESTROYED, F_LOOTED, F_WARNED, FROMOUTSIDE,
     FOUNTAIN, ROOM, POOL, A_WIS, A_CON, A_DEX, FACE, IS_FOUNTAIN, S_LRING, G_GONE, MM_NOMSG, MM_APPARXY_BYYOU,
     POLY_NOFLAGS, OBJ_FLOOR } from './const.js';
@@ -167,7 +168,6 @@ export async function dipfountain(obj) {
             obj.oerodeproof = false;
             exercise(A_WIS, false);
             // fountain.c:422
-            const { livelog_printf, LL_ARTIFACT } = await import('./livelog.js');
             livelog_printf(LL_ARTIFACT, `was denied Excalibur!  The Lady of the Lake has deemed ${game.flags?.female ? 'her' : 'him'} unworthy`);
         } else {
             await update_topl(
@@ -185,11 +185,10 @@ export async function dipfountain(obj) {
             obj.oeroded = 0; obj.oeroded2 = 0; obj.oerodeproof = true;
             exercise(A_WIS, true);
             // fountain.c:438
-            const { livelog_printf, LL_ARTIFACT } = await import('./livelog.js');
             livelog_printf(LL_ARTIFACT, 'was given Excalibur by the Lady of the Lake');
         }
         const loc0 = game.level?.at(u.ux, u.uy);
-        if (loc0) { loc0.typ = ROOM; clear_flags(loc0); }
+        if (loc0) { loc0.typ = ROOM; loc0.flags = 0; }
         /* C: set_levltyp(u.ux, u.uy, ROOM) recounts every fountain on the level */
         (await import('./mklev.js')).count_level_features();
         newsym(u.ux, u.uy);
@@ -651,7 +650,7 @@ async function gush(x, y, poolcnt) {
         await update_topl('Water gushes forth from the overflowing fountain!');
 
     const loc = game.level?.at(x, y);
-    if (loc) { loc.typ = POOL; clear_flags(loc); }
+    if (loc) { loc.typ = POOL; loc.flags = 0; }
     del_engr_at(x, y);
     // C ref: trap.c water_damage_chain(svl.level.objects[x][y], TRUE) — walks
     // the nexthere chain TOPMOST-FIRST with force=FALSE.  place_object() pushes,
@@ -734,13 +733,13 @@ export async function dryup(x, y, isyou) {
     // C ref: fountain.c:225 — the message is gated on cansee(x, y) (and on the
     // square not being hidden under a cloud glyph).
     if (cansee(x, y)) {
-        /* C ref: fountain.c:224-227 — glyph_at(x, y) is the displayed glyph */
-        const g = (await import('./pager.js')).pg_glyph_at(x, y);
-        if (g.kind !== 'cmap' || g.cmap !== (await import('./symbols.js')).S_cloud) await update_topl('The fountain dries up!');
+        /* C ref: fountain.c:224-227 — glyph_at(x, y), the displayed glyph, is S_cloud (display.js show_region()) */
+        const cloud_shown = loc.disp_region === 'vapor';
+        if (!cloud_shown) await update_topl('The fountain dries up!');
     }
     // replace the fountain with ordinary floor
     loc.typ = ROOM;
-    clear_flags(loc);
+    loc.flags = 0;
     loc.blessedftn = 0;
     /* C: set_levltyp(x, y, ROOM) recounts every fountain on the level */
     (await import('./mklev.js')).count_level_features();

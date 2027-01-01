@@ -31,7 +31,8 @@ const DEFAULT_FG = 39;
 // Otherwise nomux_capture_screen treats a zero foreground as the default.
 function colorToFg(color) {
     if (color === 0) return game.flags?.use_darkgray === false ? DEFAULT_FG : 90;
-    if (color === 7 || color === 8 || color < 0 || color > 15) return DEFAULT_FG;
+    if (color === 7) return DEFAULT_FG;
+    if (color === 8 || color < 0 || color > 15) return DEFAULT_FG;
     return color < 8 ? 30 + color : 90 + (color - 8);
 }
 
@@ -63,9 +64,15 @@ function sgrTransition(curFg, curAttr, wantFg, wantAttr) {
     return codes.length ? `\x1b[${codes.join(';')}m` : '';
 }
 
-// The recorder retains colored or attributed blanks, including trailing ones.
+// A cell that decodeScreen()'s blank grid already represents with no bytes
+// at all: a space with no attribute. (Its `color` field is irrelevant here
+// — screen-decode.mjs's diffCell()/observableState() only reads color on a
+// space when an attr bit is set, and frozen serialize() likewise never
+// bothered emitting color for an attr===0 space; we match that so a cell
+// nobody ever wrote to keeps decoding to the same {color:8,attr:0} default
+// on both the old and new path.)
 function isMeaningful(cell) {
-    return cell.ch !== ' ' || (cell.attr | 0) !== 0 || colorToFg(cell.color) !== DEFAULT_FG;
+    return cell.ch !== ' ' || (cell.attr | 0) !== 0;
 }
 
 function rowLastMeaningfulCol(term, r) {
@@ -82,58 +89,45 @@ function rowFirstMeaningfulCol(term, r, lastCol) {
     return 0;
 }
 
-// Compression groups blanks by their full terminal rendition.
+// The rendition a blank cell's run is keyed on: only an attribute that paints
+// a blank (inverse/underline) makes its colour observable.
 const ANSI_RLE_MIN_RUN = 5;
-function blankRunEnd(row, start) {
-    const { attr, color } = row[start];
-    const fg = colorToFg(color);
-    let end = start + 1;
-    while (end < row.length && row[end].ch === ' '
-           && row[end].attr === attr && colorToFg(row[end].color) === fg) end++;
-    return end;
+function blankStyle(cell) {
+    const attr = cell.attr | 0;
+    return attr ? `${attr}/${cell.color}` : '0';
 }
 
-// The display has already mapped DEC graphics to Unicode. Snapshot the grid
-// directly, without encoding ANSI and parsing it back on every frame.
+// Phase II compares cells, so a snapshot keeps the color and highlight of
+// every blank. Only the Phase I text format (serializeGrid) loses long runs.
+// The display has already mapped DEC graphics to Unicode.
 const cellsByStyle = [];
 function recordedCell({ ch, color, attr }) {
     const fg = colorToFg(color);
-    const chars = cellsByStyle[fg * 8 + attr] ??= new Map();
-    let cell = chars.get(ch);
-    if (!cell) {
-        color = fg === DEFAULT_FG ? 'default' : fg === 90 ? 8 : color;
-        chars.set(ch, cell = { ch, color, attr });
-    }
-    return cell;
+    const chars = cellsByStyle[fg * 8 + attr] ??= {};
+    return chars[ch] ??= {
+        ch,
+        color: fg === DEFAULT_FG ? 'default' : fg === 90 ? 8 : color,
+        attr,
+    };
 }
 
-const blank = recordedCell({ ch: ' ', color: 7, attr: 0 });
-const emptyScreen = Array(24).fill(Array(80).fill(blank));
-let lastScreen = emptyScreen;
+const emptyGrid = Array(24).fill(Array(80).fill({ ch: ' ', color: 7, attr: 0 }));
+let lastScreen = emptyGrid;
 
 // Retained observations share cells and unchanged rows, never the live grid.
-export function snapshotCells(grid) {
-    if (!grid) return emptyScreen;
+export function snapshotCells(grid = emptyGrid) {
     return lastScreen = grid.map((line, y) => {
-        const previous = lastScreen[y];
-        let row = previous;
-        for (let x = 0; x < line.length;) {
-            const end = line[x].ch === ' ' ? blankRunEnd(line, x) : x + 1;
-            const cell = end - x >= ANSI_RLE_MIN_RUN ? blank : recordedCell(line[x]);
-            for (; x < end; x++) {
-                if (cell === previous[x]) continue;
-                if (row === previous) row = previous.slice();
-                row[x] = cell;
-            }
-        }
-        return row;
+        const previous = lastScreen[y], row = line.map(recordedCell);
+        return row.every((cell, x) => cell === previous[x]) ? previous : row;
     });
 }
 
 /**
  * Serialize a Terminal's grid to the same wire format frozen serialize()
  * uses (rows separated by '\n', SGR transitions before runs, ESC[NC to
- * skip default-cell columns), while retaining colored and attributed blanks.
+ * skip default-cell columns), except it never loses attr/color on a blank
+ * cell — the emitted span per row is bounded by the first/last column that
+ * is EITHER a glyph OR carries a non-zero attr, not glyph-only.
  */
 export function serializeGrid(term) {
     let lastRow = 0;
@@ -164,7 +158,10 @@ export function serializeGrid(term) {
             // paints nothing: an inverse/underlined blank run that long is
             // gone from the recording, so it must be gone from ours too.
             if (cell.ch === ' ') {
-                const e = blankRunEnd(term.grid[r], c);
+                const key = blankStyle(cell);
+                let e = c + 1;
+                while (e <= lastCol && term.grid[r][e].ch === ' '
+                       && blankStyle(term.grid[r][e]) === key) e++;
                 if (e - c >= ANSI_RLE_MIN_RUN) {
                     out += `\x1b[${e - c}C`;
                     c = e - 1;

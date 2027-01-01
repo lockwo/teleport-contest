@@ -9,6 +9,7 @@ import { game } from '../gstate.js';
 import { rn2 } from '../rng.js';
 import { objects } from '../mkobj.js';
 import {
+    lspo_exclusion,
     bigrm_load_map, bigrm_wallification, create_des_coder, flip_level, lspo_gold, percent,
     quest_create_object, quest_flip_branch, quest_level_init_solidfill,
     quest_register_branch, remove_boundary_syms, map_cleanup, shuffle,
@@ -16,7 +17,6 @@ import {
     splev_link_doors_rooms, splev_region_lit, vly_flip_dndest, vly_flip_updest,
     vly_non_diggable, vly_region, vly_teleport_region, vly_terrain_at, vly_trap,
 } from '../sp_lev.js';
-import { lspo_exclusion } from '../sp_lev.js';
 import { WIZ_MONSYM } from './wiz_common.js';
 
 // C ref: dat/knox.lua (Fort Ludios).  Loading nhlib.lua first runs

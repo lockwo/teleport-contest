@@ -28,7 +28,10 @@ function render_attr(attr) {
 // State of an options.c handler (doset.js runOptionsHandler) that drives menus: its
 // parent menu's docrt() left the status window blank and no bot() repaints it
 // until a message does.  Inactive for every other caller.
-export const menu_ctx = { active: false, blankStatus: false };
+export const menu_ctx = {
+    active: false,
+    get blankStatus() { return !!game._statusClsBlank; },
+};
 
 export function create_nhwindow(type) { return { type, items: [], query: '', lines: [] }; }
 export function destroy_nhwindow(_win) {}
@@ -46,7 +49,8 @@ export function add_menu_heading(win, str) {
     win.items.push({ any: null, str, heading: true, selectable: false });
 }
 export function end_menu(win, query) { win.query = query; }
-export function putstr(win, _attr, str) { win.lines.push(str); }
+// C ref: wintty.c tty_putstr() stores the attribute in front of a text line.
+export function putstr(win, attr, str) { win.lines.push({ text: str, attr }); }
 
 // C ref: windows.c select_menu() holds gb.bot_disabled across the selection AND
 // the dismissal's docrt()+flush_screen(1).  Returns the pick count (-1 on ESC);
@@ -82,14 +86,10 @@ export async function select_menu(win, how, picks) {
     const old_bot_disabled = game.bot_disabled;
     game.bot_disabled = true;
     try {
-        // the --More-- that pages a pending message repaints the status window
-        if (await menu_page_pending() && menu_ctx.active) menu_ctx.blankStatus = false;
+        await menu_page_pending();
         const committed = await select_command_menu(entries, {
             how, blankStatus: menu_ctx.active && menu_ctx.blankStatus,
         });
-        // A full-screen (offx 0) menu is torn down by docrt() under bot_disabled:
-        // the status rows stay blank until the next bot().
-        if (menu_ctx.active && game._menuOffx === 0) menu_ctx.blankStatus = true;
         await dismiss_invent_screen();
         if (!committed) return -1;
         for (const e of entries)

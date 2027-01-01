@@ -16,9 +16,9 @@ import { t_at, dotrap, water_damage } from './trap.js';
 import { exercise } from './attrib.js';
 import { useupf, youmonst_data_pub } from './invent.js';
 import { In_V_tower, Is_waterlevel, ROOM, A_MAX, INTRINSIC, FROMOUTSIDE, SICK_ALL, NO_MM_FLAGS, UTOTYPE_NONE, KILLED_BY_AN, EYE, HEAD, FOOT, is_pool, is_lava as is_lava_at, is_ice as is_ice_at } from './const.js';
-import { clear_flags } from './const.js';
 import { amorphous_flag, mflags1_of, M1_SLITHY, M1_OVIPAROUS, M1_SWIM, is_hider_flag } from './monflags_data.js';
 import { objects, COIN_CLASS, CORPSE, WATER_WALKING_BOOTS } from './mkobj.js';
+import { Is_box as isBox } from './mkobj.js';
 import { xname_flags, the } from './objnam.js';
 import { mon_nam, Monnam, mhis } from './do_name.js';
 import { humanoid } from './monflags_data.js';
@@ -249,8 +249,6 @@ function eggs_in_water(ptr) {
 
 function isTowel(obj) { return objects[obj.otyp]?.name === 'towel'; }
 function isCreamPie(obj) { return objects[obj.otyp]?.name === 'cream pie'; }
-// C ref: obj.h Is_box(): large box and chest only (an ice box is not one).
-function isBox(obj) { return obj?.otyp === 214 || obj?.otyp === 215; }
 // C ref: objects[otyp].oc_material == CLOTH (material index 6 in the port's
 // objects table).
 function obj_is_cloth(obj) { return objects[obj.otyp]?.material === 6; }
@@ -289,7 +287,7 @@ async function special_throne_effect(effect) {
         const { makewish } = await import('./extcmd-handlers.js');
         await makewish();
         const loc = game.level?.at(tx, ty);
-        if (loc) { loc.typ = ROOM; clear_flags(loc); }
+        if (loc) { loc.typ = ROOM; loc.flags = 0; }
         map_background(tx, ty, false);
         newsym(tx, ty);
         await update_topl('The throne disintegrates, having spent its power.');
@@ -575,7 +573,7 @@ async function throne_sit_effect() {
     if (!special_throne && !rn2(3)
         && (!game.flags?.debug || await y_n('Analyze throne?') === 'y')) {
         const loc = game.level?.at(tx, ty);
-        if (loc) { loc.typ = ROOM; clear_flags(loc); }
+        if (loc) { loc.typ = ROOM; loc.flags = 0; }
         map_background(tx, ty, false);
         newsym(tx, ty);
         await update_topl(`The throne ${cansee(tx, ty) ? 'vanishes' : 'has vanished'} in a puff of logic.`);

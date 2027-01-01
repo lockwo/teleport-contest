@@ -8,20 +8,19 @@ import { Invis_hero as Invis_hero_yp } from './youprop.js';
 
 import { letter } from './hacklib.js';
 import { game, svc_context_run } from './gstate.js';
-import { ere_compile } from './posixregex.js';
+import { ere_compile } from './pickup.js';
 import { p_coaligned, inhistemple } from './priest.js';
 import { roomAt } from './roomat.js';
 import { rn2 } from './rng.js';
 import { phase_of_the_moon, night, FULL_MOON } from './calendar.js';
 import { VAULT, ROOMOFFSET, SHOPBASE, MAXNROFROOMS,
+         mon_offmap,
          TEMPLE as TEMPLE_SND, Is_astralevel, MON_FLOOR } from './const.js';
-import { mon_offmap } from './const.js';
 import { GOLD_PIECE, objects, WEAPON_CLASS } from './mkobj.js';
 import { DEADMONSTER, fmonOrder, wake_nearto_core, genus, is_vampshifter } from './mon.js';
 import { inhishop } from './shk.js';
 import { in_rooms } from './shkroom.js';
 import { findgd } from './vault.js';
-import { gd_sound, vault_occupied } from './vault.js';
 import { update_topl, verbalize, You_hear, Deaf_hero } from './display.js';
 import { Hallucination_u } from './display.js';
 import {
@@ -84,6 +83,9 @@ const SHOP_MSG = [
     'the chime of a cash register.', 'Neiman and Marcus arguing!',
 ];
 
+// C ref: mon.c get_iter_mons() skips the dead and those off the map.
+const gone = (mon) => DEADMONSTER(mon) || mon_offmap(mon);
+
 export async function dosounds() {
     const g = game;
     // C ref: sounds.c:208 — `if (Deaf || !flags.acoustics || u.uswallow ||
@@ -110,7 +112,7 @@ export async function dosounds() {
     // the probe only returns early when a qualifying monster spoke up.
     if (lf.has_court && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await throne_mon_sound(mon)) return;
         }
     }
@@ -130,7 +132,7 @@ export async function dosounds() {
                 for (let vx = sroom.lx; vx <= sroom.hx && !gold_in_vault; vx++)
                     for (let vy = sroom.ly; vy <= sroom.hy; vy++)
                         if (gold_at(vx, vy)) { gold_in_vault = true; break; }
-                if (vault_occupied(g.u.urooms) !== (game.level.rooms.indexOf(sroom) + ROOMOFFSET)) {
+                if (vault_occupied() !== (game.level.rooms.indexOf(sroom) + ROOMOFFSET)) {
                     await You_hear(gold_in_vault
                                    ? (!hallu ? 'someone counting gold coins.'
                                              : 'the quarterback calling the play.')
@@ -153,13 +155,13 @@ export async function dosounds() {
     // C ref: sounds.c:278 `if (get_iter_mons(beehive_mon_sound)) return;`
     if (lf.has_beehive && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await beehive_mon_sound(mon)) return;
         }
     }
     if (lf.has_morgue && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await morgue_mon_sound(mon)) return;
         }
     }
@@ -182,7 +184,7 @@ export async function dosounds() {
     // rn2(2) message roll happen on this level.
     if (lf.has_zoo && !rn2(200)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await zoo_mon_sound(mon)) return;
         }
     }
@@ -213,18 +215,27 @@ export async function dosounds() {
         && !(g.sanctum_level?.dnum === g.u?.uz?.dnum
              && g.sanctum_level?.dlevel === g.u?.uz?.dlevel)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await temple_priest_sound(mon)) return;
         }
     }
     if (Is_oracle_level(g.u?.uz) && !rn2(400)) {
         for (const mon of fmonOrder()) {
-            if (DEADMONSTER(mon) || mon_offmap(mon)) continue;
+            if (gone(mon)) continue;
             if (await oracle_sound(mon)) return;
         }
     }
 }
 
+// C ref: vault.c gd_sound() = !(vault_occupied(u.urooms) || findgd()).
+function gd_sound() { return !(vault_occupied() || findgd()); }
+// C ref: vault.c vault_occupied(u.urooms) — the room number of the vault the
+// hero is standing in, else 0.  js/shkroom.js move_update() keeps u.urooms.
+function vault_occupied() {
+    for (const rno of (game.u?.urooms || []))
+        if (roomAt(rno)?.rtype === VAULT) return rno;
+    return 0;
+}
 // C ref: mkobj.c sobj_at(GOLD_PIECE, x, y) — is there floor gold at (x,y)?
 function gold_at(x, y) {
     const objs = game.level?.objects;
@@ -1586,7 +1597,8 @@ export function release_sound_mappings() {
 
 // C ref: sys/share/posixregex.c regex_compile(), shared by all config patterns.
 function compile_nhregex(text) {
-    return ere_compile(text).regex ?? null;
+    const ere = ere_compile(text);
+    return ere.error ? null : new RegExp(ere.jsSource);
 }
 // C ref: options.c msgtype_parse_add(str) — the MESG form's optional message
 // type prefix is registered as a msgtype rule.  Not ported (msgtype has no

@@ -35,6 +35,7 @@ import { is_animal, mindless, nohands, mflags1_of, mflags2_of,
 import { attacktype, dmgtype, attacktype_fordmg, AT_GAZE, AT_EXPL, AT_BREA,
     AD_FIRE, AD_COLD, AD_HEAL, AD_MAGM, AD_RBRE } from './monattk_data.js';
 import { POT_SPEED, LARGE_BOX, BAG_OF_TRICKS, BOULDER, STRANGE_OBJECT,
+    Is_container as is_container_otyp,
     objects as OBJECTS, place_object, weight, nextoid, add_to_container, unknow_object, unbless } from './mkobj.js';
 import { monster_by_pmidx, makemon, makemon_appears_msg, little_to_big, name_to_pmidx, pmname_of_pmidx, rndmonst, mpickobj } from './makemon.js';
 import { makemon_announced } from './makemon.js';
@@ -76,8 +77,8 @@ import { mon_has_special, mon_has_amulet } from './monspecial.js';
 import { inhishop } from './shk.js';
 import { rloc, RLOC_MSG, tele_restrict, noteleport_level, enexto_gpflags, In_W_tower } from './teleport.js';
 import { In_sokoban, In_V_tower, Is_rogue_level, Is_earthlevel, HAND, Trap_Killed_Mon, is_pool, is_lava, is_ice, xdir, ydir, DIR_ERR, MM_NOMSG } from './const.js';
-import { clear_flags, PLNMSG_enum } from './const.js';
 import { ICE, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
+    PLNMSG_enum,
     STAIRS, LADDER, SCORR, CORR, PIT, HOLE, TRAPDOOR, TELEP_TRAP, WEB,
     BEAR_TRAP, FIRE_TRAP, POLY_TRAP, W_NONDIGGABLE, D_LOCKED, D_CLOSED, D_BROKEN,
     IS_FURNITURE, IS_DRAWBRIDGE, IS_DOOR, IS_OBSTRUCTED, IS_AIR, ACCESSIBLE,
@@ -354,12 +355,6 @@ function MON_WEP(mon) { return mon?.mw || null; }
 // C ref: monst.h m_seenres(mon, bit) — has this monster watched the hero
 // shrug off that damage type?
 function m_seenres(mon, bit) { return ((mon?.seen_resistance | 0) & bit) !== 0; }
-// C ref: objclass.h Is_container(o) == (otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS).
-// mkobj.js has a private copy of this; mirror it off the same two exports so the
-// bound can never drift from the table it indexes.
-function is_container_otyp(otyp) {
-    return (otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS) || !!OBJECTS[otyp]?.mod_box;
-}
 // C ref: objclass.h Is_mbag(o) / Has_contents(o) / SchroedingersBox(o).
 function is_mbag(obj) {
     return obj.otyp === OT().BAG_OF_HOLDING || obj.otyp === OT().BAG_OF_TRICKS;
@@ -998,7 +993,7 @@ function NODIAG(ptr) { return ptr?.name === 'grid bug'; }
 
 function reveal_trap(t, seeit) {
     const lev = levl_at(t.tx, t.ty);
-    if (lev && lev.typ === SCORR) { lev.typ = CORR; clear_flags(lev); }
+    if (lev && lev.typ === SCORR) { lev.typ = CORR; lev.flags = 0; }
     if (seeit) seetrap(t);
 }
 
@@ -1173,7 +1168,7 @@ export async function use_defensive(mtmp) {
         const cc = enexto_gpflags(mtmp.mx, mtmp.my, pm, 0);
         if (!cc) return 0;
         await mzapwand(mtmp, otmp, false);
-        const mon = await makemon_announced(null, cc.x, cc.y, 0);
+        const mon = await makemon_announced(null, cc.x, cc.y);
         if (mon && canspotmon(mon) && oseen) makeknown(OT().WAN_CREATE_MONSTER);
         return 2;
     }
@@ -1194,7 +1189,7 @@ export async function use_defensive(mtmp) {
         while (cnt--) {
             const cc = enexto_gpflags(mtmp.mx, mtmp.my, fish, 0);
             if (!cc) break;
-            const mon = await makemon_announced(pm, cc.x, cc.y, 0);
+            const mon = await makemon_announced(pm, cc.x, cc.y);
             if (mon && canspotmon(mon)) known = true;
         }
         if (known) makeknown(OT().SCR_CREATE_MONSTER);
@@ -1678,8 +1673,7 @@ function find_mac_muse(mon) { return worn_find_mac(mon); }
 // C ref: muse.c mbhitm(mtmp, otmp) — what the monster's beam does to whatever
 // it strikes.
 async function mbhitm(mtmp, otmp, hits_you) {
-    if (!hits_you && mtmp?.data?.mod_id
-        && !await (await import('./extensions.js')).extensionAttack(mtmp,'magic:wand',false)) return 0;
+    if (!hits_you && !await (await import('./extensions.js')).extensionAttack(mtmp,'magic:wand',false)) return 0;
     if (!hits_you && otmp.otyp !== OT().WAN_UNDEAD_TURNING) {
         mtmp.msleeping = 0;
         if (mtmp.m_ap_type) seemimicLocal(mtmp);

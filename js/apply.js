@@ -25,14 +25,14 @@ import { makeplural } from './plural.js';
 import { Levitation_hero, Fumbling_hero, Passes_walls_hero, Wounded_legs_hero, Deaf_hero, Stunned_hero, See_invisible_hero, Stone_resistance_hero } from './youprop.js';
 import { HBlinded_hero, Blinded_hero, Blindfolded_hero } from './youprop.js';
 import { game } from './gstate.js';
-import { time_shown_changed } from './gstate.js';
+import { extensionObjectEvent } from './extensions.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { Blind as Blind_vision } from './vision.js';
 import { Hallucination_u } from './display.js';
 import { s_suffix, plur, an } from './hacklib.js';
 import { CQ_CANNED, CMDQ_KEY, CMDQ_EXTCMD, NO_KILLER_PREFIX, KILLED_BY, PARANOID_BREAKWAND, COST_SPLAT,
+         SUPPRESS_MAPPEARANCE, PLNMSG_enum,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, Trap_Killed_Mon } from './const.js';
-import { clear_flags, SUPPRESS_IT, SUPPRESS_INVISIBLE, SUPPRESS_MAPPEARANCE, PLNMSG_enum } from './const.js';
 import { rn2, rnd, rn1, rnl, d } from './rng.js';
 import { shuffle_int_array } from './rnd.js';
 import { begin_burn, end_burn } from './timeout.js';
@@ -112,9 +112,9 @@ async function loadDeps() {
     if (!_pager) _pager = await import('./pager.js');
 }
 
-// C ref: do_name.c x_monnam — the article+name string for a monster.  Routed
-// through uhitm.js's port (lazily, to avoid a static import cycle).
+// The stethoscope asks about the monster, not its mimic disguise.
 function x_monnam(mtmp, article, adjective, suppress, called) {
+    suppress |= SUPPRESS_MAPPEARANCE;
     return _uhitm.x_monnam(mtmp, article, adjective, suppress, called);
 }
 
@@ -328,7 +328,7 @@ async function use_stethoscope(obj) {
     if (mtmp) {
         game.bhitpos = { x: rx, y: ry }; /* apply.c:399 */
         game.notonhead = (mtmp.mx !== rx || mtmp.my !== ry);
-        const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, SUPPRESS_IT | SUPPRESS_INVISIBLE | SUPPRESS_MAPPEARANCE, false);
+        const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, 0x03 /* SUPPRESS_IT | SUPPRESS_INVISIBLE */, false);
         const spotted = _uhitm.canspotmon(mtmp);
         if (mtmp.mundetected) {
             // C ref: apply.c:418 — the "hidden there" line is gated on
@@ -371,7 +371,7 @@ async function use_stethoscope(obj) {
     }
     if (lev && lev.typ === SCORR) {
         await _display.You_hear('a hollow sound.  This must be a secret passage!');
-        lev.typ = CORR; clear_flags(lev);
+        lev.typ = CORR; lev.flags = 0;
         _vision.unblock_point(rx, ry);
         feel_newsym(rx, ry);
         return res.v;
@@ -583,8 +583,7 @@ export async function doapply() {
     const { retouch_object, arti_speak } = await import('./artifact.js');
     if (!(await retouch_object(ref, false)))
         return ECMD_TIME; /* evading your grasp costs a turn */
-    if (game.extensions?.listeners.has('object_used')
-        && await (await import('./extensions.js')).extensionObjectEvent(ref.obj, 'apply')) return ECMD_TIME;
+    if (await extensionObjectEvent(ref.obj, 'apply')) return ECMD_TIME;
     let res = await doapply_obj(ref.obj);
     /* This assumes that anything that potentially destroyed obj has kept
      * track of it and cleared oartifact before this point. */
@@ -596,7 +595,8 @@ export async function doapply() {
 
 // C ref: apply.c doapply()'s otyp switch for the chosen tool.
 async function doapply_obj(obj) {
-    if (objects[obj.otyp]?.mod_id && !objects[obj.otyp].mod_box) {
+    const objtype = objects[obj.otyp];
+    if (objtype?.mod_id && !objtype.mod_box) {
         await _display.pline("Sorry, I don't know how to use that.");
         return ECMD_OK;
     }
@@ -680,7 +680,8 @@ async function doapply_obj(obj) {
     if (obj.otyp === SACK_OTYP || obj.otyp === OILSKIN_SACK_OTYP
         || obj.otyp === BAG_OF_HOLDING_OTYP
         || obj.otyp === LARGE_BOX_OTYP || obj.otyp === CHEST_OTYP
-        || obj.otyp === ICE_BOX_OTYP || objects[obj.otyp]?.mod_box) {
+        || objtype?.mod_box
+        || obj.otyp === ICE_BOX_OTYP) {
         // C ref: pickup.c use_container() head — a held container that is
         // locked never reaches the "Do what with" menu, and a trapped one
         // springs its trap instead.  (js/extcmd-handlers.js owns the menu
@@ -1153,7 +1154,7 @@ async function do_break_wand(obj) {
                 }
                 const typ = fillholetyp(x, y, false);
                 if (typ !== ROOM) {
-                    if (loc) { loc.typ = typ; clear_flags(loc); }
+                    if (loc) { loc.typ = typ; loc.flags = 0; }
                     await liquid_flow(x, y, typ, A.trap.t_at(x, y),
                         fillmsg ? null : 'Some holes are quickly filled with %s!');
                     fillmsg = true;
@@ -1642,95 +1643,14 @@ function find_poleable_mon(pos, min_range, max_range) {
 }
 
 // C ref: dig.c use_pick_axe():1100 and apply.c use_pole():3441 — a weapon-tool
-// that had to be wielded first re-queues its own command:
-//     cmdq_add_ec(CQ_CANNED, doapply); cmdq_add_key(CQ_CANNED, obj->invlet);
-//     return ECMD_TIME;
-// rhack() returns, moveloop_core() spends the turn the wield cost, and the next
-// rhack() dispatches the queued command without reading a key — so the whole
-// thing is ONE input boundary for the player.  invent.js dofire() models the
-// same cmdq_add_ec pair this way.
+// that had to be wielded first re-queues its own command.  moveloop_core() spends
+// the turn the wield cost, and the next rhack() pops the command without reading a
+// key, unless an interruption in that turn cleared the queue.
 async function reapply_after_wield(obj, command = doapply) {
-    const { end_turn_callbacks, moveloop_turn, moveloop_input_redraw } = await import('./allmain.js');
-    const extended = !!game.extensions?.modules.length;
-    game.context = game.context || {};
-    game.context.move = extended ? 1 : 0;
-    // C ref: cmd.c rhack(). The wield returned ECMD_TIME from a command
-    // other than dokick, so the kicked location resets before monsters move.
-    game.kickedloc = { x: 0, y: 0 };
-    game._cmdqAbandonRetry = false;
-    // C ref: dig.c use_pick_axe() `cmdq_add_ec(CQ_CANNED, doapply);
-    // cmdq_add_key(CQ_CANNED, obj->invlet)`: both sit in CQ_CANNED while the
-    // wield turn runs, so a getlin() reached in that turn drains them.
     const CM = await import('./cmd.js');
     CM.cmdq_add_ec(CQ_CANNED, command);
     _invent.cmdq_add_key(CQ_CANNED, obj.invlet);
-    const moves_before = game.moves;
-    // The command that wielded the tool spent time. Finish its pass before
-    // monsters move, while the retry and its item letter are still queued.
-    if (extended) await end_turn_callbacks();
-    await moveloop_turn();
-    // C ref: allmain.c moveloop_core():473-479 — in the next iteration, AFTER the
-    // once-per-input redraw (a hallucinating hero's see_monsters()/see_objects()
-    // display-RNG draws), `if (disp.botl || disp.botlx) { bot(); curs_on_u(); }
-    // else if (disp.time_botl) { timebot(); curs_on_u(); }`; curs_on_u() is
-    // flush_screen(1).  A message printed during the turn already flushed at
-    // vpline() time, before the pet or monster finished moving, and the queued
-    // command never reaches parse()'s flush_screen(1).  So the map a later
-    // --More-- freezes is the one painted here, redrawn cells included.
-    const flush_if_status_dirty = async () => {
-        if (game.botl || game.botlx
-            || time_shown_changed(moves_before))
-            await _display.flush_screen(1);
-    };
-    if (game._cmdqAbandonRetry) {
-        await flush_if_status_dirty();
-        if (extended && game.multi < 0) return ECMD_TIME; // next pass is helpless
-        return ECMD_OK;
-    }
-    // C ref: the queued command is the next moveloop_core() iteration, whose
-    // once-per-input redraw runs after the monster phase and before rhack().
-    // When the queue was abandoned (the hero died/was interrupted during the
-    // wield turn) the caller's own iteration head runs that redraw instead;
-    // doing it here too would draw the display RNG twice.
-    await moveloop_input_redraw();
-    await flush_if_status_dirty();
-    // C ref: windows.c getlin() reached during the turn (a monster read an
-    // unidentified scroll: docall "Call a scroll labeled ...") pops the
-    // queued doapply (any non-KEY entry ends its drain) and leaves the invlet
-    // KEY behind, which rhack() then runs as a fresh command key ('e' = eat).
-    const head = game._cmdq_canned?.[0];
-    // Only a dispatched entry starts another command pass. Otherwise the
-    // wield's callback already finished the last pass for the outer loop.
-    if (extended && head) game._end_turn_cb_ran = false;
-    if (!(head && head.typ === CMDQ_EXTCMD && head.ec_entry === CM.ext_func_tab_from_func(command))) {
-        const cq = _invent.cmdq_pop(CQ_CANNED);
-        if (cq && cq.typ === CMDQ_KEY) {
-            await CM.rhack(cq.key);
-            // rhack() dispatches ECMD_TIME by setting context.move rather than
-            // returning a value.  Propagate that result through this inline
-            // wield-turn seam so the following action still gets its turn.
-            return game.context?.move ? ECMD_TIME : ECMD_OK;
-        }
-        _invent.cmdq_clear(CQ_CANNED);
-        return ECMD_OK;
-    }
-    _invent.cmdq_pop(CQ_CANNED); /* rhack() pops the queued command */
-    if (game.extensions?.listeners.has('cmd_before')) {
-        const answer = await (await import('./extensions.js')).extensionEvent('cmd_before', head.ec_entry.ef_txt);
-        if (answer === false) {
-            CM.reset_cmd_vars(true);
-            // The enclosing rhack must not put the vetoed retry back on CQ_REPEAT.
-            game.context._getobj_cancelled = true;
-            return ECMD_OK;
-        }
-        // The function wasn't called, so its invlet remains the next canned key.
-        if (answer === 'handled') return ECMD_TIME;
-    }
-    // C ref: cmd.c:3731-3735 rhack() records the queued command alone on
-    // CQ_REPEAT; getobj()'s cmdq fast path pops this invlet without recording
-    // it (invent.c:2050), so only its later prompts' keys follow.
-    await _invent.record_canned_repeat(command);
-    return await command();
+    return ECMD_TIME;
 }
 
 // C ref: apply.c use_pole(obj, autohit) — reached from dofire() as
@@ -1891,8 +1811,7 @@ export async function use_pole(obj, autohit) {
             await _display.pline('You miss; there is no one there to hit.');
         }
     }
-    const { wipe_engr_at, engr_at } = await import('./engrave.js');
-    if (engr_at(u.ux, u.uy)) wipe_engr_at(u.ux, u.uy, 2, false); /* u_wipe_engr(2) */
+    await ap_u_wipe_engr(2);
     return freehit ? ECMD_OK : ECMD_TIME;
 }
 
@@ -2206,12 +2125,14 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
     const A = await ap_load();
     const D = A.display;
     let x = game.u.ux, y = game.u.uy;
-    let hit = null;
+    // zap.c:3892-3922, 4123: bhitpos is where the beam stopped, the last
+    // square it passed when a wall or the map edge stops it.
+    game.bhitpos = { x, y };
     if (flashed)
         await D.tmp_at(DISP_BEAM_A, D.fn_cmap_to_glyph(79 /* S_flashbeam */));
     while (range-- > 0) {
         x += dx; y += dy;
-        if (!isok(x, y)) { x -= dx; y -= dy; break; }
+        if (!isok(x, y)) break;
         const loc = game.level.at(x, y);
         if (flashed && !Blind_vision())
             await A.lightsrc.show_transient_light(null, x, y);
@@ -2222,18 +2143,21 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
             game.notonhead = (x !== mon.mx || y !== mon.my);
             if (flashed) {
                 if (!mon.minvis) {
-                    hit = mon; break;
+                    game.bhitpos = { x, y };
+                    await D.tmp_at(DISP_END_A, 0);
+                    return mon;
                 }
                 obj.ox = game.u.ux; obj.oy = game.u.uy;
                 await A.uhitm.flash_hits_mon(mon, obj);
             } else if (!mon.minvis || ap_perceives(mon.data)) {
-                hit = mon; break;
+                game.bhitpos = { x, y };
+                return mon;
             }
         }
         if (!ZAP_POS(loc.typ)
-            || (IS_DOOR(loc.typ) && (loc.doormask & (D_CLOSED | D_LOCKED)))) {
-            x -= dx; y -= dy; break;
-        }
+            || (IS_DOOR(loc.typ) && (loc.doormask & (D_CLOSED | D_LOCKED))))
+            break;
+        game.bhitpos = { x, y };
         if (flashed) {
             /* 'I' present but no monster: erase; do this before tmp_at() */
             if (loc.invisMon && A.vision.cansee(x, y)) {
@@ -2248,10 +2172,9 @@ async function ap_bhit_beam(dx, dy, range, obj, flashed) {
             await D.nh_delay_output();
         }
     }
-    game.bhitpos = { x, y }; /* zap.c:3892-3922, 4123: where the beam stopped */
     if (flashed)
         await D.tmp_at(DISP_END_A, 0);
-    return hit;
+    return null;
 }
 // C ref: teleport.c enexto(cc, xx, yy, mdat) == enexto_gpflags(.., NO_MM_FLAGS);
 // the result is written into the caller's `cc` out-parameter.

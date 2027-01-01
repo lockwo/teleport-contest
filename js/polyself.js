@@ -482,15 +482,13 @@ function useup_worn(otmp) {
 // C ref: polyself.c break_armor() — shed worn armor that no longer fits the
 // new form, running each slot's *_off()/Armor_gone() side effects (speed
 // boots "slow down", extrinsics, AC) before the item is used up or dropped.
-/* Every completed set_uasmon() gets a distinct serial.  The callbacks
-   polymon() and break_armor() run can change the hero's form again, and
-   anything after such a callback would configure (and clean up again) a
-   form the hero no longer has. */
-let uasmon_generation = 0;
-
+/* The callbacks polymon() and break_armor() run can change the hero's form
+   again, and anything after such a callback would configure (and clean up
+   again) a form the hero no longer has.  Every set_uasmon() makes a new
+   u.formprops record, so a different record means a different form. */
 async function break_armor() {
     const uptr = game.u.data;
-    const my_generation = uasmon_generation;
+    const form = game.u.formprops;
     const W = await import('./do_wear.js');
     const { yname, Blindf_off } = await import('./invent.js');
     const { vtense } = await import('./dothrow.js');
@@ -586,7 +584,7 @@ async function break_armor() {
            levitation is keeping the hero up; landing in water or lava
            reverts the form, and every test below asks about 'uptr', the
            form the hero no longer has.  Stop at sub-block boundaries. */
-        if (uasmon_generation !== my_generation)
+        if (game.u.formprops !== form)
             return;
         if ((otmp = game.uarms) != null) {
             await pline('You can no longer hold your shield!');
@@ -600,7 +598,7 @@ async function break_armor() {
             await dropp(otmp);
         }
     }
-    if (uasmon_generation !== my_generation)
+    if (game.u.formprops !== form)
         return; /* as above */
     if (nohands(uptr) || uptr?.verysmall || slithy(uptr) || uptr?.mlet === 'C') {
         if ((otmp = game.uarmf) != null) {
@@ -611,7 +609,7 @@ async function break_armor() {
             await dropp(otmp);
         }
     }
-    if (uasmon_generation !== my_generation)
+    if (game.u.formprops !== form)
         return; /* as above; Boots_off() -> spoteffects() is another
                    re-entrant boundary */
     /* not armor, but eyewear shouldn't stay worn without a head to wear
@@ -794,13 +792,7 @@ export function set_uasmon(polyd = game.u.umonnum !== game.u.umonster) {
     // status_update() (see display.js botl_flush).
     game._statusUpdateAll = true;
     game._engineUpdateAll = true;
-    // botl.c status_initialize() fldenabl: tty's status_activefields[] for
-    // BL_XP/BL_EXP/BL_HD are fixed here and stay put until the next
-    // reassessment, even if u.umonnum later changes without set_uasmon()
-    // (nhlua.c nhl_gamestate() restoring the pre-tutorial `struct u`).
-    game._ttyPolyFields = !!u.Upolyd;
     game.were_changes = 0;
-    ++uasmon_generation;
 }
 // C ref: set_uasmon()'s PROPSET(prop, FROMFORM) bit for the current form.
 export function fromform(prop) {
@@ -999,7 +991,7 @@ export async function polymon(mntmp) {
     uasmon_light(old_light);
     /* callbacks below can re-enter code which changes the form again;
        stop configuring it once that happens */
-    const my_generation = uasmon_generation;
+    const form = u.formprops;
 
     const newMaxStr = uasmon_maxStr();
     if (strongmonst_flag(mdatNew)) {
@@ -1071,7 +1063,7 @@ export async function polymon(mntmp) {
     await drop_weapon(1);
     /* break_armor() -> Boots_off() -> spoteffects() and drop_weapon()
        releasing an invoked levitation artifact can revert the form */
-    if (uasmon_generation !== my_generation)
+    if (u.formprops !== form)
         return 1;
     find_ac(); /* (repeated below) */
     /* if hiding under something and can't hide anymore, unhide now;
@@ -1119,7 +1111,7 @@ export async function polymon(mntmp) {
             await expels(u.ustuck, u.ustuck.data, expels_mesg);
             was_expelled = true;
             /* expels() ends in spoteffects(), which can revert the hero */
-            if (uasmon_generation !== my_generation)
+            if (u.formprops !== form)
                 return 1;
         }
     } else if (u.ustuck && !sticking && (sticks(newdat) || unsolid_new)) {
@@ -1148,7 +1140,7 @@ export async function polymon(mntmp) {
     }
     /* dismount_steed() -> teleds() -> spoteffects(), and instapetrify()
        above can call polymon() directly */
-    if (uasmon_generation !== my_generation)
+    if (u.formprops !== form)
         return 1;
 
     find_ac();
@@ -1160,7 +1152,7 @@ export async function polymon(mntmp) {
         && !was_expelled) {
         const { spoteffects } = await import('./trap.js');
         await spoteffects(true);
-        if (uasmon_generation !== my_generation)
+        if (u.formprops !== form)
             return 1;
     }
     if (fromform('Passes_walls') && u.utrap
@@ -1214,7 +1206,7 @@ export async function polymon(mntmp) {
     await retouch_equipment(2);
     /* a cross-aligned artifact blast here can take u.mh below 1 and
        rehumanize(); stone-to-flesh can call polymon() directly */
-    if (uasmon_generation !== my_generation)
+    if (u.formprops !== form)
         return 1;
     if (!game.uarmg)
         await selftouch(no_longer_petrify_resistant);
@@ -1255,8 +1247,7 @@ export function change_sex() {
         game.flags.female = !game.flags.female;
     if (u.Upolyd) /* poly'd: also change saved sex */
         u.mfemale = !u.mfemale;
-    game.pl_character = (u.Upolyd ? u.mfemale : game.flags.female) && game.urole.name.f
-        ? game.urole.name.f : game.urole.name.m;
+    game.pl_character = ((u.Upolyd ? u.mfemale : game.flags.female) && game.urole.name.f) || game.urole.name.m;
     if (!u.Upolyd) {
         u.umonnum = u.umonster;
     } else if (u.umonnum === PM_AMOROUS_DEMON) {
@@ -1538,11 +1529,11 @@ function def_char_to_monclass(ch) {
 }
 
 // Native name and polymorph loops exclude extension species.
-import { NUMMONS as NATIVE_MONSTER_COUNT } from './disprng.js';
+import { NUMMONS as _NUMMONS } from './disprng.js';
 const LOW_PM_IDX = 0, NON_PM = -1;
 let _SPECIAL_PM = -1;
 function NUMMONS() {
-    return NATIVE_MONSTER_COUNT;
+    return _NUMMONS;
 }
 function SPECIAL_PM() {
     if (_SPECIAL_PM < 0) _SPECIAL_PM = name_to_pmidx('long worm tail');

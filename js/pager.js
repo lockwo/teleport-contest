@@ -13,6 +13,7 @@
 // No dungeon RNG is consumed and no game time elapses (dohelp returns ECMD_OK).
 
 import { coord_desc as gp_coord_desc } from './getpos.js';
+import { goodpos_shown } from './getpos.js';
 import { Detect_monsters_hero, See_invisible_hero, Invis_hero } from './youprop.js';
 import { Unblind_telepat } from './worn.js';
 import { mimic_obj_corpsenm, has_mcorpsenm, MCORPSENM, MENU_FIRST_PAGE, MENU_LAST_PAGE, MENU_NEXT_PAGE, MENU_PREVIOUS_PAGE, MENU_SELECT_ALL, MENU_UNSELECT_ALL, MENU_INVERT_ALL, MENU_SELECT_PAGE, MENU_UNSELECT_PAGE, MENU_INVERT_PAGE, MENU_SEARCH } from './const.js';
@@ -23,12 +24,11 @@ import { on_qstart_level, ok_to_quest } from './questok.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { worm_known } from './worm.js';
 import { key2txt, displayed_corr_is_lit, mon_to_glyph_pub, render_map_to_grid, match_warn_of_mon, pline, topl_more, flush_screen, canspotself, useDECgraphics, obj_is_generic, remembered_glyph_otyp, remember_topl, yn_prompt_history, yn_cmdq_answer, yn_cmdq_save, displayed_doormask, symOverrideChar, symsetHighByte, wall_angle, page_topline_before_window, docrt, note_corner_window, apply_utf8_forget } from './display.js';
-import { decgfxMapChar, is_utf8_marker, glyph_parts, glyph_to_cmap, symbol_overrides,
-         back_to_glyph, native_terrain_glyph } from './display.js';
 import { renderWindowScreen, dismiss_invent_screen, distant_name_pub, floor_object_name, doname_vague_quan, ice_descr, paintMenuLine } from './invent.js';
 import { observe_object } from './o_init.js';
 import { doextversion } from './version.js';
 import { option_help_lines, map_menu_cmd, mapped_menu_cmds, default_menu_cmds } from './options.js';
+import { show_menu_controls } from './options.js';
 import { NO_COLOR, ATR_INVERSE, CLR_WHITE } from './terminal.js';
 import { menuHeadStyle } from './menuattr.js';
 import { HELP, SHELP, HISTORY, OPTIONFILE, OPTMENUHELP, USAGEHELP, LICENSE, KEYHELP, DEBUGHELP }
@@ -36,8 +36,9 @@ import { HELP, SHELP, HISTORY, OPTIONFILE, OPTMENUHELP, USAGEHELP, LICENSE, KEYH
 import { EXTCMD_TABLE } from './cmd_data.js';
 // cmd.js imports dohelp. The key enum is read only inside functions.
 import { Cmd_num_pad, Cmd_pcHack_compat, Cmd_spkey, NHKF, spkey_name,
+         getpos_movecmd_effects,
          cmdbind_get as live_cmdbind_get, direction_key_rows } from './cmd.js';
-import { getpos_movecmd_effects } from './cmd.js';
+import * as windows from './windows.js';
 
 const COLS = 80;
 const ROWS = 24;
@@ -458,24 +459,6 @@ function keylistPutcmds(lines, keymap, keysUsed, docount, incl, excl) {
     return count;
 }
 
-// options.c default_menu_cmd_info[] with the default menu command keys (the
-// MENU_* constant chars) and options.c show_menu_controls(win, TRUE) layout.
-const MENU_CMD_INFO = [
-    ['>', 'Go to next page'], ['<', 'Go to previous page'],
-    ['^', 'Go to first page'], ['|', 'Go to last page'],
-    ['.', 'Select all items in entire menu'], ['@', 'Invert selection for all items'],
-    ['-', 'Unselect all items in entire menu'], [',', 'Select all items on current page'],
-    ['~', "Invert current page's selections"], ['\\', 'Unselect all items on current page'],
-    [':', 'Search and invert matching items'],
-];
-const MENU_CTRL_HARDCODED = [
-    ['Return', 'Accept current choice(s) and dismiss menu'],
-    ['Enter', 'Same as Return'],
-    ['Space', 'If not on last page, advance one page;'],
-    ['     ', 'when on last page, treat like Return'],
-    ['Escape', 'Cancel menu without making any choice(s)'],
-];
-
 async function dokeylist() {
     const wizard = !!game.flags?.debug;
     const keymap = buildKeymap();
@@ -537,7 +520,6 @@ async function dokeylist() {
 
     // Menu control keys — show_menu_controls(win, TRUE).
     lines.push('');
-    const { show_menu_controls } = await import('./options.js');
     show_menu_controls({ lines }, true);
 
 
@@ -561,165 +543,50 @@ async function dokeylist() {
     await display_text_window(lines);
 }
 
-// domenucontrols() — "List menu control keys." ('?l').  C ref: pager.c
-// domenucontrols() -> options.c show_menu_controls(win, FALSE): a two-column
-// "Whole Menu / Current Page" table of the default menu command keys, then the
-// hardcoded Return/Enter/Space/Escape entries.  All keys are the get_menu_cmd_key
-// defaults (the MENU_* constant chars); has_menu_shift is off for tty so the
-// "Pan view" rows are omitted.
+// C pager.c domenucontrols(): show the current bindings, as in dokeylist().
 async function domenucontrols() {
     const lines = [];
-    const mcFmt = (a, b, c) => padLeft(a, 8) + '     ' + padRight(b, 6) + ' ' + c;
-    const mcAlt = (a, b, c) => padLeft(a, 9) + '  ' + padRight(b, 6) + ' ' + c;
-    const vc = (ch) => visctrl(ch.charCodeAt(0));
-
-    lines.push('Menu control keys:');
-    lines.push('');
-    lines.push(mcAlt('', 'Whole', 'Current'));
-    lines.push(mcAlt('', ' Menu', ' Page'));
-    lines.push(mcFmt('Select', vc('.'), vc(',')));
-    lines.push(mcFmt('Invert', vc('@'), vc('~')));
-    lines.push(mcFmt('Deselect', vc('-'), vc('\\')));
-    lines.push('');
-    lines.push(mcFmt('Go to', vc('>'), 'Next page'));
-    lines.push(mcFmt('', vc('<'), 'Previous page'));
-    lines.push(mcFmt('', vc('^'), 'First page'));
-    lines.push(mcFmt('', vc('|'), 'Last page'));
-    lines.push('');
-    lines.push(mcFmt('Search', vc(':'),
-        'Exter a target string and invert all matching entries'));
-    lines.push('');
-    // hardcoded[]: fmt "%9s  %-8s %s"; first row prefixed "Other ", then blank.
-    let arg = 'Other ';
-    for (const [k, d] of MENU_CTRL_HARDCODED) {
-        lines.push(padLeft(arg, 9) + '  ' + padRight(k, 8) + ' ' + d);
-        arg = '';
-    }
+    show_menu_controls({ lines }, false);
     await display_text_window(lines);
 }
 
 // Build the visible menu item list for this run (skip the wizard-mode-only
-// entry outside debug mode), assigning a..z accelerators in order.
-function buildHelpItems() {
+// entry outside debug mode).
+function buildHelpItems(win) {
     const wizard = !!game.flags?.debug;
-    const items = [];
     let ch = 'a';
-    const notices = (game.extensions?.modules || []).flatMap(module => module.notices || []);
-    const topics = HELP_MENU_ITEMS.flatMap(topic => topic.fn !== dispfile_license ? [topic] : [
-        topic, ...notices.map(({ title, text }) => ({
-            text: title, fn: () => display_file(text.replace(/\n$/, '').split('\n')),
-        })),
-    ]);
-    for (const it of topics) {
+    for (const it of HELP_MENU_ITEMS) {
         if (it.wizonly && !wizard) continue;
+        addTopic(it);
+        if (it.fn === dispfile_license)
+            for (const module of game.extensions?.modules ?? [])
+                for (const { title, text } of module.notices)
+                    addTopic({ text: title, fn: () => display_file(text.replace(/\n$/, '').split('\n')) });
+    }
+
+    function addTopic(it) {
         const text = it.fn === dispfile_optmenu
             ? it.text.replace('%s', setopt_cmd()) : it.text;
-        items.push({ accel: ch, text, fn: it.fn });
-        ch = ch === 'z' ? 'A' : ch === 'Z' ? 'a' : String.fromCharCode(ch.charCodeAt(0) + 1);
+        windows.add_menu(win, null, it, ch, 0, 0, NO_COLOR, text, 0);
+        if (ch === 'Z') ch = 'a';
+        else
+            ch = ch === 'z' ? 'A' : String.fromCharCode(ch.charCodeAt(0) + 1);
     }
-    return items;
 }
 
-// C ref: win/tty/wintty.c tty_end_menu()/tty_display_nhwindow() — a single-page
-// NHW_MENU overlay.  The window width cw->cols = max over items of
-// (strlen(item)+2) [item = "<accel> - <body>"] and of the "(end) " morestr; the
-// overlay column offx = max(10, COLNO - cols - 1).  The prompt "Select one
-// item:" is prepended as a blank line + the title (both non-selectable).  Each
-// row is drawn as a leading space at column offx followed by the item text at
-// offx+1; the "(end) " footer sits on the row just past the last item with the
-// cursor parked strlen("(end) ") past its start.  Columns left of offx and rows
-// below the footer keep the underlying map.
+// C ref: pager.c dohelp() — a PICK_ONE menu of the topics; windows.js draws it
+// and takes it down before the chosen handler runs.  Module notices follow the
+// NetHack license (API.md), so the list may grow past a page.
 export async function dohelp() {
     await page_topline_before_window();
-    const items = buildHelpItems();
-    // The license list may grow past a page. Use the tty's ordinary menu
-    // geometry and dismissal before opening the chosen file or topic.
-    if (game.extensions?.modules.some(mod => mod.notices?.length)) {
-        const { create_nhwindow, start_menu, add_menu, end_menu, select_menu, destroy_nhwindow } = await import('./windows.js');
-        const { NHW_MENU, PICK_ONE } = await import('./const.js');
-        const win = create_nhwindow(NHW_MENU), picks = [];
-        start_menu(win, 0);
-        for (const topic of items) add_menu(win, null, { topic }, topic.accel, 0, 0, NO_COLOR, topic.text, 0);
-        end_menu(win, 'Select one item:');
-        await select_menu(win, PICK_ONE, picks);
-        destroy_nhwindow(win);
-        if (picks.length) await picks[0].item.topic.fn();
-        return 0;
-    }
-
-    // Menu line list, in display order: title, blank, then one line per item.
-    // The prompt/title carries iflags.menu_headings (default "no-color&inverse")
-    // via tty_menu_promptstyle, so it renders ATR_INVERSE; the rest are plain.
-    const lines = [];
-    lines.push({ text: 'Select one item:', ...menuHeadStyle() });
-    lines.push({ text: '', attr: 0 });
-    for (const it of items) lines.push({ text: `${it.accel} - ${it.text}`, attr: 0 });
-
-    // Window width and overlay column (see tty_end_menu()).
-    let maxcol = 0;
-    for (const ln of lines) maxcol = Math.max(maxcol, ln.text.length + 2);
-    maxcol = Math.max(maxcol, '(end) '.length);
-    let offx = Math.max(10, COLS - maxcol - 1);
-    if (offx < 0) offx = 0;
-    // tty_display_nhwindow(): `|| !iflags.menu_overlay` forces full screen.
-    if ((game.flags?.menu_overlay ?? game.iflags?.menu_overlay) === false) offx = 0;
-
-    // C ref: pager.c dohelp() select_menu(PICK_ONE) -> process_menu_window():
-    // accelerators pick, ':' searches ("Search for:"), <esc>/<return>/<space>
-    // leave with no pick, other keys ring the bell.
-    const menuItems = items.map((it) => ({ ch: it.accel, str: `${it.accel} - ${it.text}` }));
-    game._modal_screen = 'menu';
-    const sel = await menu_select_pick_one(menuItems, () => renderHelpMenu(offx, lines));
-    delete game._modal_screen;
-    const picked = sel ? items.findIndex((it) => it.accel === sel) : -1;
-
-    if (picked >= 0 && items[picked].fn) {
-        // C ref: pager.c dohelp() — destroy_nhwindow(tmpwin) runs BEFORE the
-        // chosen handler, and tty_dismiss_nhwindow()'s corner path repaints the
-        // area the menu covered.  Without it the next handler's own overlay
-        // (e.g. hmenu_dowhatis()'s "What do you want to look at:") was drawn on
-        // top of a help menu C had already taken down.
-        // erase_menu_or_text(): a full-screen menu (offx == 0) goes with
-        // docrt(); flush_screen(1), a corner one with docorner(offx, maxrow + 1).
-        if (offx === 0) {
-            await docrt();
-            await flush_screen(1);
-        } else {
-            const d0 = disp();
-            apply_utf8_forget();
-            if (d0?.clearScreen) { d0.clearScreen(); render_map_to_grid(); }
-        }
-        await items[picked].fn();
-    } else if (picked >= 0) {
-        // Chosen topic not yet ported: dismiss the menu overlay back to the map
-        // so the display is left in a consistent state (no window handler ran).
-        game._modal_screen = 'menu';
-        await dismiss_invent_screen();
-    }
+    const win = windows.create_nhwindow(NHW_MENU), picks = [];
+    windows.start_menu(win, 0);
+    buildHelpItems(win);
+    windows.end_menu(win, 'Select one item:');
+    await windows.select_menu(win, PICK_ONE, picks);
+    windows.destroy_nhwindow(win);
+    if (picks.length) await picks[0].item.fn();
     return 0; // ECMD_OK
-}
-
-// Render the single-page help menu as an overlay: rebuild the map underneath
-// (so the columns/rows the menu does not cover show the current level), clear
-// the message line, then paint the menu on columns offx..79.
-function renderHelpMenu(offx, lines) {
-    const d = disp();
-    if (!d?.setCell) return;
-    d.clearScreen();          // blanks the grid incl. the message line (row 0)
-    if (offx > 0) render_map_to_grid();   // map rows 1-21 + status rows 22-23 underneath
-    if (offx > 0) note_corner_window(offx - 1, lines.length + 1);
-
-    for (let r = 0; r < lines.length; r++) {
-        for (let c = offx; c < COLS; c++) d.setCell(c, r, ' ', NO_COLOR, 0);
-        const ln = lines[r];
-        if (ln && ln.text)
-            paintMenuLine(d, offx + 1, r, { ...ln, header: r === 0 }, true);
-    }
-    const footRow = lines.length;
-    for (let c = offx; c < COLS; c++) d.setCell(c, footRow, ' ', NO_COLOR, 0);
-    const morestr = '(end) ';
-    d.putstr(offx + 1, footRow, morestr, NO_COLOR, 0);
-    d.setCursor(offx + 1 + morestr.length, footRow);
 }
 
 // ---------------------------------------------------------------------------
@@ -776,8 +643,8 @@ function menu_group_accels(items, pick_one) {
 // C ref: process_menu_window() with cw->how == PICK_ONE, for a menu that fits
 // on one page (cw->npages == 1, which is every menu this drives).  `items` is
 // the add_menu() order; entries with no `ch` are add_menu_str() headers.
-// `render` redraws the window and parks the cursor after the morestr, which is
-// what C's "just put the cursor back" else-branch does on every re-read.
+// Draw once. A search can erase part of the window; C puts the cursor back
+// at the morestr, but does not repaint the page underneath it.
 // Returns the selected entry's a_char, or null when the menu was cancelled or
 // committed with nothing picked.
 export async function menu_select_pick_one(items, render) {
@@ -792,16 +659,11 @@ export async function menu_select_pick_one(items, render) {
     const resp_len = resp.length;
     resp += ' ' + '0123456789\x1b\n\r' + mapped_menu_cmds() + default_menu_cmds;
 
+    render(items);
     let counting = false, count = 0, reset_count = true;
-    // C ref: getline.c hooked_tty_getlin() ends with clear_nhwindow(WIN_MESSAGE), which wipes the menu's own
-    // title row; process_menu_window()'s non-redraw arm only parks the cursor again, so a "Search for:" that
-    // picked nothing leaves row 0 blank until something repaints the page.
-    let blankTop = false;
     for (;;) {
         if (reset_count) { counting = false; count = 0; } else reset_count = true;
 
-        render(items);
-        if (blankTop) { const d = game.nhDisplay; for (let x = 0; x < d.cols; x++) d.setCell(x, 0, ' ', 0, 0); }
         const raw = await xwaitforspace(resp);
 
         // MENU_EXPLICIT_CHOICE: a selector/group key keeps its own meaning even
@@ -836,9 +698,10 @@ export async function menu_select_pick_one(items, render) {
                           || morc === MENU_UNSELECT_ALL || morc === MENU_INVERT_ALL))
             continue;                    // PICK_ANY-only, or nothing selected
         if (!explicit && morc === MENU_SEARCH) {
+            const cursor = disp().getCursor();
             const picked = await menu_search_pick_one(items);
             if (picked) return picked;
-            blankTop = true;
+            disp().setCursor(...cursor);
             continue;
         }
 
@@ -862,11 +725,12 @@ export async function menu_select_pick_one(items, render) {
 // case-insensitively) is selected and PICK_ONE finishes.
 async function menu_search_pick_one(items) {
     const { hooked_tty_getlin } = await import('./extcmd-handlers.js');
+    const { pmatchi } = await import('./extcmd-handlers.js');
     const reply = await hooked_tty_getlin('Search for:', null);
     if (!reply || reply[0] === '\x1b') return null;
-    const needle = reply.toLowerCase();
+    const pattern = `*${reply}*`;
     for (const it of items)
-        if (it.ch && (it.str || '').toLowerCase().indexOf(needle) >= 0)
+        if (it.ch && pmatchi(pattern, it.str))
             return it.ch;
     return null;
 }
@@ -928,7 +792,9 @@ export function whatis_menu_items() {
 // when nothing was picked).
 export async function whatis_menu_pick(render) {
     const items = whatis_menu_items();
+    game._modal_screen = 'menu';
     const picked = await menu_select_pick_one(items, render);
+    delete game._modal_screen;
     if (!picked) return 'q';
     const hit = items.find((it) => it.ch === picked);
     return (hit && hit.a_char) ? hit.a_char : picked;
@@ -962,6 +828,7 @@ export async function whatis_menu_pick(render) {
 // descriptors with no kind tag.
 
 import { COLNO, ROWNO, BOLT_LIM, BUFSZ, isok, STONE, SCORR, SDOOR, ROOM, CORR,
+         NHW_MENU, PICK_ONE,
          DOOR, ICE, POOL, MOAT, WATER, LAVAPOOL, LAVAWALL, TREE, CLOUD,
          STAIRS, LADDER, ALTAR, FOUNTAIN, SINK, THRONE, IRONBARS, AIR,
          DBWALL, DRAWBRIDGE_UP, DRAWBRIDGE_DOWN,
@@ -978,6 +845,7 @@ import { COLNO, ROWNO, BOLT_LIM, BUFSZ, isok, STONE, SCORR, SDOOR, ROOM, CORR,
          AM_MASK, AM_SANCTUM, Amask2align, A_CHAOTIC,
          A_NEUTRAL, A_LAWFUL, A_NONE, OBJ_FLOOR, OBJ_BURIED, ECMD_CANCEL } from './const.js';
 import { defsyms, def_oc_syms, def_monsyms, MAXPCHARS, MAXMCLASSES,
+         S_goodpos,
          MAXOCLASSES, DEF_INVISIBLE, S_stone, S_room, S_darkroom, S_corr,
          S_litcorr, S_ndoor, S_altar, S_grave, S_cloud, S_poisoncloud, S_ice, S_pool,
          S_water, S_lava, S_lavawall, S_engroom, S_engrcorr, S_arrow_trap,
@@ -988,6 +856,8 @@ import { defsyms, def_oc_syms, def_monsyms, MAXPCHARS, MAXMCLASSES,
          S_brupstair, S_brdnstair, S_brupladder, S_brdnladder, S_vodoor, S_hodoor, def_r_oc_syms, LOADSYMS_PCHAR_NAMES }
     from './symbols.js';
 import { m_at, vobj_at, covers_objects, object_glyph, trap_glyph,
+         decgfxMapChar, is_utf8_marker, glyph_parts, showsym_byte, mlet_sym, oc_sym,
+         remembered_cell, mapDescAt, shown_landmark, object_display_type,
          update_topl, Hallucination_u, impossible as pg_impossible_async,
          stairway_at, known_branch_stairs, stairs_go_down, mimic_object_glyph, furniture_mimic_glyph,
          is_cmap_engraving_at, engraving_glyph,
@@ -1100,18 +970,6 @@ const DEC_META = {
     S_expl_tc: 0xef, S_expl_ml: 0xf8, S_expl_mr: 0xf8, S_expl_bc: 0xf3,
 };
 
-// cmaps display.js draws as a bare ASCII letter under DECgraphics (see back_to_glyph()).
-const DEC_BARE_CELLS = new Map([[S_pool, '`'], [S_water, '`'], [S_lava, '`'], [S_lavawall, '`'],
-    [S_bars, '|'], [18 /* S_tree */, 'g'], [S_upladder, 'y'], [S_dnladder, 'z'],
-    [S_brupladder, 'y'], [S_brdnladder, 'z']]);
-
-// True when the active DECgraphics/curses symset remaps cmap `c` (showsym() then
-// returns its meta code, never the plain default char).
-function cmap_symset_remapped(c) {
-    return (useDECgraphics('S_pool') && DEC_REMAPPED.has(c))
-        || (useDECgraphics() && !useDECgraphics('S_pool') && CURSES_REMAPPED.has(c));
-}
-
 // C ref: symbols.c gs.showsyms[] — falls back to the compiled-in default when
 // init_showsyms() has not run (no SYMBOLS= in the rc).
 function showsym(idx, fallback) {
@@ -1119,15 +977,17 @@ function showsym(idx, fallback) {
     // S_room's symbol only with dark_room and color, else SYM_NOTHING's blank.
     if (idx === SYM_OFF_P + S_darkroom)
         return (game.flags?.dark_room ?? true) && game.iflags?.use_color
-            ? showsym(SYM_OFF_P + S_room, defsyms[S_room].sym) : ' ';
+            ? showsym(SYM_OFF_P + S_room, fallback) : ' ';
+    if (idx === SYM_UNEXPLORED + SYM_OFF_X) return symOverrideChar('S_unexplored') || ' ';
+    // Monster and object classes compare as drawn.
+    if (idx > SYM_OFF_M && idx < SYM_OFF_W) return mlet_sym({ mcls: idx - SYM_OFF_M }, fallback);
+    if (idx > SYM_OFF_O && idx < SYM_OFF_M) return oc_sym(idx - SYM_OFF_O);
     // dat/symbols DECgraphics remaps these cmap entries to VT100 line-drawing
     // codes; no plain map character can equal them.
     if (idx >= SYM_OFF_P && idx < SYM_OFF_P + MAXPCHARS) {
         const c = idx - SYM_OFF_P;
-        const override = symbol_overrides()?.[LOADSYMS_PCHAR_NAMES[c]];
-        if (override) return override;
-        const hb = symsetHighByte(LOADSYMS_PCHAR_NAMES[c]);
-        if (hb != null) return String.fromCharCode(hb);
+        const byte = showsym_byte(LOADSYMS_PCHAR_NAMES[c]);
+        if (byte != null) return String.fromCharCode(byte);
         if (useDECgraphics('S_pool') && DEC_REMAPPED.has(c))
             return DEC_META[LOADSYMS_PCHAR_NAMES[c]] != null
                 ? String.fromCharCode(DEC_META[LOADSYMS_PCHAR_NAMES[c]]) : '\u0001';
@@ -1137,7 +997,7 @@ function showsym(idx, fallback) {
     }
     /* C ref: do.c goto_level() assign_graphics(ROGUESET): on the Rogue level
        gs.showsyms[] holds symbols.c init_rogue_symbols() -- doorways '+', stairs
-       '%' and drawing.c def_r_oc_syms (armor ']', amulet ',', food ':') -- so
+       '%' and drawing.c def_r_oc_syms (oc_sym()) -- so
        farlook symbol-sharing lists differ there.  (init_symbols() is not run by
        this port, so the table is rebuilt from those definitions.) */
     if (Is_rogue_level(game.u?.uz)) {
@@ -1145,8 +1005,6 @@ function showsym(idx, fallback) {
             const c = idx - SYM_OFF_P;
             if (c === S_vodoor || c === S_hodoor || c === S_ndoor) return '+';
             if (c === S_upstair || c === S_dnstair) return '%';
-        } else if (idx >= SYM_OFF_O && idx < SYM_OFF_O + MAXOCLASSES && def_r_oc_syms[idx - SYM_OFF_O]) {
-            return def_r_oc_syms[idx - SYM_OFF_O];
         }
     }
     const v = gs?.showsyms?.[idx];
@@ -1159,36 +1017,20 @@ const DEC_REMAPPED = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17,
 const CURSES_REMAPPED = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12,
     17, 18, 19, 22, 23, 24, 39, 42, 43, 74, 75, 91, 92, 99, 101]);
 
+// A glyph number as the tagged descriptor below.  display.h: a trap's glyph is in the
+// cmap range, and a corpse or statue is an object whose glyph also names its species.
+function numbered_glyph(number, sym, x, y) {
+    const parts = glyph_parts(number), { cmap, otyp, pm } = parts;
+    const glyph = { ...parts, corpsenm: pm, sym, dec: game.level.at(x, y).disp_decgfx, x, y };
+    if (is_cmap_trap(cmap)) return { ...glyph, kind: 'trap', ttyp: cmap - S_arrow_trap + 1 };
+    return otyp != null ? { ...glyph, kind: 'object' } : glyph;
+}
 // C ref: display.h glyph_at(x,y).  See the banner: a tagged descriptor, not an
 // int.  `kind` is 'monster' | 'object' | 'trap' | 'invisible' | 'warning' |
 // 'cmap' | 'nothing' | 'unexplored'.
 export function pg_glyph_at(x, y) {
     const loc = game.level?.at(x, y);
     if (!loc) return { kind: 'unexplored', x, y };
-    if (loc.disp_reflection != null) {
-        const p = glyph_parts(loc.disp_reflection), sym = loc.disp_ch;
-        if (p.kind === 'monster') return { kind: 'monster', mon: m_at(x, y), sym, x, y };
-        return { kind: 'object', otyp: p.kind === 'corpse' ? CORPSE : p.kind === 'statue' ? STATUE : p.otyp,
-                 corpsenm: p.pm, sym, x, y };
-    }
-    /* display.c:1373 swallowed(): an engulfed hero's adjacent spots show S_sw_tl..S_sw_br */
-    const k = game.u?.uswallow ? (y - game.u.uy) * 3 + x - game.u.ux + 4 : 4;
-    if (k !== 4 && pg_next2u(x, y))
-        return { kind: 'cmap', sym: loc.disp_ch ?? ' ', cmap: S_sw_tl + k - (k > 4), dec: !!loc.disp_decgfx, x, y };
-    /* C ref: display.c under_water() -- submerged (not on the Plane of Water) the
-       display buffer is cls()ed and only pool/lava/ice squares in the 3x3 around the
-       hero are redrawn (all of them GLYPH_UNEXPLORED while Blind but the hero's own
-       square), so every other spot's glyph_at() is unexplored. */
-    {
-        const u = game.u;
-        if (u?.uinwater && !u.uswallow && !Is_waterlevel(u.uz)
-            && !pg_iflags().terrainmode && !pg_u_at(x, y)) {
-            const near = Math.max(Math.abs(x - u.ux), Math.abs(y - u.uy)) <= 1;
-            if (!near || !(pg_is_pool(x, y) || pg_is_lava(x, y) || loc.typ === ICE)
-                || Blind())
-                return { kind: 'unexplored', sym: ' ', x, y };
-        }
-    }
     /* C ref: display.c newsym()/show_region() -- a visible gas cloud is drawn with
        show_glyph() over whatever lies there (the hero included), so glyph_at() is
        S_poisoncloud or S_cloud until the square is redrawn (loc.disp_region). */
@@ -1201,24 +1043,18 @@ export function pg_glyph_at(x, y) {
        monster, even on a never-seen spot (lookat names def_warnsyms[]) */
     if (loc.disp_warning && def_warnsyms[Number(sym)])
         return { kind: 'warning', warnindx: Number(sym), sym, x, y };
+    if (loc.disp_glyph != null) return numbered_glyph(loc.disp_glyph, sym, x, y);
+    if (loc.disp_unexplored) return { kind: 'unexplored', sym, x, y };
     if (pg_u_at(x, y) && canspotself())
         return { kind: 'monster', mon: null, isyou: true, sym, x, y };
     /* a hallucinated statue is displayed as a (random) monster glyph; with no
        monster on the square lookat() names it via rndmonnam() */
     if (loc.disp_hstatue && !m_at(x, y)) return { kind: 'monster', mon: null, sym, x, y };
+    // getpos.c getpos_hilitefunc: the '$' key marks valid positions over whatever lies there.
+    if (goodpos_shown(x, y)) return { kind: 'cmap', sym, cmap: S_goodpos, x, y };
     const mon = m_at(x, y);
-    if (mon && sym === (mon.data?.mlet ?? '\0')
-        && pg_M_AP_TYPE(mon) !== M_AP_OBJECT && pg_M_AP_TYPE(mon) !== M_AP_FURNITURE)
-        return { kind: 'monster', mon, sym, x, y };
-    /* display.c display_monster()'s worm_tail arm: a long worm's tail square is
-       drawn with the PM_LONG_WORM_TAIL glyph, whose class symbol ('~') is not the
-       worm's own letter, so the symbol comparison above never matches it */
-    if (mon && (mon.mx !== x || mon.my !== y) && loc.disp_monster)
-        return { kind: 'monster', mon, sym, x, y };
-    /* while hallucinating, the glyph drawn for a seen monster is a random one
-       whose symbol need not be the monster's own class letter */
-    if (mon && Hallucination_u() && canseemon_shared(mon)
-        && (pg_M_AP_TYPE(mon) === 0 || pg_M_AP_TYPE(mon) === M_AP_MONSTER))
+    // glyph_is_monster(glyph_at()): the glyph drawn there decides, not its letter.
+    if (mon && loc.disp_monster)
         return { kind: 'monster', mon, sym, x, y };
     if (mon && mon.mappearance != null && pg_M_AP_TYPE(mon) === M_AP_OBJECT) {
         const { otyp, glyph: og } = mimic_object_glyph(mon);
@@ -1230,70 +1066,7 @@ export function pg_glyph_at(x, y) {
     if (mon && mon.mappearance != null && pg_M_AP_TYPE(mon) === M_AP_FURNITURE
         && furniture_mimic_glyph(mon.mappearance | 0).ch === sym)
         return { kind: 'cmap', sym, cmap: mon.mappearance | 0, dec: !!loc.disp_decgfx, x, y };
-    if (loc.mapped_trap_ttyp)
-        return { kind: 'trap', trap: null, ttyp: loc.mapped_trap_ttyp, sym, x, y };
-    // C ref: pager.c lookat()/object_from_map() — glyph_at() holds the RANDOM
-    // object glyph the last newsym drew while Hallucination (hallucotyp), so the
-    // object is named from that otyp (a fabricated mksobj() stand-in), not from
-    // the real floor object whose class letter happens to match.
-    {
-        const hrem = loc.remembered_glyph;
-        if (Hallucination_u() && hrem?.hallucotyp != null && hrem.ch === sym
-            && !loc.disp_hstatue && vobj_at(x, y) && !covers_objects(loc))
-            return { kind: 'object', obj: null, otyp: hrem.hallucotyp,
-                     corpsenm: hrem.corpsenm, sym, x, y };
-    }
-    const otmp = vobj_at(x, y);
-    if (otmp && !covers_objects(loc)) {
-        const og = object_glyph(otmp);
-        // C ref: pager.c lookat() glyph_at() is the REMEMBERED object glyph; when
-        // it names another object type than the one lying here now (a pile an
-        // unseen monster changed), object_from_map() finds no matching sobj_at()
-        // and mksobj()s a stand-in of the glyph's type.
-        const orem = loc.remembered_glyph;
-        if (og && og.ch === sym && !Hallucination_u() && orem?.objotyp
-            && orem.ch === sym && orem.objotyp !== otmp.otyp)
-            return { kind: 'object', obj: null, otyp: remembered_glyph_otyp(orem),
-                     corpsenm: orem.corpsenm, sym, x, y };
-        if (og && og.ch === sym)
-            // C ref: display.h generic_obj_to_glyph() — an undescribed potion/
-            // gem/spellbook is drawn as its class's generic object, whose otyp
-            // (the class number) is never the real object's, so lookat()'s
-            // object_from_map() fabricates a stand-in via mksobj().
-            return { kind: 'object', obj: otmp,
-                     otyp: obj_is_generic(otmp) ? otmp.oclass : otmp.otyp,
-                     corpsenm: otmp.corpsenm, sym, x, y };
-    }
-    const remembered = loc.remembered_glyph;
-    // A glyph remembered while hallucinating is a random object glyph (hallucotyp);
-    // lookat()'s object_from_map() names that otyp once the hallucination ends.
-    if ((remembered?.objotyp || remembered?.hallucotyp) && remembered.ch === sym)
-        return { kind: 'object', obj: null, otyp: remembered.objotyp || remembered.hallucotyp,
-                 corpsenm: remembered.corpsenm, sym, x, y };
-    const tr = t_at(x, y);
-    if (tr && tr.tseen && !covers_objects(loc)) {
-        const tg = trap_glyph(tr);
-        if (tg && tg.ch === sym)
-            return { kind: 'trap', trap: tr, ttyp: tr.ttyp, sym, x, y };
-    }
-    if (!loc.seenv && loc.remembered_glyph == null)
-        return { kind: 'unexplored', sym: ' ', x, y };
-    if (sym === ' ') return { kind: 'nothing', sym, x, y };
-    // C ref: display.c _map_location — a revealed engraving is drawn with its own
-    // cmap glyph (S_engroom/S_engrcorr) above the bare terrain.
-    if (is_cmap_engraving_at(x, y) && sym === engraving_glyph(loc).ch)
-        return { kind: 'cmap', sym, cmap: loc.typ === CORR ? S_engrcorr : S_engroom, x, y };
-    // A remembered base-element glyph (mkmaze.js setup_waterlevel()/movebubbles())
-    // is the cmap glyph C's glyph_at() returns, whatever the terrain is now.
-    if (remembered?.cmap != null && remembered.ch === sym)
-        return { kind: 'cmap', sym, cmap: remembered.cmap, dec: !!remembered.decgfx, x, y };
-    // The remembered glyph is a wall even if the terrain was since dug out.
-    if (remembered?.wall && remembered.ch === sym && !(IS_WALL(loc.typ) || loc.typ === SDOOR))
-        return { kind: 'cmap', sym, cmap: 1 /* S_vwall; "wall" */, dec: !!loc.disp_decgfx, x, y };
-    // Likewise a remembered iron-bars glyph after dissolve_bars() out of sight.
-    if (remembered?.bars && remembered.ch === sym && loc.typ !== IRONBARS)
-        return { kind: 'cmap', sym, cmap: S_bars, dec: !!loc.disp_decgfx, x, y };
-    return { kind: 'cmap', sym, cmap: cmap_index_for(loc, x, y), dec: !!loc.disp_decgfx, x, y };
+    return numbered_glyph(loc.glyph, sym, x, y);
 }
 // C ref: pager.c do_screen_description() `prefix = encglyph(glyphinfo.glyph)` —
 // putmixed() prints that glyph's ttychar.  A cmap the DECgraphics/curses symset
@@ -1308,8 +1081,9 @@ export function pg_glyph_at(x, y) {
 // leaves in gt.toplines and so in the ^P ring (a byte-valued code point), or null.
 export function glyph_prefix_is_symset_meta(x, y) {
     const g = pg_glyph_at(x, y);
-    if (!(g.kind === 'cmap' && (!!g.dec || cmap_symset_remapped(g.cmap)
-        || symsetHighByte(LOADSYMS_PCHAR_NAMES[g.cmap]) != null))) return null;
+    // Only do_screen_description substitutes a landmark's cmap. This is
+    // still the underlying symbol index used by decode_mixed().
+    if (g.kind !== 'cmap') return null;
     const s = showsym(SYM_OFF_P + g.cmap, '');
     return s.charCodeAt(0) >= 0x80 ? s : null;
 }
@@ -1343,7 +1117,7 @@ function pg_glyph_is_warning(g) { return g?.kind === 'warning'; }
 function pg_glyph_is_cmap(g) { return g?.kind === 'cmap'; }
 function pg_glyph_is_nothing(g) { return g?.kind === 'nothing'; }
 function pg_glyph_is_unexplored(g) { return g?.kind === 'unexplored'; }
-function pg_glyph_to_obj(g) { return g?.otyp ?? STRANGE_OBJECT; }
+function pg_glyph_to_obj(g) { return object_display_type(g.otyp ?? STRANGE_OBJECT); }
 function pg_glyph_to_trap(g) { return g?.ttyp ?? NO_TRAP; }
 function pg_glyph_to_cmap(g) { return pg_glyph_is_cmap(g) ? g.cmap : SYM_NOTHING; }
 function pg_glyph_is_statue(g) {
@@ -1352,81 +1126,6 @@ function pg_glyph_is_statue(g) {
 }
 function pg_glyph_is_body(g) {
     return pg_glyph_is_object(g) && g.otyp === CORPSE;
-}
-
-// The cmap index a cell's terrain draws as — C reads it back out of the glyph;
-// here it comes from levl[][].typ, which is the same thing for every cmap glyph
-// back_to_glyph() can produce.
-function cmap_index_for(loc, x, y) {
-    const t = loc.typ;
-    // The glyph, not the character, records the original door orientation
-    // and the last state of a drawbridge or its span.
-    if (loc.remembered_glyph?.ch === loc.disp_ch) {
-        const cmap = glyph_to_cmap(loc.glyph);
-        if (is_cmap_drawbridge(cmap) || (cmap >= S_ndoor && cmap < S_bars)
-            || cmap === S_pool || cmap === S_lava) return cmap;
-    }
-    if (t === STONE || t === SCORR) return S_stone;
-    if (t === DBWALL) return loc.horizontal ? S_hcdbridge : S_vcdbridge;
-    /* C ref: display.c back_to_glyph() `idx = ptr->seenv ? wall_angle(ptr) : S_stone`:
-       the glyph is the specific wall cmap (corner, tee, ...), whose symset byte differs
-       per entry even though every one explains as "wall". */
-    if (IS_WALL(t) || t === SDOOR) return (loc.seenv && wall_angle(loc)) || 1;
-    if (t === DOOR) {
-        const dm = displayed_doormask(loc);
-        if (dm & (D_CLOSED | D_LOCKED)) return 15;  /* S_vcdoor */
-        if (dm & D_ISOPEN) return 13;               /* S_vodoor */
-        return S_ndoor;
-    }
-    if (t === CORR) return displayed_corr_is_lit(loc) ? S_litcorr : S_corr;
-    // the DISPLAYED glyph: newsym() rewrites a remembered S_room to S_darkroom
-    // only out of sight (and only with dark_room+color for a lit square)
-    if (t === ROOM) return loc.remembered_glyph?.darkroom ? S_darkroom : S_room;
-    // C ref: display.c back_to_glyph() STAIRS/LADDER cases — a *known branch*
-    // staircase/ladder uses the S_br* pair; js/display.js's back_to_glyph()
-    // (used for the rendered glyph) already computes this identically.
-    if (t === STAIRS) {
-        const branch = known_branch_stairs(stairway_at(x, y));
-        const down = stairs_go_down(loc, x, y);
-        return branch ? (down ? S_brdnstair : S_brupstair)
-                      : (down ? S_dnstair : S_upstair);
-    }
-    if (t === LADDER) {
-        const branch = known_branch_stairs(stairway_at(x, y));
-        const down = stairs_go_down(loc, x, y);
-        return branch ? (down ? S_brdnladder : S_brupladder)
-                      : (down ? S_dnladder : S_upladder);
-    }
-    if (t === ICE) return S_ice;
-    if (t === POOL || t === MOAT) return S_pool;
-    if (t === WATER) return S_water;
-    if (t === LAVAPOOL) return S_lava;
-    if (t === LAVAWALL) return S_lavawall;
-    if (t === CLOUD) return S_cloud;
-    if (t === TREE) return 18;                     /* S_tree */
-    if (IS_GRAVE(t)) return S_grave;
-    if (t === ALTAR) return S_altar;
-    // The rest of display.c back_to_glyph()'s switch.  Without them every one
-    // of these squares fell through to the S_room below, so farlook and
-    // #lookaround reported a fountain, sink, throne, iron bars or drawbridge
-    // as "floor of a room".  (js/getpos.js back_to_glyph_cmapidx() is a
-    // complete port of the same switch, but is private to that inert file.)
-    if (t === FOUNTAIN) return S_fountain;
-    if (t === SINK) return S_sink;
-    if (t === THRONE) return S_throne;
-    if (t === IRONBARS) return S_bars;
-    if (t === AIR) return S_air;
-    if (t === DBWALL) return loc.horizontal ? S_hcdbridge : S_vcdbridge;
-    if (t === DRAWBRIDGE_DOWN) return loc.horizontal ? S_hodbridge : S_vodbridge;
-    if (t === DRAWBRIDGE_UP) {
-        switch ((loc.drawbridgemask | 0) & DB_UNDER) {
-        case DB_MOAT: return S_pool;
-        case DB_LAVA: return S_lava;
-        case DB_ICE: return S_ice;
-        default: return S_room;       /* DB_FLOOR, or C's impossible() */
-        }
-    }
-    return S_room;
 }
 
 // C ref: getpos.c coord_desc(x, y, buf, cmode) — js/getpos.js owns the port.
@@ -1453,7 +1152,7 @@ function pg_self_lookat() {
 function create_nhwindow_text() { return { lines: [] }; }
 function putstr(win, _attr, str) { if (win) win.lines.push(str); }
 const putmixed = putstr;    /* the encglyph escape decodes to the bare char */
-function encglyph(glyph) { return glyph?.dec ? decgfxMapChar(glyph.sym, true) : (glyph?.sym ?? ' '); }
+function encglyph(glyph) { return decgfxMapChar(glyph?.sym ?? ' ', glyph?.dec); }
 
 // C ref: windows.c decode_mixed() — the text half of putmixed().  A backslash
 // escapes the character after it, so a lone `\` is DROPPED and the next
@@ -1615,50 +1314,7 @@ function pg_remembered_glyph(x, y) {
     const loc = game.level?.at(x, y);
     if (!loc) return { kind: 'unexplored', sym: ' ', x, y };
     if (loc.invisMon) return { kind: 'invisible', sym: DEF_INVISIBLE, x, y };
-    const rg = loc.remembered_glyph;
-    if (!rg) return { kind: 'unexplored', sym: ' ', x, y };
-    if (loc.mapped_trap_ttyp)
-        return { kind: 'trap', trap: null, ttyp: loc.mapped_trap_ttyp, sym: rg.ch, x, y };
-    // C ref: display.c map_object() under Hallucination — the remembered glyph
-    // (levl[x][y].glyph, which mhidden_description reads) is a random object
-    // glyph, whether it came from a floor object or from a mimic posing as one.
-    if (rg.hallucotyp && !rg.objotyp && !loc.disp_hstatue)
-        return { kind: 'object', obj: null, otyp: rg.hallucotyp,
-                 corpsenm: rg.corpsenm, sym: rg.ch, x, y };
-    // C ref: display.c display_monster() M_AP_OBJECT -> map_object(): a seen
-    // mimic posing as an object wrote its fake object's glyph into
-    // levl[x][y].glyph, so the memory decodes to that object type
-    // (glyph_to_obj), not to whatever really lies on the square.
-    const mtmp = m_at(x, y);
-    if (mtmp && mtmp.mappearance != null && pg_M_AP_TYPE(mtmp) === M_AP_OBJECT) {
-        const { otyp, glyph: og } = mimic_object_glyph(mtmp);
-        if (og && og.ch === rg.ch && og.color === rg.color)
-            return { kind: 'object', obj: null, otyp,
-                     corpsenm: mimic_obj_corpsenm(mtmp), sym: rg.ch, x, y };
-    }
-    // C ref: display.c map_object(): levl[x][y].glyph is the object glyph last
-    // mapped there (a pile's top object at the time it was seen), whatever lies
-    // on the square now.  remember_bg() keeps that object type in rg.objotyp; a
-    // gas cloud over the square stops newsym() from refreshing the memory, so the
-    // heuristics below (re-deriving from today's floor pile) can disagree with it.
-    if (rg.objotyp)
-        return { kind: 'object', obj: null, otyp: rg.objotyp,
-                 corpsenm: rg.corpsenm, sym: rg.ch, x, y };
-    const otmp = vobj_at(x, y);
-    if (otmp && !covers_objects(loc)) {
-        const og = object_glyph(otmp);
-        if (og && og.ch === rg.ch && og.color === rg.color)
-            return { kind: 'object', obj: otmp, otyp: otmp.otyp,
-                     corpsenm: otmp.corpsenm, sym: rg.ch, x, y };
-    }
-    const tr = t_at(x, y);
-    if (tr && tr.tseen) {
-        const tg = trap_glyph(tr);
-        if (tg && tg.ch === rg.ch)
-            return { kind: 'trap', trap: tr, ttyp: tr.ttyp, sym: rg.ch, x, y };
-    }
-    if (rg.ch === ' ') return { kind: 'nothing', sym: ' ', x, y };
-    return { kind: 'cmap', sym: rg.ch, cmap: cmap_index_for(loc, x, y), x, y };
+    return numbered_glyph(loc.glyph, loc.remembered_glyph?.ch, x, y);
 }
 
 /* mondata.h hides_under/is_hider/ceiling_hider; dungeon.c surface() */
@@ -1674,13 +1330,15 @@ function pg_ceiling_hider(data) {
 // fakeobj is TRUE, C's caller has to dealloc obj.
 export function object_from_map(glyph, x, y) {
     let fakeobj = false, mimic_obj = false;
+    // API.md: a module type is drawn with its prototype's glyph, so a glyph
+    // names the prototype and the object is found by what it is drawn as.
     const glyphotyp = pg_glyph_is_object(glyph) ? pg_glyph_to_obj(glyph)
         /* if not an object, probably a detected chest trap */
         : pg_glyph_is_cmap(glyph)
             ? (pg_sobj_at(CHEST, x, y) ? CHEST : LARGE_BOX)
             : STRANGE_OBJECT;
 
-    let otmp = pg_sobj_at(glyphotyp, x, y);
+    let otmp = pg_objs_at(x, y).find(obj => object_display_type(obj.otyp) === glyphotyp);
     if (!otmp)
         for (const o of (game.level?.buriedobjlist || []))
             if (o.ox === x && o.oy === y && o.otyp === glyphotyp) { otmp = o; break; }
@@ -1694,7 +1352,7 @@ export function object_from_map(glyph, x, y) {
         mtmp = null;
     }
 
-    if (!otmp || otmp.otyp !== glyphotyp) {
+    if (!otmp) {
         /* this used to exclude STRANGE_OBJECT; now caller deals with it */
         if (objects[glyphotyp]?.name) {
             /* map shows a regular object, but one that's not actually here */
@@ -2022,8 +1680,8 @@ export function lookat(x, y) {
             buf = defsyms[symidx]?.explanation || '';
             break;
         }
-        if (game.level?.mapDescriptions?.[`${x},${y}`])
-            buf = game.level.mapDescriptions[`${x},${y}`].text;
+        const landmark = mapDescAt(x, y);
+        if (landmark) buf = landmark.text;
     } else {                                        /* not mon, obj, trap, cmap */
         buf = 'unexplored area';
     }
@@ -2128,42 +1786,25 @@ export function do_screen_description(cc, looked, sym, out_str, firstmatch,
 
     if (looked) {
         glyph = pg_glyph_at(cc.x, cc.y);
-        // API.md §4: the landmark changes lookat's explanation, not the
-        // native symbol or the other things that share it.
-        if (glyph.kind === 'cmap' && game.level.mapDescriptions?.[`${cc.x},${cc.y}`]) {
-            need_to_look = true;
-            const loc = game.level.at(cc.x, cc.y);
-            if (loc.glyph === back_to_glyph(cc.x, cc.y) || (loc.typ === ROOM && glyph.cmap === S_darkroom)) {
-                const native = native_terrain_glyph(loc, cc.x, cc.y);
-                glyph.sym = native.ch;
-                glyph.dec = native.dec;
-            }
-        }
+        if (pg_glyph_is_unexplored(glyph)) glyph.sym = showsym(SYM_UNEXPLORED + SYM_OFF_X, ' ');
+        // API.md §4 map_description: map_glyphinfo() draws a landmark's symbol,
+        // and that symbol picks the things it can stand for.
+        let { cmap } = glyph;
         sym = glyph.sym;
-        /* C ref: symbols.c:638 — a Handling UTF8 symset's U+ entries become
-           custom glyph representations only; gs.showsyms[] (the ttychar compared
-           below) keeps the default symbol. */
-        if (glyph.kind === 'cmap' && is_utf8_marker(sym)) sym = defsyms[glyph.cmap]?.sym ?? sym;
-        /* C ref: display.c:2694 — ttychar is gs.showsyms[], the DEC meta byte
-           (curses S_corr \xe1), not the stripped letter this port draws, so it
-           never matches a monster or object class letter ('a' ants). */
-        if (glyph.kind === 'cmap' && glyph.dec) sym = showsym(SYM_OFF_P + glyph.cmap, sym);
-        /* C: ttychar is showsyms[cmap], i.e. the DEC meta code for a cmap the DECgraphics
-           symset remaps.  This port draws water/lava, trees, bars and ladders as the
-           bare letter (dec=false: the recorded decoder has no entry for them), so the
-           displayed char alone no longer says which cmap it is. */
-        if (glyph.kind === 'cmap' && useDECgraphics('S_pool') && DEC_BARE_CELLS.get(glyph.cmap) === sym)
-            sym = showsym(SYM_OFF_P + glyph.cmap, sym);
-        /* C: ttychar is the symset's real byte; the screen char is that byte with
-           the meta bit stripped (IBMGraphics S_vodoor 0xFE is shown as '~'; under
-           MACgraphics the terminal's DEC line drawing renders it: S_vcdoor 0xEF is
-           shown as '⎺'), which would wrongly also match monster/object classes
-           using that letter, or nothing at all. */
-        if (glyph.kind === 'cmap') {
-            const hb = symsetHighByte(LOADSYMS_PCHAR_NAMES[glyph.cmap]);
-            if (hb != null && (sym === String.fromCharCode(hb & 0x7f)
-                || sym === symOverrideChar(LOADSYMS_PCHAR_NAMES[glyph.cmap], true))) sym = String.fromCharCode(hb);
+        if (glyph.kind === 'cmap' && mapDescAt(cc.x, cc.y)) need_to_look = true;
+        const number = game.level.at(cc.x, cc.y).disp_glyph, landmark = shown_landmark(cc.x, cc.y, number);
+        if (landmark) {
+            if (landmark.glyph) cmap = game.extensions.symbols[landmark.glyph];
+            // The line starts with the terrain's own symbol: encglyph() holds only the glyph, and
+            // windows.c decode_mixed() passes it to map_glyphinfo() with no map square.
+            const { ch, decgfx } = remembered_cell(number, cc.x, cc.y);
+            Object.assign(glyph, { sym: ch, dec: decgfx });
         }
+        /* Compare C's ttychar, not the stripped or decoded screen glyph,
+           so a drawing symbol can't match a monster or object class.
+           UTF8 U+ glyph customizations don't change gs.showsyms[]. */
+        if (cmap != null)
+            sym = showsym(SYM_OFF_P + cmap, is_utf8_marker(sym) ? defsyms[cmap].sym : sym);
         prefix = `${encglyph(glyph)}        `;
     } else {
         prefix = `${sym}        `;
@@ -2399,21 +2040,19 @@ function didlook(cc, looked, found, need_to_look, out_str, firstmatch,
 
         if (look_buf) firstmatch.s = look_buf;
         /* C's out_str holds prefix's 10-byte "\GXXXXNNNN" encglyph(); here 1 */
-        const enc = 9;
+        const maxLength = BUFSZ - 10;
         if (firstmatch.s) {
             const temp_buf = { s: ` (${firstmatch.s}` };
             add_quoted_engraving(cc.x, cc.y, temp_buf, false);
             /* a long engraving can fill temp_buf; leave room for ')'
                within what out_str can still take */
-            const room = BUFSZ - 2 - enc - out_str.s.length;
-            if (temp_buf.s.length > room)
-                temp_buf.s = temp_buf.s.slice(0, Math.max(room, 0));
+            temp_buf.s = temp_buf.s.slice(0, Math.max(0, maxLength - out_str.s.length - 1));
             temp_buf.s += ')';
-            out_str.s = (out_str.s + temp_buf.s).slice(0, BUFSZ - 1 - enc);
+            out_str.s = (out_str.s + temp_buf.s).slice(0, maxLength);
             found = 1;                              /* we have something to look up */
         }
         if (r.monbuf)
-            out_str.s = (out_str.s + ` [seen: ${r.monbuf}]`).slice(0, BUFSZ - 1 - enc);
+            out_str.s = (out_str.s + ` [seen: ${r.monbuf}]`).slice(0, maxLength);
     }
     return found;
 }

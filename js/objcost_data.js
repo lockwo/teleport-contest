@@ -20,6 +20,8 @@
 // VERIFIED index-aligned against js/mkobj.js objects[] (both 481 entries) and
 // spot-checked against known C prices: long sword 15, dagger 4, elven dagger 4,
 // crysknife 100, food ration 45, towel 50, luckstone 60 — 7/7 exact.
+import { objects } from './mkobj.js';
+
 export const OBJ_COST = Object.freeze([
        0,  // 0 strange object
        0,  // 1 generic strange
@@ -507,5 +509,6 @@ export const OBJ_COST = Object.freeze([
 // C ref: objects[otyp].oc_cost.  Unknown/out-of-range otyp costs nothing rather
 // than throwing — C indexes the array directly and every caller guards otyp.
 export function base_oc_cost(otyp) {
+    if (objects[otyp]?.mod_id) return objects[otyp].oc_cost; // a module type carries its own, zero included
     return (otyp >= 0 && otyp < OBJ_COST.length) ? OBJ_COST[otyp] : 0;
 }

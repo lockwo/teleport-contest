@@ -21,7 +21,7 @@ import { game } from './gstate.js';
 import { GameMap } from './game.js';
 import { monster_by_pmidx } from './makemon.js';
 import { forget_temple_entry } from './priest.js';
-import { DEADMONSTER } from './mon.js';
+import { DEADMONSTER, dmonsfree } from './mon.js';
 import { restore_level_chains } from './mkroom.js';
 import { NO_COLOR } from './terminal.js';
 import { y_n, pline, docrt, getmsghistory } from './display.js';
@@ -42,8 +42,16 @@ export const SAVE_SKIP_KEYS = new Set([
     // runtime environment (kept fresh by the restoring segment)
     'nhDisplay', '_preNhgetchHook', '_animationFrameHook', '_pendingDisplay', 'storage', 'datetime',
     'tzOffset', 'extensions',
+    // Extension state is already JSON. serializeGameState() keeps it and the exact
+    // module files outside the engine's pointer/skip-key codec.
+    'extensionModules', 'moduleState',
     // termcap.c's raw capture cursor belongs to this process, never its save.
-    '_nomux_raw', '_nomux_raw_last', 'early_raw_messages',
+    '_nomux_raw', 'early_raw_messages',
+    '_nomux_raw_last',
+    // gq.quest_lua (questpgr.c:490): the quest text interpreter belongs to this process.
+    '_questlua_loaded',
+    // undo.js History takes this list at a command boundary. A game without a history keeps it.
+    'unlinkedBones',
     // gc.cmd_bind points into the current process's command table.
     'cmd_bind',
     // PRNG state — savegamestate() writes no RNG state at all, and the
@@ -104,9 +112,6 @@ export function serializeGameState(root) {
         } else {
             const o = {};
             for (const k of Object.keys(val)) {
-                // Extension state is already JSON. Keep it and the exact
-                // module files outside the engine's pointer/skip-key codec.
-                if (val === root && (k === 'extensionModules' || k === 'moduleState')) continue;
                 if (SAVE_SKIP_KEYS.has(k)) continue;
                 const e = enc(val[k]);
                 if (e !== undefined) o[k] = e;
@@ -118,9 +123,8 @@ export function serializeGameState(root) {
     }
 
     const r = enc(root);
-    return JSON.stringify({ root: r, nodes, ...(root?.extensionModules?.length ? {
-        extensionModules: root.extensionModules, moduleState: root.moduleState,
-    } : {}) });
+    const { extensionModules, moduleState } = root;
+    return JSON.stringify({ root: r, nodes, extensionModules, moduleState });
 }
 
 // The storage key under which this character's save lives: files.c
@@ -215,7 +219,14 @@ export async function dosave0() {
     if (typeof storage.getItem === 'function' && storage.getItem(key) != null) {
         game._pending_message = ''; // clear_nhwindow(WIN_MESSAGE)
         await pline('There seems to be an old save file.');
-        if (await y_n('Overwrite the old file?', 'yn', 'n') === 'n') return 0;
+        // display.c suppress_map_output(): no map or status update while saving.
+        game.program_state.saving = 1;
+        try {
+            if (await y_n('Overwrite the old file?', 'yn', 'n') === 'n') return 0;
+        } finally {
+            game.program_state.saving = 0;
+            delete game._screenBlank;
+        }
     }
     undo_startup_luck();
     try {
@@ -375,12 +386,12 @@ async function exit_be_seeing_you() {
 // graph is what keeps this whole block inert.
 
 import {
+    FULL_MOON,
     COUNTING, WRITING, FREEING, RANGE_GLOBAL, RANGE_LEVEL, REST_GSTATE,
     TRICKED, VISITED, OBJ_FREE, W_BALL, W_CHAIN, COLNO, ROWNO, PL_NSIZ_PLUS,
     Has_contents, ONAME, OMONST, MGIVENNAME,
     EGD, EPRI, ESHK, EMIN, EDOG, EBONES, MCORPSENM,
 } from './const.js';
-import { FULL_MOON } from './const.js';
 import { OMID, OMAILCMD } from './mkobj.js';
 import { genders, aligns, roles } from './role.js';
 
@@ -399,7 +410,7 @@ function abs_ts(ts) { return (game.moves | 0) + (ts | 0); }
 // game.billobjs, mon.minvent, obj.cobj, game.level.monsters, ...), but a few
 // are still real linked lists (game.stairs via mklev.js stairway_add).  Accept
 // either so a translated walk reads the same in both.
-function as_chain(v, nextfield) {
+export function as_chain(v, nextfield = 'next') {
     if (Array.isArray(v)) return v;
     const out = [];
     for (let p = v; p; p = p[nextfield]) out.push(p);
@@ -717,8 +728,7 @@ export function savemonchn(mtmp_list, mode) {
             /* UNPORTED: monsndx() (mon.c).  Monsters in this port carry the
                index on mon.data.pmidx, which is what monsndx() computes. */
             mtmp.mnum = mtmp.data?.pmidx ?? mtmp.mnum;
-            const hasInvent = mtmp.minvent && mtmp.minvent.length !== 0;
-            if (DEADMONSTER(mtmp) && hasInvent)
+            if (DEADMONSTER(mtmp) && mtmp.minvent?.length)
                 queue_impossible('Dead monster still has minvent');
             if (mtmp.ispriest) {
                 // C ref: save.c:893-894 savemonchn() — `if (mtmp->ispriest)
@@ -734,9 +744,9 @@ export function savemonchn(mtmp_list, mode) {
                 forget_temple_entry(mtmp);
             }
             recs.push(savemon(mtmp));
-            if (hasInvent) {
+            if (mtmp.minvent) {
                 const sub = saveobjchn(mtmp, 'minvent', mode);
-                recs.push({ minvent: sub });
+                if (sub) recs.push({ minvent: sub });
             }
         }
         if (release_data(mode)) {
@@ -945,11 +955,13 @@ export async function savelev_core(lev, mode) {
            pending detached monster without crediting the purge
            count, which the next dmonsfree() then reports as a
            count mismatch */
-        if (game.iflags?.purge_monsters)
-            await (await import('./mon.js')).dmonsfree();
+        if (game.iflags?.purge_monsters) {
+            await dmonsfree();
+        }
         /* clear objs_deleted list too */
-        if (game.objs_deleted?.length)
+        if (game.objs_deleted?.length) {
             (await import('./mkobj.js')).dobjsfree(); /* really free deleted objects */
+        }
     }
 
     /* If we're tearing down the current level without saving anything

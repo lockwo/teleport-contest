@@ -108,6 +108,27 @@ export function soko_exclusion_mongen(x1, y1, x2, y2) {
     });
 }
 
+// C ref: sp_lev.c:876 flip_level() — exclusion zones are mirrored with the map
+// and then re-sorted, because FlipX/FlipY turn a lo/hi pair into hi/lo.
+// Called by sp_lev.js flip_level() for every level.
+export function soko_flip_exclusions(flp) {
+    const zones = game.exclusion_zones;
+    if (!zones || !zones.length) return;
+    const { minx, maxx, miny, maxy } = level_flip_extents();
+    for (const ez of zones) {
+        if (flp & 1) {
+            ez.ly = miny + maxy - ez.ly;
+            ez.hy = miny + maxy - ez.hy;
+            if (ez.ly > ez.hy) { const t = ez.ly; ez.ly = ez.hy; ez.hy = t; }
+        }
+        if (flp & 2) {
+            ez.lx = minx + maxx - ez.lx;
+            ez.hx = minx + maxx - ez.hx;
+            if (ez.lx > ez.hx) { const t = ez.lx; ez.lx = ez.hx; ez.hx = t; }
+        }
+    }
+}
+
 // C ref: sp_lev.c create_object — explicit id + coord (no location RNG) +
 // buc override ("not-cursed" -> uncurse(); "cursed" -> curse()).
 function soko_create_object_coord(otyp, mx, my, buc, achievement = 0) {

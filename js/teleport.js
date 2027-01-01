@@ -1,4 +1,3 @@
-import { mon_offmap, MON_OFF_MAP_BITS } from './const.js';
 // teleport.js — C ref: src/teleport.c.
 //
 // The monster-relocation half of teleport.c: goodpos(), rloc_pos_ok(),
@@ -10,6 +9,7 @@ import { mon_offmap, MON_OFF_MAP_BITS } from './const.js';
 //
 // Hero placement is shared by jumping, teleport commands, scrolls, and traps.
 
+import { place_worm_tail_randomly, remove_worm } from './worm.js';
 import { acurr_eff, exercise } from './attrib.js';
 import { create_nhwindow, start_menu, add_menu, end_menu, select_menu, destroy_nhwindow, nul_glyphinfo } from './windows.js';
 import { NO_COLOR } from './terminal.js';
@@ -33,6 +33,7 @@ import { Monnam, canspotmon, mon_nam } from './uhitm.js';
 import { sensemon } from './mon.js';
 import { canseemon_shared as canseemon_tele } from './display.js';
 import {
+    mon_offmap as mon_offmap_, MON_OFF_MAP_BITS,
     COLNO, ROWNO, DOOR, POOL, DRAWBRIDGE_UP, LAVAPOOL, LAVAWALL,
     D_CLOSED, D_LOCKED, STRAT_APPEARMSG, BOLT_LIM, TEMPLE, engulfing_u,
     MM_IGNOREWATER, MM_IGNORELAVA, IS_WATERWALL, Is_waterlevel, A_INT, A_CHA, LR_MONGEN,
@@ -231,7 +232,6 @@ export async function rloc_to_core(mtmp, x, y, rlocflags) {
             appearmsg = false;
         }
         if (mtmp.wormno) {
-            const { remove_worm } = await import('./worm.js');
             remove_worm(mtmp);
         } else {
             mtmp.mx = 0; mtmp.my = 0;       // remove_monster(oldx, oldy)
@@ -249,7 +249,6 @@ export async function rloc_to_core(mtmp, x, y, rlocflags) {
     update_monster_region(mtmp);
 
     if (mtmp.wormno) { /* now put down tail */
-        const { place_worm_tail_randomly } = await import('./worm.js');
         place_worm_tail_randomly(mtmp, x, y, (nx, ny, w) => goodpos(nx, ny, w, 0));
     }
 
@@ -365,21 +364,22 @@ export async function rloc_to(mtmp, x, y) {
 // "insurance" (shknam.c shkinit): during mklev rloc_to_core() prints nothing,
 // so the relocation is synchronous: up to 50 rnd(COLNO-1)/rn2(ROWNO) tries.
 export function rloc_mklev(mtmp) {
-    for (let trycount = 0; trycount < 50; ++trycount) {
-        const x = rnd(COLNO - 1), y = rn2(ROWNO);
-        if (rloc_pos_ok(x, y, mtmp)) {
-            const oldx = mtmp.mx, oldy = mtmp.my;
-            mtmp.mx = 0; mtmp.my = 0;
-            if (oldx) newsym(oldx, oldy);
-            mtmp.mtrack = [];
-            mtmp.mx = x; mtmp.my = y;
-            update_monster_region(mtmp);
-            newsym(x, y);
-            set_apparxy(mtmp);
-            return true;
-        }
-    }
-    return false;
+    const spot = random_rloc_spot(mtmp);
+    if (!spot) return false;
+    const { x, y } = spot;
+    const oldx = mtmp.mx, oldy = mtmp.my;
+    // rloc_to_core(): a worm takes its tail along.
+    if (mtmp.wormno) remove_worm(mtmp);
+    mtmp.mx = 0; mtmp.my = 0;
+    if (oldx) newsym(oldx, oldy);
+    mtmp.mtrack = [];
+    mtmp.mx = x; mtmp.my = y;
+    update_monster_region(mtmp);
+    if (mtmp.wormno)
+        place_worm_tail_randomly(mtmp, x, y, goodpos);
+    newsym(x, y);
+    set_apparxy(mtmp);
+    return true;
 }
 hooks.rloc_mklev = rloc_mklev;
 
@@ -419,6 +419,18 @@ export async function rloc(mtmp, rlocflags) {
             x = cc.x; y = cc.y; found = true;
         }
     }
+    if (!found) {
+        const spot = random_rloc_spot(mtmp);
+        if (!spot) return false; /* level full of monsters or faulty */
+        ({ x, y } = spot);
+    }
+    await rloc_to_core(mtmp, x, y, rlocflags);
+    return true;
+}
+
+// The rest of rloc(): 50 random tries, then every free spot.
+function random_rloc_spot(mtmp) {
+    let x = 0, y = 0, found = false;
     for (let trycount = 0; !found && trycount < 50; ++trycount) {
         x = rnd(COLNO - 1);        /* 1..COLNO-1 */
         y = rn2(ROWNO);            /* 0..ROWNO-1 */
@@ -449,8 +461,7 @@ export async function rloc(mtmp, rlocflags) {
             x = bx; y = by;
         }
     }
-    await rloc_to_core(mtmp, x, y, rlocflags);
-    return true;
+    return { x, y };
 }
 
 // C ref: teleport.c:2263 u_teleport_mon(): a hero-induced teleport does not
@@ -471,7 +482,8 @@ export async function u_teleport_mon(mtmp, give_feedback) {
         }
     }
     if (engulfing_u(mtmp) && noteleport_level(mtmp)) {
-        await update_topl(`You are no longer inside ${mon_nam(mtmp)}!`);
+        if (give_feedback)
+            await update_topl(`You are no longer inside ${mon_nam(mtmp)}!`);
         const { unstuck } = await import('./mon.js');
         await unstuck(mtmp);
         if (!await rloc(mtmp, RLOC_MSG)) {
@@ -947,7 +959,7 @@ export async function tele_to_rnd_pet() {
     /* C walks fmon newest-first; rn2(cnt) reservoir pick is order-dependent */
     for (const mtmp of [...(game.level?.monsters || [])].reverse()) {
         if (!mtmp) continue;
-        if ((mtmp.mhp | 0) >= 1 && mtmp.mtame && !mon_offmap(mtmp)) {
+        if ((mtmp.mhp | 0) >= 1 && mtmp.mtame && !mon_offmap_(mtmp)) {
             cnt++;
             if (!rn2(cnt)) pet = mtmp;
         }

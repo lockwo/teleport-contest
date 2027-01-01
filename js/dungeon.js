@@ -8,9 +8,7 @@ import { game, hooks } from './gstate.js';
 import { dungeon_display_name, levelSolved } from './extension-branch.js';
 import { roles, align_gname } from './role.js';
 import { rn2, rn1, rnd } from './rng.js';
-import { nhgetch, xwaitforspace_note } from './input.js';
 import { Blind } from './vision.js';
-import { NO_COLOR } from './terminal.js';
 import { menuHeadAttr, menuHeadColor, menuHeadStyle } from './menuattr.js';
 import { status_sweep, update_lastseentyp, map_location, see_nearby_objects } from './display.js';
 // C ref: do_name.c hliquid() — surface() names pools/lava through it, so the
@@ -192,8 +190,8 @@ const DUNGEON_FILE = [
 
 export function nativeSpecialLevel(id) {
     return DUNGEON_FILE.some(dungeon => dungeon.lvlfill === id || dungeon.levels?.some(({ name, nlevels }) =>
-        id === name || (nlevels && Array.from({ length:nlevels }, (_, i) => `${name}-${i + 1}`).includes(id))
-        || (name.startsWith('x-') && roles.some(role => id === role.filecode.toLowerCase() + name.slice(1)))));
+        id === name || [...Array(nlevels ?? 0).keys()].some(i => id === `${name}-${i + 1}`)
+        || roles.some(role => id === name.replace(/^x-/, `${role.filecode.toLowerCase()}-`))));
 }
 
 const flagstrs2i = {
@@ -717,6 +715,13 @@ function init_dungeon_set_depth(pd, dngidx) {
 }
 
 function init_dungeon_dungeons(src, pd, dngidx) {
+    // A module's branch replaces the levels of Sokoban, listed from the top down.
+    const levels = src.name === 'Sokoban' && game.extensions?.branch?.definition.levels;
+    if (levels) src = {
+        ...src,
+        base: levels.length,
+        levels: levels.map((level, n) => ({ name: level.id, base: levels.length - n })),
+    };
     const dgn_chance = src.chance ?? 100;
 
     if (!wizard() && dgn_chance && dgn_chance <= rn2(100)) {
@@ -890,13 +895,7 @@ export function init_dungeons() {
 
     let cl = 0;
     let i = 0;
-    for (const native of DUNGEON_FILE) {
-        const replacement = native.name === 'Sokoban' && game.extensions?.branch?.definition;
-        const dungeon_src = replacement ? {
-            name: 'Sokoban', base: replacement.levels.length, alignment: 'neutral',
-            flags: ['mazelike'], entry: -1,
-            levels: replacement.levels.map((level, n) => ({ name: level.id, base: replacement.levels.length - n })),
-        } : native;
+    for (const dungeon_src of DUNGEON_FILE) {
         if (init_dungeon_dungeons(dungeon_src, pd, i)) {
             for (; cl < pd.n_levs; cl++)
                 init_level(i, cl, pd);
@@ -918,12 +917,6 @@ export function init_dungeons() {
 
 function special_display_name(slev) {
     return game.extensions?.builders.get(slev.proto)?.displayName || slev.proto;
-}
-
-// The dungeon model with each dungeon under the name the player sees (a
-// replaced Sokoban's display name), for the level-teleport and overview lists.
-function display_model(M) {
-    return { ...M, dungeons: M.dungeons.map((d) => d && { ...d, dname: dungeon_display_name(d) }) };
 }
 
 // ── print_dungeon level-teleport menu (C ref: dungeon.c print_dungeon) ──
@@ -974,7 +967,7 @@ function unplaced_floater(M, dnum) {
 function unreachable_level(M, dlev, unplaced) {
     if (unplaced) return true;
     if (In_endgame_dg(game.u?.uz) && !In_endgame_dg(dlev)) return true;
-    const dummy = (M.sp_levchn || []).find((l) => l.proto === 'dummy');
+    const dummy = find_level('dummy');
     if (dummy && dummy.dlevel.dnum === dlev.dnum
         && dummy.dlevel.dlevel === dlev.dlevel)
         return true;
@@ -985,8 +978,7 @@ function unreachable_level(M, dlev, unplaced) {
 // the given dungeon model M.  Each entry is a heading (non-selectable) or a
 // selectable level.
 function build_levtport_menu(M) {
-    M = display_model(M);
-    const entries = []; // { heading } | { text, lev, dgn, playerlev, reachable }
+    const entries = [{ text: 'Level teleport to where:', ...menuHeadStyle() }, { text: '' }];
     let menuletter = 'a';
     const advance = () => {
         if (menuletter === 'z') menuletter = 'A';
@@ -994,12 +986,14 @@ function build_levtport_menu(M) {
     };
 
     // C ref: tport_menu — record the lchoice slot and emit a menu line, with
-    // 4-space padding (and no selector) for unreachable levels.
+    // 4-space padding for unreachable levels. A hidden selector still ends
+    // PICK_ONE, but gives no destination (wintty.c tty_add_menu).
     const tport_menu = (entry, lvl, reachable) => {
         let text = entry;
         if (!reachable) text = '    ' + entry;
         entries.push({
-            menuletter,
+            item: { sel: menuletter },
+            hidden: !reachable,
             text,
             lev: lvl.dlevel,
             dgn: lvl.dnum,
@@ -1038,14 +1032,14 @@ function build_levtport_menu(M) {
             if (dptr.entry_lev === nlev) buf += ', entrance from below';
             else buf += `, entrance on ${dptr.depth_start + dptr.entry_lev - 1}`;
         }
-        entries.push({ heading: true, text: buf });
+        entries.push({ text: buf, ...menuHeadStyle() });
 
         // Circle through the special levels in this dungeon (sp_levchn order).
         let lastLevel = 0;
         for (const slev of (M.sp_levchn || [])) {
             if (slev.dlevel.dnum !== i) continue;
             print_branch(i, lastLevel, slev.dlevel.dlevel);
-            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${special_display_name(slev)}: ${pd_depth(M, slev.dlevel)}`;
+            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${slev.proto}: ${pd_depth(M, slev.dlevel)}`;
             if (M.stronghold_level && slev.dlevel.dnum === M.stronghold_level.dnum
                 && slev.dlevel.dlevel === M.stronghold_level.dlevel)
                 lbuf += ` (tune ${(M.tune || []).join('').replace(/\0/g, '')})`;
@@ -1063,7 +1057,7 @@ function build_levtport_menu(M) {
 // chr_u_on_lvl(), nothing is skipped for being unreachable, and the floating
 // branches / invocation-or-portal tail is appended.  No RNG.
 export function print_dungeon_lines() {
-    const M = display_model(pd_model());
+    const M = pd_model();
     const lines = [];
 
     // C ref: print_branch(win, dnum, lower, upper, FALSE, ...) — the bymenu
@@ -1102,7 +1096,7 @@ export function print_dungeon_lines() {
             // C ref: dungeon.c:2345 — the special-level line keeps
             // chr_u_on_lvl() even in the non-menu form, so the level the hero
             // is standing on is flagged with '*'.
-            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${special_display_name(slev)}: ${pd_depth(M, slev.dlevel)}`;
+            let lbuf = `${chr_u_on_lvl(slev.dlevel)} ${slev.proto}: ${pd_depth(M, slev.dlevel)}`;
             if (M.stronghold_level && slev.dlevel.dnum === M.stronghold_level.dnum
                 && slev.dlevel.dlevel === M.stronghold_level.dlevel)
                 lbuf += ` (tune ${(M.tune || []).join('').replace(/\0/g, '')})`;
@@ -1132,11 +1126,11 @@ export function print_dungeon_lines() {
             + `hero @ (${game.u?.ux ?? 0},${game.u?.uy ?? 0})`);
     } else {
         const MAGIC_PORTAL = 17;                       // trap.h
-        const trap = (game.level?.traps || []).find((t) => t.ttyp === MAGIC_PORTAL);
+        const trap = game.level.traps.findLast((t) => t.ttyp === MAGIC_PORTAL); // gf.ftrap: newest first
         let buf = '';
         if (trap) {
             buf = `Portal @ (${trap.tx},${trap.ty}), hero @ (${game.u?.ux ?? 0},${game.u?.uy ?? 0})`;
-        } else if (pd_portal_expected(pd_model(), uz)) {
+        } else if (pd_portal_expected(game, uz)) {
             buf = 'No portal found.';
         }
         if (buf) { lines.push(''); lines.push(buf); }
@@ -1175,14 +1169,14 @@ export function Invocation_lev(lev) {
     return lev.dlevel === (dun.num_dunlevs - 1);
 }
 
-// Resolve the dungeon model: gameplay sessions stub g.dungeons down to a single
-// dnum-0 level for level generation, but allmain.newgame() stashes the complete
-// model (built by init_dungeons) in g._full_dungeon.
+// The teleport menu, dungeon listing and overview all show a replacement
+// branch's display names. Identity checks read game itself: a module may
+// display a level under a native name such as "dummy".
 function pd_model() {
-    return game._full_dungeon || {
-        dungeons: game.dungeons,
+    return {
+        dungeons: game.dungeons.map((d) => d && { ...d, dname: dungeon_display_name(d) }),
         branches: game.branches,
-        sp_levchn: game.sp_levchn,
+        sp_levchn: game.sp_levchn.map((slev) => ({ ...slev, proto: special_display_name(slev) })),
         n_dgns: game.n_dgns,
         tune: game.tune,
         knox_level: game.knox_level,
@@ -1190,169 +1184,18 @@ function pd_model() {
     };
 }
 
-// Render one page of the level-teleport menu to the terminal grid and leave it
-// there; the caller reads the selection key (the pre-nhgetch capture hook
-// snapshots this rendered menu as the boundary screen).  Mirrors
-// win/tty/wintty.c process_menu_window layout: title row, items, morestr.
 export async function print_dungeon(bymenu, _rlev, _rdgn) {
     if (!bymenu) return 0;
-
-    // Resolve the dungeon model: gameplay sessions stub g.dungeons down to a
-    // single dnum-0 level for level generation, but allmain.newgame() stashes
-    // the complete model (built by init_dungeons) in g._full_dungeon.  Fall
-    // back to the live game state when the full model wasn't captured.
-    const M = game._full_dungeon || {
-        dungeons: game.dungeons,
-        branches: game.branches,
-        sp_levchn: game.sp_levchn,
-        n_dgns: game.n_dgns,
-        tune: game.tune,
-        knox_level: game.knox_level,
-        stronghold_level: game.stronghold_level,
-    };
+    const M = pd_model();
 
     const entries = build_levtport_menu(M);
-    /* tty_display_nhwindow(NHW_MENU): a pending top line is paged first */
-    await (await import('./display.js')).display_nhwindow_message();
-
-    // The menu title occupies the inverse first row; in the tty menu the title
-    // is emitted by end_menu() as the menu's prompt heading.  process_menu_window
-    // renders it as the first line.  Recorded layout shows: title row, blank,
-    // then headings/items, with the morestr on the final row.
-    const lines = [{ title: true, text: 'Level teleport to where:' }, { blank: true }];
-    for (const e of entries) lines.push(e);
-
-    // The exact string tty_add_menu() stored for each row: a selectable entry
-    // gets the "%c - " accelerator prefix, a heading and an unreachable entry
-    // (added with a_int == 0, hence no selector) keep their text verbatim.
-    // Shared by the renderer and the menu-geometry calculation so the two can
-    // never disagree about the window's width.
-    const lineText = (e) => (e.blank ? ''
-        : (e.heading || e.title || !e.reachable) ? e.text
-        : `${e.menuletter} - ${e.text}`);
-
-    const disp = game.nhDisplay;
-    const rows = (disp && disp.rows) || 24;
-    // Each page fills rows-1 lines (the last row holds the morestr).
-    const perPage = Math.max(1, rows - 1);
-    const npages = Math.max(1, Math.ceil(lines.length / perPage));
-
-    // Render helper that treats `lines` (with the title/blank prefixed).
-    const renderPage = (pageNo) => {
-        if (!disp || !disp.setCell) return;
-        const cols = disp.cols || 80;
-        // C ref: wintty.c process_menu_window — a short menu that fits is a
-        // corner window at cw->offx: every row is cl_end()ed from that column
-        // and the text starts one column past it, leaving the map to its left
-        // (and the rows below it) untouched.  Full-screen (offx == 0) pages
-        // clear everything.
-        const offx = wt.wins[win].offx | 0;
-        const start = (pageNo - 1) * perPage;
-        const end = Math.min(start + perPage, lines.length);
-        const clearRow = (r) => { for (let c = offx; c < cols; c++) disp.setCell(c, r, ' ', NO_COLOR, 0); };
-        let row = 0;
-        for (let i = start; i < end; i++, row++) {
-            const e = lines[i];
-            clearRow(row);
-            if (e.blank) continue;
-            if (e.title) { disp.putstr(offx + 1, row, e.text, menuHeadColor(), menuHeadAttr()); continue; }
-            // C ref: tport_menu — an unreachable level is added with a_int==0
-            // (zeroany), so the tty windowport shows no accelerator; its entry
-            // text already carries the 4-space padding in place of "X - ".
-            disp.putstr(offx + 1, row, lineText(e), e.heading ? menuHeadColor() : NO_COLOR, e.heading ? menuHeadAttr() : 0);
-        }
-        const morestr = npages > 1 ? `(${pageNo} of ${npages})` : '(end) ';
-        clearRow(row);
-        disp.putstr(offx + 1, row, morestr, NO_COLOR, 0);
-        if (offx === 0) for (let r = row + 1; r < rows; r++) clearRow(r);
-        else status_sweep(offx, row);
-        // C dmore parks the cursor just past the morestr (col 1 + its length).
-        disp.setCursor(offx + 1 + morestr.length, row);
-    };
-
-    // C ref: dungeon.c print_dungeon() `win = create_nhwindow(NHW_MENU)` ...
-    // `select_menu(win, PICK_ONE, &selected); destroy_nhwindow(win);`.  The
-    // window is real because tty_select_menu() DISMISSES it before returning,
-    // and for a full-width menu that dismissal runs docrt() — which under
-    // Hallucination re-picks every glyph on the level off the display prng
-    // (seed0383 step 195: 54 draws on the old level before the teleport).
-    const wt = await import('./wintty.js');
-    const win = wt.tty_create_nhwindow(NHW_MENU);
-    Object.assign(wt.wins[win], wt.tty_menu_layout(lines.map(lineText)));
-    wt.wins[win].active = true;
-    // C ref: wintty.c tty_display_nhwindow() NHW_MENU, the `else` of the
-    // full-screen test: a corner menu leaves the map showing and only wipes the
-    // message window (tty_clear_nhwindow(WIN_MESSAGE)), so the pending
-    // "To what level do you want to teleport?" line does not stay behind it.
-    if (wt.wins[win].offx > 0) {
-        const { display_nhwindow_message } = await import('./display.js');
-        await display_nhwindow_message();
-        if (game.nhDisplay?.setCell)
-            for (let c = 0; c < (game.nhDisplay.cols || 80); c++)
-                game.nhDisplay.setCell(c, 0, ' ', NO_COLOR, 0);
-        game._toplin = 0;
-        game._toplinSoft = null;
-        game._pending_message = '';
-    }
-
-    // C ref: windows.c select_menu() holds gb.bot_disabled across the whole
-    // blocking menu, including tty_dismiss_nhwindow()'s erase_menu_or_text()
-    // docrt()+flush_screen(1): that flush prints the map's gnew cells with no
-    // status painted, so the status text written by the later bot() stays over
-    // the map glyphs sharing its row instead of being overdrawn by them.
-    const old_bot_disabled = game.bot_disabled;
-    game.bot_disabled = true;
+    await (await import('./invent.js')).select_command_menu(entries, { how: PICK_ONE });
     let result = 0;
-    let pageNo = 1;
-    pick: for (;;) {
-        renderPage(pageNo);
-        let key = xwaitforspace_note(await nhgetch());
-        let ch = String.fromCharCode(key);
-
-        // Cancel: ESC.
-        if (key === 27) break pick;
-
-        // C ref: wintty.c process_menu_window(): `resp` holds only the selectors
-        // of the CURRENT page, so a letter on another page is ignored (bell).
-        const pstart = (pageNo - 1) * perPage;
-        const sel = lines.slice(pstart, pstart + perPage).find(
-            (e) => !e.heading && !e.title && !e.blank && e.menuletter === ch);
-        if (sel) {
-            // C ref: dungeon.c:2227 and wintty.c:2614,1753-1759 retain
-            // even an unreachable entry's hidden selector and finish PICK_ONE.
-            // Its zero identifier supplies no teleport destination.
-            if (sel.reachable)
-                result = { playerlev: sel.playerlev, destlev: sel.lev, destdnum: sel.dgn };
-            break pick;
-        }
-
-        // process_menu_window(): a non-selector key goes through map_menu_cmd().
-        ch = (await import('./options.js')).map_menu_cmd(ch);
-        key = ch.charCodeAt(0);
-        // Return/Enter commits (nothing selected => none).
-        if (key === 13 || key === 10) break pick;
-        // ' ' pages forward and finishes the menu on the last page; '>' only pages.
-        if (key === 32 || ch === '>') {
-            if (pageNo < npages) pageNo++;
-            else if (key === 32) break pick;
-            continue;
-        }
-        if (ch === '<') { if (pageNo > 1) pageNo--; continue; }
-        if (ch === '^') { pageNo = 1; continue; }
-        if (ch === '|') { pageNo = npages; continue; }
-        // Any other key: ignore and redraw.
-    }
-
-    // Dismiss while bot is disabled. A full-width menu redraws the map but
-    // leaves status blank. Deliver notices while still on the old level.
+    const sel = entries.find(({ item }) => item?.selected);
+    if (sel?.reachable)
+        result = { playerlev: sel.playerlev, destlev: sel.lev, destdnum: sel.dgn };
     const { dismiss_invent_screen } = await import('./invent.js');
-    game._modal_screen = 'menu';
-    game._menuOffx = wt.wins[win].offx;
     await dismiss_invent_screen();
-    if (game._noticeQueue?.length) await hooks.flushNotices();
-    game.bot_disabled = old_bot_disabled;
-    wt.wins[win].active = false;
-    wt.tty_destroy_nhwindow(win);
     return result;
 }
 
@@ -1405,7 +1248,7 @@ function overview_count_feat(lst, pred) {
 // their shared alignment, collapsing to MSA_NONE the moment two mapped altars
 // disagree.  Kept separate from overview_count_feat() because the alignment
 // has to be folded in per cell, before the count saturates.
-function overview_altars(level, lst, astral) {
+function overview_altars(level, lst) {
     let naltar = 0, msalign = MSA_NONE;
     for (let x = 1; x < COLNO; x++) {
         for (let y = 0; y < ROWNO; y++) {
@@ -1414,8 +1257,7 @@ function overview_altars(level, lst, astral) {
             // rm.h unions altarmask with flags, and this port writes whichever
             // of the two the creating call site used (display.c's own ALTAR arm
             // reads them the same way).
-            const atmp = astral && ((loc.seenv | 0) & SVALL) !== SVALL ? MSA_NONE
-                : Amask2msa((loc.altarmask ?? loc.flags ?? 0) | 0);
+            const atmp = Amask2msa((loc.altarmask ?? loc.flags ?? 0) | 0);
             if (!naltar) msalign = atmp;
             else if (msalign !== atmp) msalign = MSA_NONE;
             if (naltar < 3) naltar++;
@@ -1526,7 +1368,7 @@ export async function build_overview_lines(final = 0, how = 0) {
     // for the current level before anything is listed.  (goto_level() already
     // ran it for every level the hero has left.)
     await recalc_mapseen();
-    const M = display_model(game._full_dungeon || { dungeons: game.dungeons, n_dgns: game.n_dgns });
+    const M = pd_model();
     const u = game.u;
     const uzLedger = u && u.uz ? `${u.uz.dnum}:${u.uz.dlevel}` : null;
 
@@ -1539,7 +1381,7 @@ export async function build_overview_lines(final = 0, how = 0) {
     for (const k of Object.keys(game._level_store || {})) ledgers.add(k);
     for (const k of Object.keys(game._level_annotations || {})) ledgers.add(k);
     for (const k of Object.keys(game._mapseen || {})) ledgers.add(k);
-    if (final) for (const { lev } of mapseenchn()) ledgers.add(`${lev.dnum}:${lev.dlevel}`);
+    for (const { lev } of mapseenchn()) ledgers.add(`${lev.dnum}:${lev.dlevel}`);
     // C ref: allmain.c maybe_do_tutorial() -> goto_level(): a lua-scripted
     // level entry (the tutorial redirect) assigns u.ucamefrom the level the
     // hero is leaving, exactly as goto_level() would, but our tutorial-enter
@@ -1547,14 +1389,16 @@ export async function build_overview_lines(final = 0, how = 0) {
     // and so never marks that departure level in _visited_levels/_level_store.
     // The end-of-game disclosure still needs to list it (a mapseen entry was
     // made for it when the hero's character was first placed there), so add
-    // it here from the one general-purpose field that survives the shortcut
-    // (unset is C's zeroed d_level, as a restored game has it).
-    if (final && u?.ucamefrom?.dlevel) ledgers.add(`${u.ucamefrom.dnum}:${u.ucamefrom.dlevel}`);
+    // it here from the one general-purpose field that survives the shortcut.
+    if (final && u?.ucamefrom) ledgers.add(`${u.ucamefrom.dnum}:${u.ucamefrom.dlevel}`);
 
     const parsed = Array.from(ledgers).map((ledger) => {
         const [dnum, dlevel] = ledger.split(':').map(Number);
         return { ledger, dnum, dlevel };
-    });
+        // A ledger without a dlevel is no level: an unset ucamefrom (C's zeroed
+        // d_level), and goto_level() ends a game at dlevel 0 ("heaven") without
+        // making one, so init_mapseen() never ran for it.
+    }).filter((p) => p.dlevel);
     // C ref: init_mapseen() inserts each level in ascending (dnum, dlevel)
     // order, so mapseenchn traversal is already sorted that way.
     parsed.sort((a, b) => (a.dnum - b.dnum) || (a.dlevel - b.dlevel));
@@ -1599,7 +1443,7 @@ export async function build_overview_lines(final = 0, how = 0) {
             nsink: overview_count_feat(lst, IS_SINK),
             ngrave: overview_count_feat(lst, IS_GRAVE),
             ntree: overview_count_feat(lst, (t) => t === TREE),
-            ...overview_altars(level, lst, Is_astralevel(p)),
+            ...overview_altars(level, lst),
         } : { nthrone: 0, nfount: 0, nsink: 0, ngrave: 0, ntree: 0,
               naltar: 0, msalign: MSA_NONE };
         const ms = game._mapseen?.[p.ledger] || null;
@@ -1615,7 +1459,9 @@ export async function build_overview_lines(final = 0, how = 0) {
             // recalc_mapseen() keeps the real counters.  They are NOT a pure
             // function of the map: every recalc bumps nshop/ntemple once per
             // seen shop/temple room (capped at 3), which is how one visited
-            // shop reads as "Some shops".
+            // shop reads as "Some shops".  An Astral altar not seen from all
+            // sides has no msalign there, and a left tutorial level has no map.
+            Object.assign(feat, cms.feat);
             feat.nshop = cms.feat.nshop | 0;
             feat.shoptype = cms.feat.shoptype | 0;
             feat.ntemple = cms.feat.ntemple | 0;
@@ -2016,10 +1862,11 @@ export function ledger_no(lev) {
     return (lev.dlevel | 0) + (game.dungeons?.[lev.dnum]?.ledger_start | 0);
 }
 // save.c:541: writing a level, unlike merely freeing it, sets VISITED.
+// A checkpoint writes it only when checkpointing is on; returns whether it did.
 export function mark_level_saved(checkpoint = false) {
-    if (checkpoint && !(game.flags.ins_chkpt ?? game.flags.checkpoint ?? true)) return;
-    const info = (game.level_info ??= []);
-    (info[ledger_no(game.u.uz)] ??= { flags: 0 }).flags |= VISITED;
+    if (checkpoint && !(game.flags.checkpoint ?? true)) return false;
+    ((game.level_info ??= [])[ledger_no(game.u.uz)] ??= { flags: 0 }).flags |= VISITED;
+    return true;
 }
 function maxledgerno() {
     const d = game.dungeons?.[(game.n_dgns | 0) - 1];
@@ -2977,15 +2824,17 @@ export function count_feat_lastseentyp(mptr, x, y) {
          *  once their structure's main entrance has been seen. */
     case DOOR:
         if (Is_knox_level(game.u?.uz)) {
+            let ty;
+
             /* Throne is four columns away (knox.lua can be flipped), either
              * directly in line or one row higher or lower, and doesn't have
              * to have been seen yet. */
-            const throne = (tx, ty) => isok(tx, ty) && IS_THRONE(game.level?.at(tx, ty)?.typ);
-            for (let ty = y - 1; ty <= y + 1; ++ty)
-                if (throne(x - 4, ty) || throne(x + 4, ty)) {
-                    mptr.flags.ludios = 1;
-                    break;
-                }
+            for (const tx of [x - 4, x + 4])
+                for (ty = y - 1; ty <= y + 1; ++ty)
+                    if (isok(tx, ty) && IS_THRONE(game.level?.at(tx, ty)?.typ)) {
+                        mptr.flags.ludios = 1;
+                        break;
+                    }
             break;
         }
         if (is_drawbridge_wall(x, y) < 0)
@@ -3035,7 +2884,7 @@ export async function recalc_mapseen() {
         }
     }
     mptr.flags.knownbones = 0;
-    mptr.flags.sokosolved = (In_sokoban(game.u?.uz) && !Sokoban()) ? 1 : 0;
+    mptr.flags.sokosolved = (In_sokoban(game.u?.uz) && levelSolved(game.u.uz, !Sokoban())) ? 1 : 0;
     /* mptr->flags.bigroom retains previous value when hero can't see */
     if (!Blind())
         mptr.flags.bigroom = Is_bigroom(game.u?.uz) ? 1 : 0;
@@ -3258,4 +3107,4 @@ async function mapseen_annotations(mptr) {
         out.push(`${PREFIX}Summoned by ${await ldrname()}.`);
     return out;
 }
-export { maxledgerno, Is_sanctum };
+export { Is_sanctum, new_msrooms };

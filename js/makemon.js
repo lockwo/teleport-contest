@@ -8,7 +8,7 @@ import { vtense } from './plural.js';
 import { See_invisible_hero } from './youprop.js';
 import { has_mgivenname, MGIVENNAME, has_mcorpsenm, set_mcorpsenm } from './const.js';
 import { game, hooks, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
+import { undo_rebuild, undo_vars } from './undo.js';
 import { rn2, rnd, d, rn1 } from './rng.js';
 import { depth as depth_of_level } from './hacklib.js';
 import { mon_has_special } from './monspecial.js';
@@ -675,6 +675,7 @@ const MACID = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
 
+// extensions.js adds the rows of module monster types after the native ones.
 const MONS = MONS_RAW.map((t) => ({
     pmidx: t[0],
     name: MONS_NAMES[t[0]],
@@ -702,7 +703,7 @@ const MONS = MONS_RAW.map((t) => ({
 }));
 
 export function monster_by_pmidx(pmidx) {
-    return MONS[pmidx] ?? game.extensions?.monsters?.find(m => m.pmidx === pmidx) ?? null;
+    return MONS[pmidx] ?? null;
 }
 
 // C ref: include/mondata.h infravisible(ptr) = (mflags3 & M3_INFRAVISIBLE) —
@@ -772,9 +773,10 @@ const _NAME_TO_PMIDX = (() => {
     }
     return m;
 })();
-const nativeMonsterNames = new Map(Array.from(_NAME_TO_PMIDX.keys(), n => [n.toLowerCase(), n]));
-export function canonicalMonsterName(name) { return nativeMonsterNames.get(name.toLowerCase()) ?? name; }
-export function hasNativeMonsterName(name) { return nativeMonsterNames.has(name.toLowerCase()); }
+// The stored spelling of a C monster name given in any case, undefined for no such name.
+export function nativeMonsterName(name) {
+    return [..._NAME_TO_PMIDX.keys()].find((known) => known.toLowerCase() === name.toLowerCase());
+}
 // C ref: include/monflag.h enum mgender { MALE, FEMALE, NEUTRAL }.
 export const MGEND_MALE = 0, MGEND_FEMALE = 1, MGEND_NEUTRAL = 2;
 
@@ -786,7 +788,7 @@ export const MGEND_MALE = 0, MGEND_FEMALE = 1, MGEND_NEUTRAL = 2;
 // that only distinguish male/female, matching MALE=0/FEMALE=1 by value.
 // Exported for botl.c's polymorphed status title.
 export function pmname_of_pmidx(pmidx, gender) {
-    const m = monster_by_pmidx(pmidx);
+    const m = MONS[pmidx];
     if (!m) return 'monster';
     if (gender === MGEND_NEUTRAL) return m.name;
     const pair = _GENDERED_BY_NEUTRAL.get(m.name);
@@ -824,16 +826,16 @@ export function name_gender_hint(name) {
 // use real values where known and fall back (to the base statue weight) where
 // the species isn't in the slice.  Returns undefined when unavailable.
 export function mon_cwt(pmidx) {
-    const m = monster_by_pmidx(pmidx);
+    const m = MONS[pmidx];
     return m && m.cwt != null ? m.cwt : undefined;
 }
 // C ref: mons[pmidx].cnutrit — a corpse's base nutrition (eat.c obj_nutrition).
 export function mon_cnutrit(pmidx) {
-    const m = monster_by_pmidx(pmidx);
+    const m = MONS[pmidx];
     return m && m.cnutrit != null ? m.cnutrit : 0;
 }
 export function mon_msize(pmidx) {
-    const m = monster_by_pmidx(pmidx);
+    const m = MONS[pmidx];
     return m && m.msize != null ? m.msize : undefined;
 }
 
@@ -940,7 +942,7 @@ export function mon_has_cnutrit(mndx) {
 
 // G_NOCORPSE flag for a monster (mons[mndx].geno & G_NOCORPSE).
 export function mon_nocorpse(mndx) {
-    return (monster_by_pmidx(mndx)?.geno & G_NOCORPSE) !== 0;
+    return (MONS[mndx]?.geno & G_NOCORPSE) !== 0;
 }
 
 function monmin_difficulty(levdif) {
@@ -1339,7 +1341,7 @@ export function propagate(mndx, tally, ghostly) {
     const lim = mbirth_limit(mndx);
     const mv = (game.mvitals = game.mvitals || []);
     const e = (mv[mndx] = mv[mndx] || { died: 0, born: 0, mvflags: 0 });
-    const geno = monster_by_pmidx(mndx)?.geno ?? 0;
+    const geno = MONS[mndx]?.geno ?? 0;
     const gone = (e.mvflags & G_GONE) !== 0;      /* geno'd | extinct */
     const result = ((e.born | 0) < lim && !gone);
 
@@ -1351,7 +1353,7 @@ export function propagate(mndx, tally, ghostly) {
         e.born = (e.born | 0) + 1;
     if ((e.born | 0) >= lim && !(geno & G_NOGEN) && !(e.mvflags & G_EXTINCT))
         e.mvflags |= G_EXTINCT;
-    return result;
+    return result ? 1 : 0;
 }
 const MM_NOCOUNTBIRTH = 0x00000004;
 
@@ -3208,7 +3210,7 @@ export function newcham(mtmp, mdat) {
         // armor exists yet).  Runtime callers go through the async newcham()
         // below, which runs mon.js mon_break_armor() and mselftouch().
         mhim(mtmp); mhis(mtmp);
-        hooks.maybe_set_terrain_effects?.(mtmp, olddata);
+        hooks.maybe_set_terrain_effects(mtmp);
         // C ref: mon.c:5489 newcham() -> check_gear_next_turn(mtmp): the new
         // form re-assesses its gear (m_dowear) on its next move.
         mtmp.misc_worn_check = (mtmp.misc_worn_check | 0) | I_SPECIAL;
@@ -3367,13 +3369,13 @@ export async function newcham_wizard_aware(mtmp, mdat, ncflags = NO_NC_FLAGS) {
         const polyspot = (ncflags & NC_VIA_WAND_OR_SPELL) !== 0;
         const { possibly_unwield } = await import('./weapon.js');
         await possibly_unwield(mtmp, polyspot);
-        const { mon_break_armor, check_gear_next_turn, maybe_set_terrain_effects } = await import('./mon.js');
+        const { mon_break_armor, check_gear_next_turn } = await import('./mon.js');
         await mon_break_armor(mtmp, (ncflags & NC_VIA_WAND_OR_SPELL) !== 0);
         if (!((mtmp.misc_worn_check | 0) & W_ARMG_MK))
             await (await import('./trap.js')).mselftouch(
                 mtmp, 'No longer petrify-resistant, ', !game.context?.mon_moving);
         if (mtmp.mhp <= 0) return 1;
-        maybe_set_terrain_effects(mtmp, olddata);
+        hooks.maybe_set_terrain_effects(mtmp);
         check_gear_next_turn(mtmp);
         // C ref: mon.c:5495-5517 — former giants can't keep carrying boulders.
         if ((mtmp.minvent || []).length && !throws_rocks_flag(mdat)) {
@@ -3504,25 +3506,25 @@ function is_bat(ptr) {
 // C ref: makemon.c makemon().  The body is makemon_steps(), which yields each
 // group member m_initgrp() makes outside level creation at the point where C
 // runs that member's own makemon() tail (newsym, arrival line, dochugw).
-// makemon() runs straight through and leaves the members on the leader's
-// _grpMembers for a later makemon_appears_msg(); makemon_announced() runs each
-// member's tail as it is made, before the next member and the leader's own
-// inventory draws, then the leader's.
+// m_initgrp() also lists the members in the leader's _grpMembers. makemon()
+// runs straight through and leaves that list for a later makemon_appears_msg().
+// makemon_announced() runs each member's tail as it is made, before the next
+// member and the leader's own inventory draws, drops the list, then runs the
+// leader's tail.
 export function makemon(mdat = null, x = 0, y = 0, mmflags = 0) {
     const steps = makemon_steps(mdat, x, y, mmflags);
-    const members = [];
     let r;
-    while (!(r = steps.next()).done) members.push(r.value);
-    if (r.value && members.length) r.value._grpMembers = members;
+    do r = steps.next(); while (!r.done);
     return r.value;
 }
 export async function makemon_announced(mdat, x, y, mmflags = 0) {
     const steps = makemon_steps(mdat, x, y, mmflags);
-    let r;
-    while (!(r = steps.next()).done)
-        await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags | MM_NOGRP);
-    if (r.value) await makemon_appears_msg(r.value, r.value.mx, r.value.my, mmflags);
-    return r.value;
+    for (;;) {
+        const { value: monster, done } = steps.next();
+        if (done) delete monster?._grpMembers;
+        if (monster) await makemon_appears_msg(monster, monster.mx, monster.my, mmflags);
+        if (done) return monster;
+    }
 }
 function* makemon_steps(mdat, x, y, mmflags) {
     let ptr = mdat;
@@ -3932,12 +3934,11 @@ function* makemon_steps(mdat, x, y, mmflags) {
     set_malign(mtmp);   // makemon.c:1429 "having finished peaceful changes"
     const grpFirstIdx = game.level?.monsters?.length ?? 0;
     const anymon = (mdat == null);
-    let grouped = 0;
     if (anymon && !(mmflags & MM_NOGRP)) {
         if ((ptr.geno & G_SGROUP) && rn2(2)) {
-            grouped = yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, 3, mmflags);
+            yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, 3, mmflags);
         } else if (ptr.geno & G_LGROUP) {
-            grouped = yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, rn2(3) ? 10 : 3, mmflags);
+            yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, rn2(3) ? 10 : 3, mmflags);
         }
     }
     {
@@ -4024,7 +4025,7 @@ function* makemon_steps(mdat, x, y, mmflags) {
     // makemon_appears_msg() (flush_group_newsyms() is the backstop for callers
     // that never print one).
     if (!game.in_mklev && x > 0) {
-        if (grouped || _mmGroupMember) (game._pendingGrpNewsym ||= []).push(mtmp);
+        if (mtmp._grpMembers?.length || _mmGroupMember) (game._pendingGrpNewsym ||= []).push(mtmp);
         else hooks.newsym?.(mtmp.mx, mtmp.my);
     }
     return mtmp;
@@ -4159,9 +4160,7 @@ function mon_mmove(ptr) {
 // cnt = rnd(n) / (ulevel<3?4 : ulevel<5?2 : 1); at least 1.  Each non-peaceful
 // member is placed via enexto and created by makemon(..., MM_NOGRP); outside
 // level creation each member is yielded for its arrival tail (makemon_steps).
-// Returns the number yielded.
 function* m_initgrp(mtmp, x, y, n, mmflags) {
-    let yielded = 0;
     let cnt = rnd(n);                                  // makemon.c:85
     const ul = game.u?.ulevel || 1;
     cnt = Math.trunc(cnt / (ul < 3 ? 4 : ul < 5 ? 2 : 1));
@@ -4203,14 +4202,14 @@ function* m_initgrp(mtmp, x, y, n, mmflags) {
                     mon._grpNewsymPeaceful = !!mon.mpeaceful;
                     mon.mpeaceful = false;
                     set_malign(mon);
-                    if (!game.in_mklev) { yield mon; yielded++; }
+                    if (!game.in_mklev) (mtmp._grpMembers ||= []).push(mon);
+                    yield mon;
                 }
             }
         }
     } finally {
         if (staged) { const i = mons.indexOf(mtmp); if (i >= 0) mons.splice(i, 1); }
     }
-    return yielded;
 }
 
 // C ref: makemon.c peace_minded() — the only RNG-consuming case is a co-aligned
@@ -4261,7 +4260,7 @@ export function makemon_rnd_spawn() {
     // (select_newcham_form -> rn2(3) + pick_animal for a chameleon).  It also
     // skipped the long-worm tail and the cleric/Angel minion rolls.  It prints
     // its arrival lines (makemon.c:1474) too.
-    return makemon_announced(null, 0, 0, 0);
+    return makemon_announced(null, 0, 0);
 }
 
 
@@ -4297,7 +4296,7 @@ export async function create_critters(cnt, mptr, neverask) {
             const c = hooks.enexto_gpflags(x, y, monster_by_pmidx(name_to_pmidx('giant eel')), 0);
             if (c) { x = c.x; y = c.y; }
         }
-        const mon = await makemon_announced(mptr, x, y, 0); // makemon.c:1474
+        const mon = await makemon_announced(mptr, x, y); // makemon.c:1474
         if (!mon) continue; /* try again [should probably stop instead] */
         if ((canseemon_shared(mon) && (M_AP_TYPE(mon) === M_AP_NOTHING
                                        || M_AP_TYPE(mon) === M_AP_MONSTER))
@@ -4385,9 +4384,7 @@ async function makemon_appears_line(mtmp, x, y, mmflags = 0) {
 // growing abuse the result is identical to C's, and calling adj_erinys(0) at
 // game start restores the table exactly.
 let erinys_pristine = null;
-// The abuse the table was last adjusted for; undo puts the table back with it.
-let erinys_abuse = 0;
-undo_vars(() => [erinys_abuse], ([abuse]) => adj_erinys(abuse));
+undo_rebuild(() => adj_erinys(game.u.ualign.abuse ?? 0)); /* unsigned in C: may pass 2^31 */
 
 function erinys_pm() {
     const idx = name_to_pmidx('erinys');
@@ -4398,7 +4395,6 @@ export function adj_erinys(abuse) {
     const e = erinys_pm();
     if (!e || !e.pm) return;
     const { idx, pm } = e;
-    erinys_abuse = abuse;
     if (!erinys_pristine) {
         erinys_pristine = {
             mflags1: MFLAGS1[idx] || 0,
@@ -4691,6 +4687,7 @@ export async function clone_mon(mon, x, y) {
             if (!m2.mextra) m2.mextra = newmextra();
             m2.mextra.edog = { ...(mon.mextra?.edog || mon.edog || {}) };
             m2.edog = m2.mextra.edog;
+            m2.edog.ogoal = { ...m2.edog.ogoal };
         }
     }
     set_malign(m2);
@@ -4740,7 +4737,7 @@ export async function bagotricks(bag, tipping, seencount) {
         do {
             // makemon() announces the new monster ("A newt suddenly appears
             // next to you!") and each member of its group, makemon.c:1472.
-            const mtmp = await makemon_announced(null, game.u.ux, game.u.uy, 0 /* NO_MM_FLAGS */);
+            const mtmp = await makemon_announced(null, game.u.ux, game.u.uy);
             if (mtmp) {
                 ++moncount;
                 if ((await bagotricks_canseemon(mtmp)
@@ -4813,3 +4810,4 @@ export async function summon_furies(limit) {
 export function m_initweap(mtmp) { return m_initweap_full(mtmp); }
 export function m_initinv(mtmp) { return m_initinv_full(mtmp); }
 export function peace_minded(ptr) { return peace_minded_bigrm(ptr); }
+export { MONS };

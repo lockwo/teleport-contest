@@ -11,7 +11,6 @@
 // including every discarded RNG draw, runs.
 
 import { game, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
 import { s_suffix } from './hacklib.js';
 import { rn2, rnz, rn1, rnl, rnd, d } from './rng.js';
 import { update_topl, y_n, newsym, see_monsters, impossible, You_feel, You_hear, set_mimic_blocking, verbalize } from './display.js';
@@ -20,11 +19,11 @@ import { HBlinded_hero, See_invisible_hero, Reflecting_hero, Deaf_hero, Passes_w
 import { Blind_telepat, Levitation_hero, Flying_hero, Half_spell_damage_hero, Wounded_legs_hero, Unchanging_hero } from './youprop.js';
 import { align_gname, align_str, roles, aligns } from './role.js';
 import { A_CG_CONVERT, A_CG_HELM_ON, A_CG_HELM_OFF, SICK_ALL, EXT_ENCUMBER, HVY_ENCUMBER, is_pool_or_lava } from './const.js';
-import { clear_flags, Sokoban, PLNMSG_OBJ_GLOWS } from './const.js';
 import { make_confused, make_sick, make_stoned, make_slimed } from './potion.js';
 import { summon_furies } from './makemon.js';
 import { retouch_equipment, confers_luck } from './artifact.js';
 import { A_WIS, A_STR, A_CON, A_MAX, A_NONE, A_CHAOTIC, A_NEUTRAL, A_LAWFUL, A_CURRENT,
+    Sokoban, PLNMSG_OBJ_GLOWS,
     A_ORIGINAL, AM_SHRINE, AM_SANCTUM, AM_CHAOTIC, AM_MASK, Amask2align,
     Align2amask, ALTAR, ROOM, TT_LAVA, LUCKMAX, MM_NOMSG,
     IS_OBSTRUCTED, SDOOR, SCORR, INTRINSIC, TIMEOUT, ACH_TUNE, HALF_SPDAM } from './const.js';
@@ -111,16 +110,11 @@ function ugod_is_angry() {
     return (game.u?.ualign?.record ?? 0) < 0;
 }
 
-// gy.youmonst.data: the current form.  It is not part of `u`, so it can
-// disagree with u.umonnum/u.mh after nhl_gamestate() copies a saved `u`
-// back (leaving the tutorial while polymorphed); C still asks the form.
-function hero_form() {
-    return game.u?.data || (_mkm ? _mkm.monster_by_pmidx(game.u?.umonnum ?? 0) : null);
-}
-
 // C ref: angrygods()'s gy.youmonst.data->mlet == S_HUMAN test (pray.c:738,770).
+// After leaving the tutorial while polymorphed, the form can disagree
+// with the restored u.umonnum. Ask youmonst.data for both human tests.
 function heroIsHuman() {
-    return hero_form()?.mcls === 53 /* S_HUMAN */;
+    return _inv.youmonst_data()?.mcls === 53 /* S_HUMAN */;
 }
 
 function ABASE(i) { return game.u?.acurr?.a?.[i] ?? 0; }
@@ -321,10 +315,10 @@ export function can_pray_quiet() {
     pr.then((v) => { out = v; });
     return _canPraySync();
 }
+// Every reader calls can_pray() first, so undo has nothing to put back here.
 function _canPraySync() { return __canPrayLast; }
 let __canPrayLast = false;
 register_process_static(() => { __canPrayLast = false; });
-undo_vars(() => [__canPrayLast], (v) => [__canPrayLast] = v);
 async function can_pray(praying) {
     // in_trouble() reads near_capacity()/welded()/nohands() through the lazy
     // _inv import; before it resolved, a polymorphed handless hero (C
@@ -914,7 +908,8 @@ function setHProp_pr(key, val) {
 
 // C ref: pray.c:1227 is_human(gy.youmonst.data).
 function hero_is_human_pr() {
-    return (mflags2_of(hero_form()) & M2_HUMAN) !== 0;
+    const ptr = _inv.youmonst_data();
+    return (mflags2_of(ptr) & M2_HUMAN) !== 0;
 }
 
 // C ref: youprop.h Deaf, distinct from in_trouble()'s curable HDeaf timeout.
@@ -995,24 +990,24 @@ async function pleased(g_align) {
                 let repair_buf = (uwep.oeroded || uwep.oeroded2)
                     ? ` and ${_inv.otense(uwep, 'are')} now as good as new` : '';
                 if (uwep.cursed) {
-                    if (!Blind()) {
+                    if (!Blind())
                         await update_topl(`${await Yobjnam2_local(uwep, 'softly glow')} `
                             + `${hcolor('amber')}${repair_buf}.`);
-                        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1184
-                    } else
+                    else
                         await You_feel(`the power of ${u_gname()} `
                             + `over ${_inv.yname(uwep)}.`);
+                    if (!Blind()) game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1184
                     await uncurse(uwep);
                     uwep.bknown = 1;
                     repair_buf = '';
                 } else if (!uwep.blessed) {
-                    if (!Blind()) {
+                    if (!Blind())
                         await update_topl(`${await Yobjnam2_local(uwep, 'softly glow')} `
                             + `with ${an(hcolor('light blue'))} aura${repair_buf}.`);
-                        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1196
-                    } else
+                    else
                         await You_feel(`the blessing of ${u_gname()} `
                             + `over ${_inv.yname(uwep)}.`);
+                    if (!Blind()) game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1196
                     await bless(uwep);
                     uwep.bknown = 1;
                     repair_buf = '';
@@ -1778,7 +1773,7 @@ async function sacrifice_your_race(otmp, highaltar, altaralign) {
             const loc = game.level?.at(u.ux, u.uy);
             loc.typ = ROOM;
             loc.altarmask = 0;
-            clear_flags(loc);
+            loc.flags = 0;
             newsym(u.ux, u.uy);
             await angry_priest();
             demonless_msg = 'cloud dissipates';
@@ -2042,12 +2037,10 @@ export async function dosacrifice() {
 
     const { floorfood } = await import('./eat.js');
     const otmp = await floorfood('sacrifice', 1);
-    if (!otmp) {
-        // C ref: pray.c:1871-1872 returns ECMD_OK (not ECMD_CANCEL) when
-        // floorfood() yields nothing, so [offer] stays in CQ_REPEAT for ^A.
-        game.context._getobj_cancelled = false;
-        return 0; // ECMD_OK
-    }
+    // C ref: pray.c:1871-1872 returns ECMD_OK (not ECMD_CANCEL) when
+    // floorfood() yields nothing, so [offer] stays in CQ_REPEAT for ^A.
+    if (!otmp) game.context._getobj_cancelled = false;
+    if (!otmp) return 0; // ECMD_OK
 
     if (otmp.otyp === AMULET_OF_YENDOR) {
         if (!highaltar) {

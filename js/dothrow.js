@@ -15,7 +15,6 @@ import { has_mgivenname } from './const.js';
 import { has_oname } from './const.js';
 import { Fumbling_hero, Half_physical_damage_hero } from './youprop.js';
 import { game } from './gstate.js';
-import { extension_water_support_at } from './extension-branch.js';
 import { Hallucination_u, nh_delay_output, set_msg_mon } from './display.js';
 
 import { s_suffix } from './hacklib.js';
@@ -24,9 +23,9 @@ import { m_at, newsym, update_topl, map_invisible, tmp_at_flash, tmp_at_flash_ce
          canseemon_shared, Deaf_hero, You_feel, You_hear } from './display.js';
 import { cansee, Blind } from './vision.js';
 import { TELEDS_ALLOW_DRAG, NO_KILLER_PREFIX, M_AP_TYPE, Is_airlevel, Is_waterlevel,
+         Sokoban as Sokoban_hurtle,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL,
     is_pool, is_lava, is_moat } from './const.js';
-import { Sokoban } from './const.js';
 import { BRK_FROM_INV, BRK_KNOWN_OUTCOME, BRK_KNOWN2BREAK, BRK_KNOWN2NOTBREAK,
          Trap_Effect_Finished, Trap_Caught_Mon, Trap_Killed_Mon, Trap_Moved_Mon } from './const.js';
 import { isok, IS_FURNITURE, IS_SINK, LAVAWALL, WATER, POOL, MOAT, IRONBARS, DOOR, TREE, IS_STWALL, W_NONPASSWALL,
@@ -1319,6 +1318,7 @@ const Passes_walls_hurtle = () => Passes_walls_hero();
 // C ref: youprop.h Punished — the hero is chained to the heavy iron ball.
 const uball_of = () => (game.u?.uball ?? null);
 const Punished_hurtle = () => !!uball_of();
+// C ref: youprop.h Sokoban.
 
 // C ref: hack.c:939 may_passwall(x, y).  js/monmove.js:289 holds the faithful
 // copy but does not export it; the fix is to export that one.  rm.h:
@@ -1334,7 +1334,7 @@ function may_passwall_hurtle(x, y) {
 // need.  tunnels(mdat) && may_dig() only relaxes it for a rock-eater.
 function bad_rock_hurtle(mdat, x, y) {
     const typ = typ_at(x, y);
-    if (Sokoban() && I.sobj_at(BOULDER, x, y)) return true;
+    if (Sokoban_hurtle() && I.sobj_at(BOULDER, x, y)) return true;
     /* rm.h IS_OBSTRUCTED(typ) == (typ < POOL); phasing is M1_WALLWALK */
     return typ < POOL_TYP && (mflags1_of(mdat) & M1_WALLWALK) === 0;
 }
@@ -1520,7 +1520,7 @@ export async function hurtle_step(arg, x, y) {
         && bad_rock_hurtle(ydat, u.ux, y)
         && bad_rock_hurtle(ydat, x, u.uy)) {
         /* Move at a diagonal. */
-        if (Sokoban()) {
+        if (Sokoban_hurtle()) {
             await update_topl('You come to an abrupt halt!');
             return false;
         }
@@ -1552,28 +1552,26 @@ export async function hurtle_step(arg, x, y) {
     const { check_special_room } = await import('./shkroom.js');
     await check_special_room(false);
 
-    const pool = is_pool_at(x, y);
-    const supported = pool && extension_water_support_at(x, y);
-    if (supported && u.uinwater) await (await import('./do.js')).set_uinwater(0);
-    if (pool && !u.uinwater && !supported) {
-        const { Is_waterlevel } = await import('./const.js');
-        if (IS_WATERWALL(typ_at(x, y))
-            || !(Levitation_hurtle() || Flying_hurtle() || Wwalking_hurtle())) {
-            /* couldn't move while hurtling; allow movement now so that drown()
-               gives a chance to crawl out of the pool and survive */
-            game.multi = 0;
-            await drown_hurtle();
-            return false;
-        } else if (!Is_waterlevel(u.uz) && !stopping_short) {
-            /* Norep(): suppressed when identical to the previous message */
-            const mv_msg = `You move over ${
-                an(is_moat(x, y) ? 'moat' : 'pool')}.`;
-            if (game._prevmsg !== mv_msg) await update_topl(mv_msg);
+    if (!await (await import('./trap.js')).supported_pool(x, y))
+        if (is_pool_at(x, y) && !u.uinwater) {
+            const { Is_waterlevel } = await import('./const.js');
+            if (IS_WATERWALL(typ_at(x, y))
+                || !(Levitation_hurtle() || Flying_hurtle() || Wwalking_hurtle())) {
+                /* couldn't move while hurtling; allow movement now so that drown()
+                   gives a chance to crawl out of the pool and survive */
+                game.multi = 0;
+                await drown_hurtle();
+                return false;
+            } else if (!Is_waterlevel(u.uz) && !stopping_short) {
+                /* Norep(): suppressed when identical to the previous message */
+                const mv_msg = `You move over ${
+                    an(is_moat(x, y) ? 'moat' : 'pool')}.`;
+                if (game._prevmsg !== mv_msg) await update_topl(mv_msg);
+            }
+        } else if (is_lava_at(x, y) && !stopping_short) {
+            if (game._prevmsg !== 'You move over some lava.')
+                await update_topl('You move over some lava.');
         }
-    } else if (is_lava_at(x, y) && !stopping_short) {
-        if (game._prevmsg !== 'You move over some lava.')
-            await update_topl('You move over some lava.');
-    }
 
     /* C's FIXME: each trap should really trigger on the recoil if it would
        trigger during normal movement; only the tested ones do. */
@@ -1593,7 +1591,7 @@ export async function hurtle_step(arg, x, y) {
             await T.dotrap(ttmp, NO_TRAP_FLAGS_); /* doesn't print messages */
         } else if (tt === FIRE_TRAP_TRAP) {
             await T.dotrap(ttmp, NO_TRAP_FLAGS_);
-        } else if ((is_pit || is_hole) && Sokoban()) {
+        } else if ((is_pit || is_hole) && Sokoban_hurtle()) {
             /* air currents overcome the recoil in Sokoban; when jumping, the
                caller performs the last step and enters the trap */
             if (!via_jumping) await T.dotrap(ttmp, NO_TRAP_FLAGS_);
@@ -1601,8 +1599,9 @@ export async function hurtle_step(arg, x, y) {
             return true;
         } else {
             if (ttmp.tseen)
+                // C ref: hurtle_step(): trapname(ttyp, FALSE) is a random name under hallucination
                 await update_topl(`You pass right over ${
-                    an(trapname_hurtle(tt))}.`);
+                    an(T.trapname(tt))}.`);
         }
     }
     if (--arg.range < 0) /* make sure our range never goes negative */
@@ -1976,15 +1975,3 @@ function place_monster_hurtle(mon, x, y) { if (mon) { mon.mx = x; mon.my = y; } 
 function sgn_hurtle(n) { return n > 0 ? 1 : n < 0 ? -1 : 0; }
 // C ref: mondata.h NODIAG(mndx) — grid bugs only.
 function NODIAG_hurtle(ptr) { return ptr?.name === 'grid bug'; }
-// C ref: trap.c trapname(ttyp, override) — the trap.h order, reduced to the
-// names hurtle_step()'s "You pass right over a <trap>." line can produce.
-const TRAPNAMES_HURTLE = {
-    1: 'arrow trap', 2: 'dart trap', 3: 'falling rock trap', 4: 'squeaky board',
-    5: 'bear trap', 6: 'land mine', 7: 'rolling boulder trap',
-    8: 'sleeping gas trap', 9: 'rust trap', 10: 'fire trap', 11: 'pit',
-    12: 'spiked pit', 13: 'hole', 14: 'trap door', 15: 'teleportation trap',
-    16: 'level teleporter', 17: 'magic portal', 18: 'web',
-    19: 'statue trap', 20: 'magic trap', 21: 'anti-magic field',
-    22: 'polymorph trap', 23: 'vibrating square',
-};
-function trapname_hurtle(ttyp) { return TRAPNAMES_HURTLE[ttyp] || 'trap'; }

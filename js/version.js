@@ -12,38 +12,21 @@ export const TELEPORT_BUILD_DATE = '2026-04-18';
 // text from do_runtime_info() with blank lines and the indented prolog
 // skipped and a separator before each outdented header.  The text window's
 // putstr() breaks lines wider than the screen (pager.js tty_putstr_text).
-const extensionsVersionLine = (modules) => 'Extensions: ' + modules.map(m => `${m.name} ${m.version}`).join(', ');
 export async function doextversion() {
-    const lines = [];
-    let buf = getversionstring();
-    /* git info in parentheses goes on its own line, but not "(x86)" */
-    const p = buf.length >= COLNO ? buf.lastIndexOf('(') : -1;
-    if (p > 0 && buf[p - 1] === ' ' && buf[p + 1] !== 'x') {
-        lines.push(buf.slice(0, p - 1));
-        lines.push(buf.slice(p - 1));
-    } else {
-        lines.push(buf);
-    }
-    const modules = game.extensions?.modules;
-    if (modules?.length) lines.push(extensionsVersionLine(modules));
-    const rtcontext = { value: 0 };
-    let prolog = true; /* to skip indented program name */
-    for (let rtbuf; (rtbuf = do_runtime_info(rtcontext)) != null; ) {
-        const nl = rtbuf.indexOf('\n');
-        buf = nl >= 0 ? rtbuf.slice(0, nl) : rtbuf;
-        if (buf && buf[0] !== ' ') {
-            /* outdented header: insert the separator the skipped blank
-               line would have been */
-            lines.push('');
-            prolog = false;
-        }
-        if (prolog || !buf) continue;
-        if (buf.includes(':')) buf = insert_rtoption(buf);
-        if (buf) lines.push(buf);
-    }
+    /* this build has no git info, which C would put on its own line */
+    const lines = [getversionstring()];
+    const { modules } = game.extensions;
+    if (modules.length)
+        lines.push('Extensions: ' + modules.map(m => `${m.name} ${m.version}`).join(', '));
+    const info = [], rtcontext = { value: 0 };
+    /* an outdented header gets the separator the skipped blank line would
+       have been, and the first one ends the indented prolog */
+    for (let line; (line = do_runtime_info(rtcontext)) != null; )
+        if (line) info.push(...(line[0] === ' ' ? [] : ['']), insert_rtoption(line));
+    lines.push(...info.slice(info.indexOf('')));
     const { display_text_window } = await import('./pager.js');
     await display_text_window(lines);
-    return ECMD_OK;
+    return 0; // ECMD_OK
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -58,15 +41,14 @@ export async function doextversion() {
 // ═════════════════════════════════════════════════════════════════════════
 
 import {
+    do_runtime_info,
     nomakedefs, runtime_info_init, release_runtime_info, mdlib_version_string,
     VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL,
 } from './mdlib.js';
-import { do_runtime_info } from './mdlib.js';
 
 /* include/global.h BUFSZ */
 const BUFSZ = 256;
 import { ECMD_OK } from './const.js';
-import { COLNO } from './const.js';
 /* include/flag.h:99-101 */
 const VI_NUMBER = 1, VI_NAME = 2, VI_BRANCH = 4;
 /* include/hack.h:892-897 uptodate() flags */

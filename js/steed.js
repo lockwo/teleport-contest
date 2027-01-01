@@ -1,4 +1,3 @@
-import { MON_OFF_MAP_BITS } from './const.js';
 // steed.js — riding a steed.
 //
 // C ref: steed.c.  Ports the #ride command (doride) and mount_steed() for the
@@ -44,6 +43,7 @@ import { Stealth } from './shkroom.js';
 import { steed_vs_stealth } from './polyself.js';
 import { x_monnam } from './uhitm.js';
 import { isok, MAXULEV, W_SADDLE, ACCESSIBLE, IS_DOOR, D_CLOSED, D_LOCKED,
+         MON_OFF_MAP_BITS,
          D_NODOOR, D_BROKEN, Is_rogue_level, SUPPRESS_IT, SUPPRESS_INVISIBLE,
          SUPPRESS_HALLUCINATION, NO_KILLER_PREFIX, KILLED_BY_AN,
          M_AP_FURNITURE, M_AP_OBJECT, LEG, I_SPECIAL, has_mgivenname,

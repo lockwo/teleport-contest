@@ -30,7 +30,6 @@ import {
 import { m_at, newsym, update_topl, map_invisible, unmap_object, Hallucination_u, You_hear } from './display.js';
 import { cansee, couldsee } from './vision.js';
 import { is_undead_flag, is_demon_flag, nonliving, is_demon_flag as is_demon } from './monflags_data.js';
-import { is_shapeshifter_flag } from './monflags_data.js';
 import { has_innate } from './exper.js';
 import { Poison_resistance, Half_physical_damage_hero, Deaf_hero, Antimagic_hero } from './youprop.js';
 import { rndmonnam } from './do_name.js';
@@ -235,8 +234,8 @@ function hallucinated_explosion(limit = Infinity) {
 export async function explode(x, y, type, dam, olet, expltype) {
     const u = game.u;
     let damu = dam;
-    let str = null, unmorphed_str = null, adtyp;
-    const explosion_name = () => (unmorphed_str ? `${s_suffix(unmorphed_str)} explosion` : str);
+    let str = null, adtyp;
+    let unmorphed_str;
     let mdef = null;
     let visible = false, didmsg = false, generic = false, do_hallu = false, uhurt = 0;
     let exploding_wand_typ = 0;
@@ -286,9 +285,11 @@ export async function explode(x, y, type, dam, olet, expltype) {
 
     if (olet === MON_EXPLODE && !you_exploding) {
         str = game.killer?.name || null;
-        unmorphed_str = str?.match(/morphed into an? (.*)/)?.[1] || null;
-        do_hallu = Hallucination_u() && (/(?:'s|s') explosion/i.test(str || '')
-            || /explosion of an? /.test(str || ''));
+        // The form that exploded names the blast in caught/resists messages.
+        // Keep str for the fatal line, including any hallucination rerolls.
+        const form = /morphed into an? (.*)/.exec(str);
+        if (form) unmorphed_str = `${s_suffix(form[1])} explosion`;
+        do_hallu = Hallucination_u() && /(?:'s|s') explosion|explosion of an? /i.test(str);
     }
     if (type === PHYS_EXPL_TYPE) {
         adtyp = AD_PHYS;
@@ -403,25 +404,23 @@ export async function explode(x, y, type, dam, olet, expltype) {
                 } else if (inside_engulfer) {
                     continue;
                 }
-                let evaded = null;
-                if (game.extensions?.listeners.has('attack_monster')) {
-                    const target = m_at(xx, yy) || (u && xx === u.ux && yy === u.uy ? u.usteed : null);
-                    if (target?.data?.mod_id && !await (await import('./extensions.js'))
-                        .extensionAttack(target, 'magic:blast', false)) evaded = target;
-                }
+                let evader = m_at(xx, yy) || (xx === u.ux && yy === u.uy ? u.usteed : null);
+                if (evader && await (await import('./extensions.js')).extensionAttack(evader, 'magic:blast', false))
+                    evader = null;
                 if (!(u?.uswallow && !game.context?.mon_moving))
                     await zap_over_floor(xx, yy, type, shopdamage, false, exploding_wand_typ);
 
                 let mtmp = m_at(xx, yy);
                 if (!mtmp && u && xx === u.ux && yy === u.uy) mtmp = u.usteed;
-                if (!mtmp || mtmp === evaded) continue;
+                if (mtmp === evader) continue;
+                if (!mtmp) continue;
                 if (do_hallu) str = hallucinated_explosion(20);
                 if (engulfing_u(mtmp)) {
                     await engulfer_explosion_msg(adtyp, olet);
                 } else if (cansee(xx, yy)) {
                     /* C ref: explode.c:506-507 */
                     if (mtmp.m_ap_type) seemimicLocal(mtmp);
-                    await update_topl(`${Monnam(mtmp)} is caught in the ${explosion_name()}!`);
+                    await update_topl(`${Monnam(mtmp)} is caught in the ${unmorphed_str || str}!`);
                 }
 
                 itemdmg = await destroy_items(mtmp, adtyp, dam);
@@ -437,7 +436,7 @@ export async function explode(x, y, type, dam, olet, expltype) {
                     let mdam = dam;
                     if (await resist(mtmp, olet, 0, false)) {
                         if (cansee(xx, yy) || inside_engulfer)
-                            await update_topl(`${Monnam(mtmp)} resists the ${explosion_name()}!`);
+                            await update_topl(`${Monnam(mtmp)} resists the ${unmorphed_str || str}!`);
                         mdam = Math.floor((dam + 1) / 2);
                     }
                     if (grabbed && mtmp === u?.ustuck && next2u(x, y)) mdam *= 2;
@@ -474,7 +473,7 @@ export async function explode(x, y, type, dam, olet, expltype) {
     if (uhurt) {
         if (game.flags?.verbose !== false && (type < 0 || olet !== SCROLL_CLASS)) {
             if (do_hallu) str = hallucinated_explosion();
-            await update_topl(`You are caught in the ${explosion_name()}!`);
+            await update_topl(`You are caught in the ${unmorphed_str || str}!`);
             // C ref: explode.c:603 — the fatal line below reads this back to
             // decide between "It is fatal." and "The <str> is fatal.".
             game.last_msg = PLNMSG_CAUGHT_IN_EXPLOSION;
@@ -518,10 +517,12 @@ export async function explode(x, y, type, dam, olet, expltype) {
                 // set off the blast.  KILLED_BY_AN is 0 (hack.h:602); the old
                 // port wrote 2 (NO_KILLER_PREFIX) here and dropped "Killed by".
                 if (olet === MON_EXPLODE) {
-                    /* explode.c:646 (fc75a55d8): an unseen blast is "explosion" */
-                    const name = (generic ? str === 'explosion' : str !== game.killer?.name)
-                        ? str : game.killer?.name || str;
-                    game.killer = { name, format: 0 /* KILLED_BY_AN */ };
+                    /* explode.c:669: keep the real killer if a hallucinated
+                       name replaced the generic or visible description. */
+                    if (generic ? str === 'explosion' : !do_hallu)
+                        game.killer = { name: str, format: 0 /* KILLED_BY_AN */ };
+                    else
+                        game.killer = { name: game.killer?.name || str, format: 0 };
                 } else if (olet === TRAP_EXPLODE) {
                     game.killer = { name: `caught ${uhim()}self in a ${str}`, format: 2 };
                 } else if (type >= 0 && olet !== SCROLL_CLASS) {
@@ -811,9 +812,8 @@ export async function mon_explodes(mon, mattk) {
     if (adtyp === AD_PHYS) type = PHYS_EXPL_TYPE;
     else if (adtyp >= AD_MAGM && adtyp <= AD_SPC2) type = -((adtyp - 1) + 20);
     else return;                            /* impossible("unknown type") */
-    const { monster_by_pmidx, pmname_of_pmidx } = await import('./makemon.js');
-    const base = monster_by_pmidx(mon.cham ?? -1);
-    const altform = base && is_shapeshifter_flag(base) ? mon.data?.pmidx : null;
+    const { pm_to_cham, pmname_of_pmidx } = await import('./makemon.js');
+    const altform = pm_to_cham(mon.cham) !== -1 ? mon.mnum : null;
 
     // C: "Kill it now so it won't appear to be caught in its own explosion."
     // The AT_BOOM-on-death caller (xkilled -> corpse_chance) arrives with the
@@ -826,7 +826,7 @@ export async function mon_explodes(mon, mattk) {
 
     const { mon_pmname } = await import('./uhitm.js');
     const nm = mon_pmname(mon) || 'monster';
-    const killname = altform != null && is_shapeshifter_flag(mon.data)
+    const killname = altform != null && pm_to_cham(mon.data.pmidx) !== -1
         ? `explosion of ${an(nm)} morphed into ${an(pmname_of_pmidx(altform, mon.female ? 1 : 0))}`
         : `${s_suffix(nm)} explosion`;
     const savedKiller = game.killer;

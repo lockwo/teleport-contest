@@ -21,7 +21,7 @@ import { Hallucination_u } from './display.js';
 import { hcolor } from './do_name.js';
 import { rn2, rnd, d, rnz } from './rng.js';
 import { objects, mksobj, weight, base_oc_cost, stamp_fobj, uncurse } from './mkobj.js';
-import { Is_container as is_container_otyp } from './mkobj.js';
+import { is_container_obj as is_container } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { obj_shuffle_range } from './o_init.js';
 import { fuzzymatch, simple_typename, cxname, The, the } from './objnam.js';
@@ -36,9 +36,9 @@ import { mon_nam, canspotmon } from './uhitm.js';
 import { resist, cancel_monst, destroy_items, ignite_items, Antimagic as Antimagic_zap,
          probe_monster, flashburn, lightdamage } from './zap.js';
 import { worn_extrinsic, worn_blocked, xname, yname, otense, killer_xname, Hate_silver, getobj, throwit,
+         fully_identify_obj,
          hold_another_object, GETOBJ_EXCLUDE, GETOBJ_SUGGEST, GETOBJ_PROMPT,
          GETOBJ_ALLOWCNT, dropx, carried, Tobjnam, obj_extract_self, obfree } from './invent.js';
-import { fully_identify_obj } from './invent.js';
 import { healmon, is_vampshifter, fmonOrder, migrate_mon, set_ustuck, DEADMONSTER } from './mon.js';
 import { menuHeadStyle } from './menuattr.js';
 import { mon_aligntyp } from './minion.js';
@@ -465,13 +465,12 @@ export function reset_module_artifacts() {
 }
 
 export function add_module_artifact(spec, otyp) {
-    const artifact = A(spec.name, otyp, SPFX_NOGEN | SPFX_RESTR, 0, 0,
-        NO_ATTK, NO_ATTK, NO_ATTK, 0, A_NONE, NON_PM, NON_PM, 0, 0, spec.cost ?? 0, NO_COLOR);
-    artifact.mod_id = spec.id;
-    artifact.identified = !!spec.identified;
-    artilist.splice(artilist.length - 1, 0, artifact);
+    // The dummy row supplies NO_ATTK, A_NONE, no role or race, and NO_COLOR.
+    // Insert just before the terminator (API.md, "Artifacts").
+    artilist.splice(-1, 0, {
+        ...NONART(), ...spec, otyp, spfx: SPFX_NOGEN | SPFX_RESTR, mod_id: spec.id,
+    });
     NROFARTIFACTS++;
-    return NROFARTIFACTS;
 }
 
 
@@ -598,17 +597,15 @@ function existSet() {
     if (!(game.artiexist instanceof Set)) game.artiexist = new Set();
     return game.artiexist;
 }
+// Module declarations finish before newgame or restore. The count is then
+// fixed for this game, including the whole discovery list (artifact.c:70).
 function artiinfo() {
-    if (!Array.isArray(game.artiinfo))
-        game.artiinfo = [];
-    while (game.artiinfo.length <= NROFARTIFACTS) game.artiinfo.push(zero_artiexist());
-    game.artiinfo.length = NROFARTIFACTS + 1;
+    game.artiinfo ??= Array.from({ length: NROFARTIFACTS + 1 }, zero_artiexist);
     return game.artiinfo;
 }
 function artidisco() {
-    if (!Array.isArray(game.artidisco)) game.artidisco = [];
-    while (game.artidisco.length < NROFARTIFACTS) game.artidisco.push(0);
-    game.artidisco.length = NROFARTIFACTS;
+    if (!Array.isArray(game.artidisco) || game.artidisco.length !== NROFARTIFACTS)
+        game.artidisco = new Array(NROFARTIFACTS).fill(0);
     return game.artidisco;
 }
 /* artiexist[m].exists */
@@ -867,13 +864,12 @@ export function oname_assign(obj, name, oflgs = 0) {
     if (obj.oartifact || (name && exist_artifact(obj.otyp, name)))
         return false;
     setONAME(obj, name); /* new_oname() removes the old name if one is present */
-    if (name) {
+    if (name)
         artifact_exists(obj, name, true, oflgs);
-        if (artilist[obj.oartifact]?.identified) {
-            const bknown = obj.bknown;
-            fully_identify_obj(obj);
-            obj.bknown = bknown;
-        }
+    if (artilist[obj.oartifact]?.identified) {
+        const bknown = obj.bknown;
+        fully_identify_obj(obj);
+        obj.bknown = bknown;
     }
     return true;
 }
@@ -2606,8 +2602,6 @@ function trap_at(x, y) {
     for (const t of game.level?.traps || []) if (t.tx === x && t.ty === y) return t;
     return null;
 }
-// C ref: obj.h Is_container(o) — otyp between LARGE_BOX and BAG_OF_TRICKS.
-function is_container(o) { return is_container_otyp(o.otyp); }
 
 // C ref: artifact.c mkot_trap_warn() — sense adjacent traps while wielding the
 // Master Key bare-handed.

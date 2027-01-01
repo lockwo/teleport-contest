@@ -34,7 +34,6 @@ import { rn2, rnd } from './rng.js';
 import { update_topl, Norep, newsym, m_at, map_invisible, You_hear, You_feel, verbalize, Hallucination_u, queue_impossible, nh_delay_output } from './display.js';
 import { MFLAGS1, MFLAGS2, M1_TPORT, M1_TPORT_CNTRL, M1_HUMANOID, M2_DEMON,
          M2_NEUTER, msound_of, passes_walls_flag, is_vampire, is_elf_flag, is_human_flag } from './monflags_data.js';
-import { MS_ANIMAL } from './monflags_data.js';
 import { in_rooms, shop_keeper, shkname } from './shkroom.js';
 import { cansee, Blind } from './vision.js';
 import { shtypes, VEGETARIAN_CLASS } from './shtypes.js';
@@ -48,6 +47,7 @@ import { currency, objects_at, count_contents, obj_extract_self, obfree,
          update_inventory, xprname, body_part, tty_text_window, youmonst_data, poly_gender } from './invent.js';
 import { search_special } from './mkroom.js';
 import { A_CHA, A_WIS, HUNGRY, SHOPBASE, ROOMOFFSET, NO_ROOM,
+         clear_flags,
          isok, IS_DOOR, IS_ROOM, IS_WALL, ZAP_POS, REPAIR_DELAY, BOLT_LIM,
          SVALL, D_CLOSED, D_BROKEN, PL_NSIZ, ANY_TYPE, ANY_SHOP, OROOM,
          CANDLESHOP, LANDMINE, BEAR_TRAP, HOLE, PIT, SPIKED_PIT,
@@ -55,7 +55,6 @@ import { A_CHA, A_WIS, HUNGRY, SHOPBASE, ROOMOFFSET, NO_ROOM,
          ARM, HAND, HEAD, NECK, COLNO, ROWNO, D_LOCKED, TT_PIT,
          W_SWAPWEP, W_QUIVER, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, OBJ_ONBILL, OBJ_DELETED,
          CONTAINED_TOO, COST_UNBLSS, COST_UNCURS, G_GONE, MIGR_APPROX_XY } from './const.js';
-import { clear_flags } from './const.js';
 // The members of C's one rm.flags word, as keys (const.js clear_flags()).
 const FLAG_MEMBERS = {};
 clear_flags(FLAG_MEMBERS);
@@ -272,11 +271,10 @@ export function getprice(obj, shk_buying) {
     return tmp;
 }
 
-// The same appearance raises the asking price and lowers the offer.
-function tourist_or_dunce() {
-    return game.uarmh?.otyp === DUNCE_CAP
-        || (game.urole?.mnum === PM_TOURIST && game.u.ulevel < MAXULEV / 2)
-        || (game.uarmu && !game.uarm && !game.uarmc);
+// C ref: u.ubirthday, assigned at game start; shk.c casts the saved
+// time_t to signed int before the remainder.
+function ubirthday() {
+    return game.ubirthday | 0;
 }
 
 // C ref: shk.c get_cost() — each worthless glass gem is priced as one of two
@@ -304,7 +302,8 @@ export function get_cost(obj, shkp) {
     if (!obj.dknown || !objects[obj.otyp]?.oc_name_known) {
         if (obj.oclass === GEM_CLASS && objects[obj.otyp]?.material === GLASS) {
             // shk.c casts the saved time_t to signed int *before* the remainder.
-            const pseudorand = (game.ubirthday | 0) % obj.otyp >= Math.trunc(obj.otyp / 2);
+            const pseudorand =
+                (ubirthday() % obj.otyp) >= Math.trunc(obj.otyp / 2);
             const pair = GLASS_GEM_PRICED_AS[obj.otyp - FIRST_GLASS_GEM];
             // C impossible()s on an out-of-range glass gem and uses
             // objects[STRANGE_OBJECT].oc_cost (0).
@@ -314,7 +313,11 @@ export function get_cost(obj, shkp) {
             multiplier *= 4; divisor *= 3;
         }
     }
-    if (tourist_or_dunce()) {
+    if (game.uarmh && game.uarmh.otyp === DUNCE_CAP) {
+        multiplier *= 4; divisor *= 3;
+    } else if ((game.urole?.mnum === PM_TOURIST
+                && (game.u?.ulevel || 1) < Math.trunc(MAXULEV / 2))
+               || (game.uarmu && !game.uarm && !game.uarmc)) {
         multiplier *= 4; divisor *= 3;
     }
 
@@ -345,7 +348,13 @@ export function get_cost(obj, shkp) {
 export function set_cost(obj, shkp) {
     const unit_price = getprice(obj, true);
     let tmp = get_pricing_units(obj) * unit_price;
-    let multiplier = 1, divisor = tourist_or_dunce() ? 3 : 2;
+    let multiplier = 1, divisor = 1;
+
+    if (game.uarmh && game.uarmh.otyp === DUNCE_CAP) divisor *= 3;
+    else if ((game.urole?.mnum === PM_TOURIST
+              && (game.u?.ulevel || 1) < Math.trunc(MAXULEV / 2))
+             || (game.uarmu && !game.uarm && !game.uarmc)) divisor *= 3;
+    else divisor *= 2;
 
     if (!obj.dknown || !objects[obj.otyp]?.oc_name_known) {
         if (obj.oclass === GEM_CLASS) {
@@ -802,6 +811,7 @@ export const NOTANGRY = (mon) => !!mon.mpeaceful;
 export const ANGRY = (mon) => !mon.mpeaceful;
 // C ref: monst.h helpless(mon).
 const helpless = (mon) => !!(mon.msleeping || !mon.mcanmove);
+const MS_ANIMAL = 17;
 // C ref: shk.c:60 muteshk(shkp).
 const muteshk = (shkp) => helpless(shkp) || (msound_of(shkp.data) ?? 99) <= MS_ANIMAL;
 // C ref: youprop.h Deaf (HDeaf || EDeaf): display.js's Deaf_hero() is the canonical reading.
@@ -1299,7 +1309,7 @@ export async function pay_robbed_debt(shkp, ltmp, stashed_gold) {
             await pay(umoney, shkp);
             if (stashed_gold) await update_topl('But you have hidden gold!');
         }
-        if ((umoney < ltmp / 2) || (umoney < ltmp && stashed_gold))
+        if (umoney < Math.trunc(ltmp / 2) || (umoney < ltmp && stashed_gold))
             await update_topl(`Unfortunately, ${noit_mhe(shkp)} doesn't look satisfied.`);
         else
             await make_happy_shk(shkp, false);
@@ -2216,11 +2226,10 @@ export function gem_learned(oindx) {
     for (let shkp = next_shkp(fmon()[0], true); shkp;
          shkp = next_shkp(nmon(shkp), true)) {
         const eshk = shkp.eshk;
-        for (let i = 0; i < eshk.billct; i++) {
+        for (let ct = (eshk.billct || 0) - 1, i = 0; ct >= 0; --ct, ++i) {
             const bp = eshk.bill[i];
-            if (bp.useup) continue;
             const obj = find_oid(bp.bo_id);
-            if (!obj) continue;
+            if (!obj) continue; /* used up items are on billobjs, which find_oid() doesn't search */
             if ((oindx !== STRANGE_OBJECT) ? (obj.otyp === oindx)
                                            : (obj.oclass === GEM_CLASS))
                 bp.price = get_cost(obj, shkp);
@@ -3384,7 +3393,7 @@ export async function repair_damage(shkp, tmp_dam, catchup) {
        (here the members of its copy of the square) */
     if (loc) {
         loc.typ = tmp_dam.typ;
-        clear_flags(loc);
+        loc.flags = 0;
         if (IS_DOOR(tmp_dam.typ)) loc.doormask = D_CLOSED; /* arbitrary */
         else for (const k in FLAG_MEMBERS) loc[k] = tmp_dam.old[k] ?? 0;
     }
@@ -4035,7 +4044,7 @@ export async function costly_gold(x, y, amount, silent) {
 export function shk_blocking_door(x, y) {
     const roomno = in_rooms(x, y, SHOPBASE)[0] ?? 0;
 
-    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET)) return null;
+    if (!IS_SHOP(roomno - ROOMOFFSET)) return null;
     if (!IS_DOOR(game.level?.at(x, y)?.typ ?? 0)) return null;
     if (roomno !== (game.u?.ushops || [])[0]) return null;
 
@@ -4073,7 +4082,7 @@ export function shk_blocking_entry(x, y) {
         return null;
 
     const roomno = in_rooms(x, y, SHOPBASE)[0] ?? 0;
-    if (roomno < ROOMOFFSET || !IS_SHOP(roomno - ROOMOFFSET)) return null;
+    if (!IS_SHOP(roomno - ROOMOFFSET)) return null;
     const shkp = shop_keeper(roomno);
     if (!shkp || !inhishop(shkp)) return null;
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import '../js/jsmain.js';
-import { ere_compile } from '../js/posixregex.js';
+import { ere_compile } from '../js/pickup.js';
 import { parseNethackrc } from '../js/options.js';
 import { add_sound_mapping, release_sound_mappings, sound_matches_message } from '../js/sounds.js';
 
@@ -13,7 +13,7 @@ for (const [pattern, subject, expected] of cases) {
     test(`glibc ERE ${JSON.stringify(pattern)} on ${JSON.stringify(subject)}`, () => {
         const compiled = ere_compile(pattern);
         const actual = compiled.error ? `E ${compiled.error}`
-            : `M ${Number(compiled.regex.test(subject))}`;
+            : `M ${Number(new RegExp(compiled.jsSource).test(subject || '\0'))}`;
         assert.equal(actual, expected);
     });
 }

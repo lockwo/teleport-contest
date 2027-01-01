@@ -11,7 +11,6 @@ import { objects, WEAPON_CLASS, ARMOR_CLASS, TOOL_CLASS, ROCK_CLASS,
          FOOD_CLASS, SPBOOK_CLASS, WAND_CLASS, BALL_CLASS, CHAIN_CLASS,
          CORPSE, BOULDER, STATUE, HEAVY_IRON_BALL } from './mkobj.js';
 import { OBJ_ARMCAT } from './objarmor_data.js';
-import { base_armcat } from './objarmor_data.js';
 import { monster_by_pmidx } from './makemon.js';
 import { get_atkdam_type } from './mondata.js';
 import { acurr_eff } from './attrib.js';
@@ -94,7 +93,7 @@ function hits_bars_test(otmp, always_hit) {
             break;
         }
         case ARMOR_CLASS:
-            hits = (base_armcat(obj_type) !== ARM_GLOVES);
+            hits = (OBJ_ARMCAT[obj_type] !== ARM_GLOVES);
             break;
         case TOOL_CLASS:
             hits = (obj_type !== SKELETON_KEY && obj_type !== LOCK_PICK

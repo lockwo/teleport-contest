@@ -55,6 +55,7 @@ import {
     has_oname, ONAME, isok,
 } from './const.js';
 import {
+    is_container_obj as _Is_container,
     objects, mksobj, mkobj, add_to_container, place_object, weight, dealloc_obj, clear_object_timer,
     RANDOM_CLASS, MAXOCLASSES, WEAPON_CLASS, POTION_CLASS,
     LARGE_BOX, BAG_OF_TRICKS, CORPSE, EGG, TIN, FIGURINE, STATUE,
@@ -151,9 +152,6 @@ function _def_char_to_objclass(ch) {
    Has_contents() has its Is_container() half commented OUT, so ANY object with
    a non-empty ->cobj answers TRUE. */
 function _Has_contents(o) { return !!(o && o.cobj && o.cobj.length); }
-function _Is_container(o) {
-    return !!o && ((o.otyp >= LARGE_BOX && o.otyp <= BAG_OF_TRICKS) || !!objects[o.otyp]?.mod_box);
-}
 
 /* C ref: obj.h:264 is_poisonable(otmp) — a weapon in the ammunition oc_skill
    window, or a permanently poisoned one.  js/mhitm_ad.js:1263 has the same

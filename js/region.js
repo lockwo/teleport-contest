@@ -369,23 +369,6 @@ function m_poisongas_ok_u() {
     return M_POISONGAS_BAD;
 }
 
-// C ref: region.c make_gas_cloud() — what makes a region a gas cloud: its
-// inside/expire callbacks, its damage and the glyph that damage selects.
-// Also livesnap.js's rebuild of a saved cloud.
-export function mark_gas_cloud(cloud, damage) {
-    cloud.insideF = INSIDE_GAS_CLOUD;
-    cloud.expireF = EXPIRE_GAS_CLOUD;
-    cloud.arg = damage;
-    cloud.visible = true;
-    cloud.glyph = gas_cloud_glyph(damage);
-}
-// S_poisoncloud (a damaging cloud) or S_cloud (vapor).
-export function gas_cloud_glyph(poison) {
-    return poison
-        ? { ch: '#', color: 10 /* CLR_BRIGHT_GREEN, S_poisoncloud */ }
-        : { ch: '#', color: 7 /* CLR_GRAY, S_cloud */ };
-}
-
 // C ref: region.c make_gas_cloud(cloud, damage, inside_cloud) — shared tail of
 // create_gas_cloud()/create_gas_cloud_selection(): mark the region as heros_
 // fault (unless a monster's move or level generation triggered it), set its
@@ -393,7 +376,13 @@ export function gas_cloud_glyph(poison) {
 // the hero was already inside a cloud before this one was created.
 async function make_gas_cloud(cloud, damage, insideCloud) {
     cloud.herosFault = !game.in_mklev && !game.context?.mon_moving;
-    mark_gas_cloud(cloud, damage);
+    cloud.insideF = INSIDE_GAS_CLOUD;
+    cloud.expireF = EXPIRE_GAS_CLOUD;
+    cloud.arg = damage;
+    cloud.visible = true;
+    cloud.glyph = damage
+        ? { ch: '#', color: 10 /* CLR_BRIGHT_GREEN, S_poisoncloud */ }
+        : { ch: '#', color: 7 /* CLR_GRAY, S_cloud */ };
     await add_region(cloud);
 
     if (!game.in_mklev && !insideCloud && is_hero_inside_gas_cloud()) {
@@ -441,6 +430,19 @@ export function create_gas_cloud_selection(sel, damage) {
     mark_gas_cloud(cloud, damage);
     add_region_nodisplay(cloud);
     return cloud;
+}
+
+// C ref: region.c make_gas_cloud() — what makes a region a gas cloud: its
+// inside/expire callbacks, its damage and the glyph that damage selects.
+// Also livesnap.js's rebuild of a saved cloud.
+export function mark_gas_cloud(cloud, damage) {
+    cloud.insideF = INSIDE_GAS_CLOUD;
+    cloud.expireF = EXPIRE_GAS_CLOUD;
+    cloud.arg = damage;
+    cloud.visible = true;
+    cloud.glyph = damage
+        ? { ch: '#', color: 10 /* CLR_BRIGHT_GREEN, S_poisoncloud */ }
+        : { ch: '#', color: 7 /* CLR_GRAY, S_cloud */ };
 }
 
 // C ref: region.c create_gas_cloud(x,y,cloudsize,damage) — grow a cloud from

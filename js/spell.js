@@ -24,7 +24,7 @@ import { A_WIS, A_INT, A_STR, P_UNSKILLED, P_EXPERT, P_SKILLED, P_BASIC,
          CLOUD, N_DIRS, xdir, ydir, SPINE, NO_MINVENT, ACH_INVK, ACH_NOVL,
          Is_waterlevel, NO_KILLER_PREFIX, EXPL_FIERY, EXPL_FROSTY, HEAD } from './const.js';
 import { p_skill_of, use_skill } from './enhance.js';
-import { monster_by_pmidx, makemon, makemon_announced, makemon_appears_msg, set_malign, name_to_pmidx } from './makemon.js';
+import { monster_by_pmidx, makemon, makemon_appears_msg, set_malign, name_to_pmidx } from './makemon.js';
 import { mflags2_of, M2_UNDEAD,
          is_animal } from './monflags_data.js';
 import { discover_object, observe_object } from './o_init.js';
@@ -167,7 +167,7 @@ export async function docast() {
         /* C ref: spell.c docast(): cmdq_add_key(CQ_REPEAT, spellet(spell_no)) */
         const { cmdq_add_key } = await import('./invent.js');
         const { CQ_REPEAT } = await import('./const.js');
-        cmdq_add_key(CQ_REPEAT, spellet(spellNo), true);
+        cmdq_add_key(CQ_REPEAT, spellet(spellNo));
         return await spelleffects(spellid(spellNo), false, false);
     }
     // C: docast() returns ECMD_FAIL, so rhack() runs reset_cmd_vars(TRUE) and drops
@@ -1145,10 +1145,8 @@ export async function learn_step() {
     const sb = g.context?.spbook;
     const book = sb?.book;
     /* the book can be destroyed mid-study (burned by a fire explosion) */
-    if (!book) {
-        if (sb) sb.delay = sb.o_id = 0;
-        return 0;
-    }
+    if (!book && sb) sb.delay = sb.o_id = 0;
+    if (!book) return 0;
     const u = g.u;
 
     // "JDS: lenses give 50% faster reading; 33% smaller read time" — the rn2(2)
@@ -1412,9 +1410,11 @@ export async function deadbook(book2) {
             const { level_difficulty } = await import('./dungeon.js');
             const { sobj_at } = await import('./invent.js');
             const { revive } = await import('./zap.js');
+            /* each undead's arrival is announced, as it is made */
+            const { makemon_announced: makemon } = await import('./makemon.js');
             await mkundead({ x: u.ux, y: u.uy }, true, NO_MINVENT, {
-                level_difficulty, morguemon, sobj_at, revive, makemon: makemon_announced,
-                enexto: (x, y, mdat) => enexto_gpflags(x, y, mdat, 0),
+                level_difficulty: level_difficulty,
+                morguemon, enexto: (x, y, mdat) => enexto_gpflags(x, y, mdat, 0), sobj_at, revive, makemon,
             });
         }
     };
@@ -1747,8 +1747,7 @@ export async function cast_chain_lightning() {
             /* damage any monster that was hit */
             const mon = m_at(zap.x, zap.y);
 
-            if (mon && (!mon.data.mod_id
-                || await (await import('./extensions.js')).extensionAttack(mon,'magic:lightning',false))) {
+            if (mon && await (await import('./extensions.js')).extensionAttack(mon,'magic:lightning',false)) {
                 game.notonhead = (mon.mx !== (game.bhitpos?.x ?? mon.mx)
                                   || mon.my !== (game.bhitpos?.y ?? mon.my));
                 const dmg = await sp_zhitm(mon, BZ_U_SPELL(AD_ELEC - 1), 2);

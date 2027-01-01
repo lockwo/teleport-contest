@@ -3,12 +3,13 @@
 
 import { game, register_process_static } from './gstate.js';
 import { applyModsOption } from './extensions.js';
+import { getBases } from './o_init.js';
 import { panic } from './panic.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, putstr } from './windows.js';
 import { nhgetch } from './input.js';
 import { NO_COLOR } from './terminal.js';
 import { raw_print as capture_raw_print } from './rawprint.js';
-import { ere_compile } from './posixregex.js';
+import { ere_compile } from './pickup.js';
 import { EXTCMD_TABLE } from './cmd_data.js';
 // role.c str2role()/str2race()/str2gend()/str2align() and the races/genders/
 // aligns tables: optfn_role() &c validate their value with these, and
@@ -70,12 +71,13 @@ const OPT_BOOL = [
     'idlecheckpoint', 'ignintr', 'implicit_uncursed', 'legacy', 'lit_corridor',
     'lootabc', 'mail', 'mention_decor', 'mention_map', 'mention_walls',
     'menu_overlay', 'menucolors', 'mon_movement', 'news', 'nudist', 'null',
-    'pauper', 'perm_invent', 'pickup_stolen', 'pickup_thrown', 'price_quotes', 'pushweapon',
+    'pauper', 'pickup_stolen', 'pickup_thrown', 'price_quotes', 'pushweapon',
     'query_menu', 'quick_farsight', 'reroll', 'rest_on_space', 'safe_pet',
     'safe_wait', 'selectsaved', 'showdamage', 'showexp', 'showrace', 'showvers',
     'silent', 'sortpack', 'sounds', 'sparkle', 'spot_monsters', 'standout',
     'status_updates', 'terrainstatus', 'time', 'tips', 'tombstone', 'toptenwin',
-    'travel', 'tutorial', 'undo', 'use_darkgray', 'use_inverse', 'use_truecolor',
+    'travel', 'tutorial', 'use_darkgray', 'use_inverse', 'use_truecolor',
+    'perm_invent', 'undo',
     'verbose', 'voices', 'weaponstatus', 'whatis_menu', 'whatis_moveskip',
 ];
 
@@ -809,9 +811,16 @@ function add_autopickup_exception(mapping, result, report_error = config_error_a
         report_error(`${APE_regex_error}: ${ere.error}`);
         return 0;
     }
+    let re;
+    try {
+        re = new RegExp(ere.jsSource);
+    } catch (e) {
+        report_error(`${APE_regex_error}: ${e.message}`);
+        return 0;
+    }
     /* ape->next = ga.apelist: newest first, which is the order
        check_autopickup_exceptions() walks */
-    result.apelist.unshift({ pattern: r.text, grab, regex: ere.regex });
+    result.apelist.unshift({ pattern: r.text, grab, regex: re });
     return 1;
 }
 
@@ -1078,6 +1087,8 @@ function parseautocomplete(autocomplete, condition, result) {
     for (const e of EXTCMD_TABLE) {
         if (autocomplete === e.txt) {
             result.autocomplete[e.txt] = condition;
+            // only what differs from the compiled-in flag (C's AUTOCOMP_ADJ)
+            if (condition === /AUTOCOMPLETE/.test(e.flags)) delete result.autocomplete[e.txt];
             return;
         }
     }
@@ -1413,7 +1424,6 @@ function determine_ambiguities() {
     }
 }
 determine_ambiguities();
-const opt_mention_decor = ALLOPT.find(o => o.name === 'mention_decor');
 
 // C ref: options.c string_for_opt() — everything past the first ':' or '='.
 // Leading spaces are NOT stripped; each optfn decides what to do with them.
@@ -1859,7 +1869,7 @@ function optfn_fruit(o, negated, opts, op, result) {
     let fruit = sanitize_name(nmcpy(op, PL_FSIZ));
     if (!fruit) fruit = 'slime mold';
     result.flags.fruit = fruit;
-    result.pl_fruit = fruit;
+    result.pl_fruit = op; // set_pl_fruit() cuts it
     return OPTN_OK;
 }
 
@@ -2204,13 +2214,13 @@ function optfn_perminv_mode(o, negated, opts, op, result) {
         }
         if (i === PERMINV_MODES.length) {
             config_error_add(`Unknown ${o.name} parameter '${op}'`);
-            result.iflags.perminv_mode = InvOptNone;
+            result.iflags.perminv_mode = 0;
             result.iflags.perm_invent = false;
             return OPTN_SILENTERR;
         }
         keep(o, op, result);
     } else if (negated) {
-        result.iflags.perminv_mode = InvOptNone;
+        result.iflags.perminv_mode = 0;
         result.iflags.perm_invent = false;
         keep(o, false, result);
     }
@@ -3133,9 +3143,12 @@ function add_menu_coloring_parsed(str, c, a, result) {
         config_error_add(`Menucolor regex error: ${ere.error}`);
         return false;
     }
+    let re;
+    try { re = new RegExp(ere.jsSource); }
+    catch (e) { config_error_add(`Menucolor regex error: ${e.message}`); return false; }
     /* tmp->next = gm.menu_colorings: newest first, which is the order
        get_menu_coloring() walks */
-    result.menucolors.unshift({ origstr: str, regex: ere.regex, color: c, attr: a });
+    result.menucolors.unshift({ origstr: str, regex: re, color: c, attr: a });
     result.flags.menucolors = true;
     return true;
 }
@@ -3188,8 +3201,11 @@ function msgtype_add(typ, pattern, result) {
         config_error_add(`MSGTYPE regex error: ${ere.error}`);
         return false;
     }
+    let re;
+    try { re = new RegExp(ere.jsSource); }
+    catch (e) { config_error_add(`MSGTYPE regex error: ${e.message}`); return false; }
     /* tmp->next = gp.plinemsg_types: newest first */
-    result.msgtypes.unshift({ msgtype: typ, pattern, regex: ere.regex });
+    result.msgtypes.unshift({ msgtype: typ, pattern, regex: re });
     return true;
 }
 
@@ -3225,6 +3241,7 @@ function msgtype_parse_add(str, result) {
 // Exported so the topline writer can consult it; the list is on `game`.
 export function msgtype_type(msg, norepeat) {
     const list = game.msgtypes;
+    msg ||= '\0'; // see ere_compile()
     if (list) {
         for (const t of list)
             if (t.regex.test(msg)) return t.msgtype;
@@ -4026,17 +4043,14 @@ function parseoptions(optstr, tinitial, result) {
         negated = !negated;
     }
 
-    if (result.reread !== undefined
-        && result.reread !== match_optname(opts, opt_mention_decor.name, opt_mention_decor.minmatch, true))
+    // `mention_d` is the shortest prefix no other option shares
+    if (result.reread !== undefined && result.reread !== match_optname(opts, 'mention_decor', 9, true))
         return retval;
 
-    if (tinitial && /^mods(?:\s*[:=]|$)/i.test(opts)) {
-        const value = negated ? '' : opts.replace(/^mods\s*[:=]?/i, '').trim();
-        applyModsOption(value, msg => {
-            config_error_add(msg);
-            retval = false; // keep applying valid ids, as for a partially valid list option
-        });
-        if (game.extensions) game.extensions.modsSetInConfig = true;
+    if (tinitial && match_optname(opts, 'mods', 4, true)) {
+        // A complaint does not stop the valid ids, as for a partially valid list option.
+        applyModsOption(negated ? '' : string_for_opt(opts, true).trim(), config_error_add);
+        game.extensions.modsSetInConfig = true;
         return retval;
     }
 
@@ -4131,7 +4145,7 @@ function parseoptions(optstr, tinitial, result) {
 
 // C ref: options.c complain_about_duplicate().
 function complain_about_duplicate(o) {
-    const via = using_alias ? ` (via alias: ${o.alias})` : '';
+    const via = using_alias ? ` (via alias: ${o.alias ?? '(null)'})` : '';
     config_error_add(`${o.typ === 'C' ? 'compound' : 'boolean'}`
                      + ` option specified multiple times: ${o.name}${via}`);
 }
@@ -4386,7 +4400,7 @@ export function utf8_byte_string(s) {
 
 let playerRc;
 export async function parseNethackrc(rc, reread = false) {
-    if (!reread) playerRc = rc;
+    playerRc = rc;
     ({ conditions, condition_aliases } = await import('./botl.js'));
     const result = {
         reread,
@@ -4466,10 +4480,8 @@ export async function parseNethackrc(rc, reread = false) {
             continue;
         }
         // cfgfiles.c:2062: the deferred pass heeds only OPTIONS=mention_decor.
-        if (!reread)
-            parse_config_line(buf, result);
-        else if (match_optname(buf, 'OPTIONS', 4, true) && find_optparam(buf) >= 0)
-            cnf_line_OPTIONS(buf, result);
+        if (reread && !(match_optname(buf, 'OPTIONS', 4, true) && find_optparam(buf) >= 0)) continue;
+        parse_config_line(buf, result);
         if (symfile_read) {
             symfile_read = false;
             st.section_chosen = st.section_current = null;
@@ -4484,7 +4496,6 @@ export async function parseNethackrc(rc, reread = false) {
     result.name = u_name;
     if (raw_stream.length) result.config_error_raw = raw_stream;
     raw_stream = null;
-    if (reread) return result;
     // C ref: options.c gp.plinemsg_types / gm.menu_colorings / gr.rfilter are
     // GLOBALS that parseoptions() fills in as the file is read, and the topline
     // writer, the menu renderer and js/role.js read them from there rather than
@@ -4503,8 +4514,9 @@ export async function parseNethackrc(rc, reread = false) {
 
 export async function rcfile_mention_decor() {
     const { flags, config_error_raw } = await parseNethackrc(playerRc, true);
-    if (flags.mention_decor !== undefined) game.flags.mention_decor = flags.mention_decor;
-    for (const text of config_error_raw || []) {
+    Object.assign(game.flags, flags);
+    const in_lua = game.flags.legacy !== false && !game._in_tutorial;
+    if (!in_lua) for (const text of config_error_raw || []) {
         if (typeof text === 'string') await pline(text);
         else await flush_screen(0);
     }
@@ -4525,6 +4537,8 @@ export {
     // The coloratt.c helpers that landed here first, for js/coloratt.js (which
     // continues that file's port and must not grow a second copy).
     match_str2clr, match_str2attr, add_menu_coloring_parsed,
+    // the 'O' menu's perminv_mode texts, for js/doset.js
+    PERMINV_MODE_DESCR, set_menuobjsyms_flags,
 };
 
 // ===========================================================================
@@ -4608,7 +4622,8 @@ const ALLOPT_META_DATA = `
     statuslines|4S,suppress_alert|4A,symset|4M,term_cols|2A,term_rows|2A,
     terrainstatus|4A,tile_file|3A,tile_height|3A,tile_width|3A,tiled_map|4A,
     time|4S,timed_delay|2M,tips|4A,tombstone|4A,toptenwin|4A,traps|2A,
-    travel|4A,travel_debug|5A,tutorial|2A,undo|4A,use_darkgray|2A,use_inverse|4A,
+    travel|4A,travel_debug|5A,tutorial|2A,use_darkgray|2A,use_inverse|4A,
+    undo|4A,
     use_truecolor|2A,vary_msgcount|3A,verbose|4A,versinfo|4A,voices|3A,
     vt_tiledata|2A,vt_sounddata|2A,warnings|2A,weaponstatus|4A,
     whatis_coord|4A,whatis_filter|4A,whatis_menu|4A,whatis_moveskip|4A,
@@ -5266,6 +5281,9 @@ export async function handler_align_misc(optidx) {
 export async function handler_autounlock(optidx, giveMessages) {
     let tmpwin, chngd, i, n, presel, buf;
     game.flags = game.flags || {};
+    // The simple menu is silent. Even the full menu can have feedback
+    // disabled by an earlier idlecheckpoint choice.
+    giveMessages &&= !game.flags.give_opt_msg_off;
     // C ref: options.c:1074 optfn_autounlock(do_init).
     game.flags.autounlock ??= AUTOUNLOCK_APPLY_KEY;
     const oldflags = game.flags.autounlock | 0;
@@ -5300,7 +5318,6 @@ export async function handler_autounlock(optidx, giveMessages) {
     }
     destroy_nhwindow(tmpwin);
     chngd = (game.flags.autounlock !== oldflags);
-    // doset_simple suppresses give_opt_msg; the full menu allows feedback.
     if ((chngd || game.flags.verbose) && giveMessages) {
         buf = autounlock_val();
         await pline(`'${optname}' ${chngd ? 'changed to' : 'is still'} `
@@ -5337,8 +5354,9 @@ export async function handler_disclose() {
     tmpwin = create_nhwindow(NHW_MENU);
     start_menu(tmpwin, MENU_BEHAVE_STANDARD);
     for (i = 0; i < NUM_DISCLOSURE_OPTIONS; i++) {
-        buf = `${disclosure_names[i]}${game.iflags?.menu_tab_sep ? '\t' /* b08c4f92b */
-            : ''.padEnd(12 - disclosure_names[i].length)}[${end_disclose[i]}${DISCLOSURE_OPTIONS[i]}]`;
+        buf = `${String(disclosure_names[i]).padEnd(12, ' ')}`
+              + `[${end_disclose[i]}${DISCLOSURE_OPTIONS[i]}]`;
+        if (game.iflags?.menu_tab_sep) buf = buf.replace(/ *\[/, '\t['); /* b08c4f92b */
         add_menu(tmpwin, null, { a_int: i + 1 }, DISCLOSURE_OPTIONS[i],
                  0, ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
         disc_cat[i] = 0;
@@ -5765,7 +5783,8 @@ export async function handler_petattr() {
         game.iflags.hilite_pet = (game.iflags.wc2_petattr !== ATR_NONE);
         /* the port's readers (display.js, doset.js) use game.flags.hilite_pet */
         (game.flags = game.flags || {}).hilite_pet = game.iflags.hilite_pet;
-        if (!opt_initial) opt_need_redraw = true;
+        /* C asks for a redraw here, yet its recordings keep each pet's square as
+           drawn until the map is drawn again for another reason. */
     }
     return OPTN_OK;
 }
@@ -6176,13 +6195,11 @@ export async function handler_msgtype() {
     return OPTN_OK;
 }
 
-// C ref: options.c handler_versinfo().  nomakedefs.git_branch is empty in a
-// released build, so the third entry reads "(not applicable)"
-// (NH_DEVEL_STATUS == NH_STATUS_RELEASED).
+// C ref: options.c handler_versinfo().  The build has no git branch, so the
+// third entry reads "(not available)" (NH_DEVEL_STATUS is NH_STATUS_WIP).
 export async function handler_versinfo() {
     let tmpwin, n;
     const vi_pick = [];
-    const have_branch = false;
     game.flags = game.flags || {};
     const vi = game.flags.versinfo | 0;
 
@@ -6200,7 +6217,7 @@ export async function handler_versinfo() {
     n = VI_BRANCH; /* 4 */
     add_menu(tmpwin, null, { a_int: n }, 'b', String.fromCharCode(n + 48),
              ATR_NONE, NO_COLOR,
-             have_branch ? 'development branch' : '(not applicable)',
+             '(not available)',
              (vi & n) ? MENU_ITEMFLAGS_SELECTED : MENU_ITEMFLAGS_NONE);
 
     end_menu(tmpwin, 'Select version information flags:');
@@ -6440,8 +6457,6 @@ export function longest_option_name(startpass, endpass) {
 // the compound arm reads the value the parser recorded on game.flags (keep()'s
 // destination) instead of asking the option function to format it.
 export function get_option_value(optname, cnfvalid) {
-    if (optname === 'mods' && game.extensions?.choices.length)
-        return game.extensions.choices.filter(c => c.enabled).map(c => c.id).join(' ') || 'none';
     let i;
 
     for (i = 0; i < OPTCOUNT && ALLOPT[i].name; i++)
@@ -6513,8 +6528,11 @@ export function enhance_menu_text(buf, sz, whichpass, bool_p, thisopt) {
 // C ref: options.c reset_needed_visuals() -- run after a doset() round to apply
 // whatever the picks invalidated.  display.js / glyphs.js / botl.js sit on the
 // far side of import cycles from here, so they load on demand.
+// Returns what doset_simple() reads first: whether opt_need_redraw was set.
 export async function reset_needed_visuals() {
     const disp = await import('./display.js');
+    const need_redraw = opt_need_redraw ||= !!game._optNeedRedraw;
+    game._optNeedRedraw = false;
     if (opt_need_glyph_reset) {
         disp.reset_glyphmap(3 /* gm_optionchange */);
     }
@@ -6530,6 +6548,7 @@ export async function reset_needed_visuals() {
             if (opt_reset_customsymbols) gl.reset_customsymbols();
         }
         if (opt_need_redraw) {
+            delete game._glyphmapUseColor;
             (await import('./botl.js')).check_gold_symbol();
             disp.reglyph_darkroom();
         }
@@ -6547,6 +6566,7 @@ export async function reset_needed_visuals() {
     opt_reset_customcolors = false;
     opt_reset_customsymbols = false;
     opt_update_basic_palette = false;
+    return need_redraw;
 }
 
 // C ref: options.c toggle_bool_option() -- '#optionsfull's shortcut and the
@@ -6583,11 +6603,6 @@ export async function toggle_bool_option(p) {
                 continue;
             }
             applyBooleanToggle(name, turnOn);
-            if (name === 'terrainstatus')
-                (await import('./botl.js')).classify_terrain();
-            if (['fixinv', 'price_quotes', 'sortpack', 'implicit_uncursed'].includes(name)
-                && game.flags.invlet_constant === false)
-                (await import('./invent.js')).reassign();
             switch (name) {
             case 'color': case 'showrace': case 'use_inverse': case 'hilite_pile':
             case 'perm_invent': case 'ascii_map': case 'tiled_map':
@@ -6603,13 +6618,7 @@ export async function toggle_bool_option(p) {
             case 'customcolors': opt_reset_customcolors = true; break;
             case 'customsymbols': opt_reset_customsymbols = true; break;
             case 'menucolors': case 'guicolor': opt_need_promptstyle = true; break;
-            case 'mention_decor': game.iflags.prev_decor = 0; break;
-            case 'accessiblemsg':
-                if (game.a11y) game.a11y.msg_loc = { x: 0, y: 0 };
-                break;
             }
-            opt_need_redraw ||= !!game._optNeedRedraw;
-            game._optNeedRedraw = false;
             if (!game.flags.give_opt_msg_off)
                 await pline(`'${name}' option toggled ${turnOn ? 'on' : 'off'}.`);
             ret = ECMD_OK;
@@ -6712,10 +6721,7 @@ export function next_opt(datawin, str) {
     }
 }
 
-// C ref: options.c show_menu_controls() -- used by cmd.c '?i' (dolist TRUE) and
-// pager.c '?k' (dolist FALSE).  js/pager.js domenucontrols() renders the '?k'
-// half directly into its own line list; this is the options.c function itself,
-// writing through putstr() into a window.
+// C options.c show_menu_controls(): key bindings list or menu help.
 export function show_menu_controls(win, dolist) {
     const hardcoded = [
         ['Return', 'Accept current choice(s) and dismiss menu'],
@@ -6988,8 +6994,9 @@ export async function all_options_strbuf(sbuf) {
             break;
         }
     }
-    if (game.extensions?.choices.length && game.extensions.modsSetInConfig)
-        strbuf_append(sbuf, `OPTIONS=mods:${get_option_value('mods', true)}\n`);
+    const { choices, modsSetInConfig } = game.extensions;
+    if (choices.length && modsSetInConfig)
+        strbuf_append(sbuf, `OPTIONS=mods:${choices.filter(c => c.enabled).map(c => c.id).join(' ') || 'none'}\n`);
 
     /* cond_xyz are closer to regular options than the other 'other opts'
        so put them next; [pfx_cond_] will be set if any cond_Foo were
@@ -6999,8 +7006,7 @@ export async function all_options_strbuf(sbuf) {
         await all_options_conds(sbuf);
 
     /* #ifdef CHANGE_COLOR all_options_palette(sbuf) -- not this build */
-    /* cmd.c get_changed_key_binds() and symbols.c savedsym_strbuf() have no
-       port; the rest of the file is written below. */
+    await (await import('./cmd.js')).get_changed_key_binds(sbuf);
     all_options_menucolors(sbuf);
     all_options_msgtypes(sbuf);
     all_options_apes(sbuf);
@@ -7191,11 +7197,9 @@ const FOOD_CLASS = 7; /* objclass.h */
 // call from initoptions_finish() (which runs BEFORE init_objects()) sees 0,
 // objects[0] is STRANGE_OBJECT/ILLOBJ_CLASS, and the scan does nothing -- which
 // is exactly why the default "slime mold" is not renamed to "candied slime
-// mold".  js/o_init.js and js/objnam.js each keep a PRIVATE bases[]; when one
-// of them publishes it (as game.svb.bases), this reads the real value and the
-// post-init_objects behaviour follows with no other change.
+// mold". During play use init_objects()'s own class bases.
 function svb_bases_food() {
-    return game.u?.ux ? objects.findIndex((o, i) => i >= MAXOCLASSES && o.oc_class === FOOD_CLASS) : 0;
+    return game.u?.ux ? getBases()[FOOD_CLASS] : 0;
 }
 
 // C ref: options.c optfn_fruit() do_set, the !go.opt_initial half: the value a
@@ -7204,14 +7208,13 @@ function svb_bases_food() {
 // registered with fruitadd().  Returns the stored name so the caller can echo
 // C's "Fruit is now \"%s\"." when give_opt_msg is set.
 export function set_pl_fruit(op) {
-    op = mungspaces(String(op ?? ''));
+    let name = sanitize_name(nmcpy(mungspaces(String(op ?? '')), PL_FSIZ));
+    if (!name) name = 'slime mold';
     game.svp = game.svp || {};
     // C ref: options.c optfn_fruit(): a new name replaces the current fruit
     // rather than adding one while no fruit object has been made.
-    const forig = !fruit_from_name(op, false, null) && !game.flags?.made_fruit
-        ? fruit_from_name(game.svp.pl_fruit, false, null) : null;
-    let name = sanitize_name(nmcpy(op, PL_FSIZ));
-    if (!name) name = 'slime mold';
+    const forig = !fruit_from_name(mungspaces(op), false) && !game.flags?.made_fruit
+        && fruit_from_name(game.svp.pl_fruit, false);
     game.svp.pl_fruit = name;
     fruitadd(name, forig);
     return name;
@@ -7219,13 +7222,12 @@ export function set_pl_fruit(op) {
 
 // C ref: options.c fruitadd().  `str === game.svp.pl_fruit` is C's
 // `user_specified` test: the option's own buffer, not a copy.
-export function fruitadd(str, replace_fruit) {
+export function fruitadd(str, replace_fruit, user_specified = str === game.svp?.pl_fruit) {
     let i, f;
     let highest_fruit_id = 0, globpfx;
     let buf, altname = '';
     game.svp = game.svp || {};
     game.flags = game.flags || {};
-    const user_specified = (str === game.svp.pl_fruit);
     /* if not user-specified, then it's a fruit name for a fruit on
      * a bones level or from orctown raider's loot...
      */
@@ -7252,6 +7254,11 @@ export function fruitadd(str, replace_fruit) {
                   : 0;
         for (i = svb_bases_food(); objects[i]
                                    && objects[i].oc_class === FOOD_CLASS; i++) {
+            // initoptions_finish() renames obj_descr[SLIME_MOLD] once the default is registered
+            if (objects[i].name === 'slime mold') {
+                found = pf().slice(globpfx) === 'fruit';
+                continue;
+            }
             if (objects[i].name === pf()
                 || (globpfx > 0 && objects[i].name === pf().slice(globpfx))) {
                 found = true;
@@ -7523,4 +7530,3 @@ export function initoptions() {
     /* gd.deferred_showpaths: -showpaths is never passed by the harness */
     initoptions_finish();
 }
-export { PERMINV_MODE_DESCR, txt2key };
