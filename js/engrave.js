@@ -731,14 +731,14 @@ async function doengrave_sfx_item_WAN(de) {
         /* FALLTHROUGH */
     case 423: /*WAN_CANCELLATION*/ case 418: /*WAN_MAKE_INVISIBLE*/
         if (de.oep && de.oep.engr_type !== HEADSTONE) {
-            if (!Blind) de.hero_told_it_vanished = true;
+            if(!Blind)de.hero_told_it_vanished=true;
             if (!Blind) await engravePline(`The engraving on the ${surface_of_hero()} vanishes!`);
             de.dengr = true;
         }
         break;
     case 424: /*WAN_TELEPORTATION*/
         if (de.oep && de.oep.engr_type !== HEADSTONE) {
-            if (!Blind) de.hero_told_it_vanished = true;
+            if(!Blind)de.hero_told_it_vanished=true;
             if (!Blind) await engravePline(`The engraving on the ${surface_of_hero()} vanishes!`);
             de.teleengr = true;
         }
@@ -1158,7 +1158,7 @@ export async function doengrave() {
         de.disprefresh = true;
     }
     /* engrave.c:1074 (0aba28410): drop a marker still shown, e.g. while invisible */
-    if (de.hero_told_it_vanished) (await import('./display.js')).newsym(u.ux, u.uy);
+    if(de.hero_told_it_vanished)(await import('./display.js')).newsym(u.ux,u.uy);
     /* Something has changed the engraving here */
     if (de.buf) {
         make_engr_at(u.ux, u.uy, de.buf, de.ebuf, game.moves ?? 1, de.type);
@@ -1492,7 +1492,7 @@ export async function engrave_step() {
     if (truncate) await update_topl('You cannot write any more.');
     else if (!firsttime) await update_topl(`You finish ${engrave_finishverb(ctx.type)}.`);
     // C engrave.c:1508-1510 clears the text, nextc and stylus; type, pos and actionct stay.
-    Object.assign(ctx, { text: '', nextc: 0, stylus: null });
+    Object.assign(ctx,{text:'',nextc:0,stylus:null});
     if (neweng) newsym(ctx.pos.x, ctx.pos.y);
     return false;
 }

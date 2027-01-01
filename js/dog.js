@@ -1,5 +1,5 @@
-import { stashBoxes } from './extension-branch.js';
-import { MON_OFF_MAP_BITS } from './const.js';
+import{stashBoxes}from'./extension-branch.js';
+import{MON_OFF_MAP_BITS}from'./const.js';
 // dog.js - Pet creation.
 // C ref: dog.c - pet_type, makedog.
 
@@ -18,7 +18,7 @@ import { finish_meating } from './dogmove.js';
 import { set_apparxy } from './monmove.js';
 import { enexto_gpflags } from './teleport.js';
 import { m_at, set_msg_mon, newsym } from './display.js';
-import { s_suffix } from './hacklib.js';
+import{s_suffix}from'./hacklib.js';
 
 export const PM_LITTLE_DOG = 16;
 export const PM_KITTEN = 32;
@@ -430,7 +430,7 @@ export async function m_into_limbo(mtmp) {
 function place_monster(mon, x, y) {
     mon.mx = x;
     mon.my = y;
-    mon.mstate &= ~MON_OFF_MAP_BITS;
+    mon.mstate&=~MON_OFF_MAP_BITS;
     const fm = fmon_list();
     if (!fm.includes(mon)) fm.push(mon);
 }
@@ -817,7 +817,7 @@ export async function mon_arrive(mtmp, when) {
     let stway;
     const fromdlev = { dnum: 0, dlevel: 0 };
 
-    mtmp.terrain_fallout = false;
+    mtmp.terrain_fallout=false;
     mtmp.mstate = (mtmp.mstate || 0) | MON_STILL_ARRIVING;
     // The level array is oldest-first; its tail is C's fmon head.
     { const fm = fmon_list(); if (!fm.includes(mtmp)) fm.push(mtmp); }
@@ -874,7 +874,7 @@ export async function mon_arrive(mtmp, when) {
             const { mnexto } = await import('./mon.js');
             await mnexto(mtmp, RLOC_NOMSG);
         }
-        if (mtmp.mx) /* mnexto() might have put it in limbo */
+        if(mtmp.mx) /* mnexto() might have put it in limbo */
             await MON.restore_cham(mtmp);
         mtmp.mstate &= ~MON_STILL_ARRIVING;
         return;
@@ -947,7 +947,7 @@ export async function mon_arrive(mtmp, when) {
         }
         /* find the arrival portal.  C walks gf.ftrap through ->ntrap; this
            port keeps the level's traps in a flat array, oldest first. */
-        t = game.level.traps.findLast(trap => trap.ttyp === MAGIC_PORTAL);
+        t=game.level.traps.findLast(trap=>trap.ttyp===MAGIC_PORTAL);
         if (t) {
             xlocale = t.tx; ylocale = t.ty;
             break;
@@ -1329,7 +1329,7 @@ export async function discard_migrations() {
         const otmp = g.migrating_objs[i];
         dest.dnum = otmp.ox;
         dest.dlevel = otmp.oy;
-        if (In_endgame(dest) || stashBoxes().includes(otmp)) {
+        if(In_endgame(dest)||stashBoxes().includes(otmp)){
             i++;                                /* keep on migrating_objs */
         } else {
             /* bypass obj_extract_self() */

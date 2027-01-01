@@ -39,12 +39,12 @@ import {
     PIT, SPIKED_PIT, WEB, WATER, ZAP_POS, FOOT, VIS_EFFECTS, MAY_HIT,
     OBJ_MINVENT, STATUE_TRAP, Is_airlevel, Is_waterlevel, WT_HUMAN } from './const.js';
 import { KICKING_BOOTS, BOULDER, ROCK, DILITHIUM_CRYSTAL, LUCKSTONE,
-         Is_container, Is_box,
+         Is_container,Is_box,
          RING_CLASS, GEM_CLASS, EGG, BAG_OF_HOLDING, BAG_OF_TRICKS,
          COIN_CLASS, CORPSE, LARGE_BOX, CHEST, EXPENSIVE_CAMERA,
          place_object, add_to_migration,
          mkgold, mksobj_at, mkobj_at, rnd_class, objects, weight, base_oc_cost } from './mkobj.js';
-import { extensionDoorLine, extensionEvent, stepPayload } from './extensions.js';
+import{extensionDoorLine,extensionEvent,stepPayload}from'./extensions.js';
 import { makemon, makemon_appears_msg, monster_by_pmidx, name_to_pmidx, mpickobj  } from './makemon.js';
 import { in_rooms, shop_keeper, shkname } from './shkroom.js';
 import { water_damage, set_wounded_legs, t_at, chest_trap, Levitation_fu, fall_through } from './trap.js';
@@ -66,7 +66,7 @@ import { canspotmon, Monnam, mon_nam, setmangry, killed,
          seemimicLocal as seemimic, glyph_is_invisible, shade_miss } from './uhitm.js';
 import { DEADMONSTER, fmonOrder, wake_nearto } from './mon.js';
 import { map_invisible } from './display.js';
-import { display_nhwindow_message } from './display.js';
+import{display_nhwindow_message}from'./display.js';
 import { special_dmgval, is_pick } from './weapon.js';
 import { goodpos, rloc_to, enexto_gpflags } from './teleport.js';
 import { m_in_out_region } from './region.js';
@@ -223,12 +223,12 @@ function unmap_invisible(x, y) {
 // applying the predicate; both dokick.c call sites ignore the result.
 async function get_iter_mons_xy(fn, x, y) {
     for (const mtmp of fmonOrder()) {
-        if (DEADMONSTER(mtmp) || mon_offmap(mtmp)) continue;
+        if(DEADMONSTER(mtmp)||mon_offmap(mtmp))continue;
         if (await fn(mtmp, x, y)) return mtmp;
     }
     return null;
 }
-const get_iter_mons = get_iter_mons_xy; // x and y stay undefined
+const get_iter_mons=get_iter_mons_xy; // x and y stay undefined
 
 // C ref: dokick.c kickstr(buf, kickobjnam) — the cause of death when the kick
 // kills the kicker (kick_ouch -> losehp(.., kickstr(..), KILLED_BY)).  With no
@@ -351,8 +351,8 @@ export async function kick_ouch(x, y, kickobjnam, maploc) {
 // either way exercise(A_STR, TRUE) -> rn2(19).  A shop door never shatters but
 // the rn2(5) is still drawn: C evaluates `!shopdoor` last in that &&-chain.
 export async function kick_door(x, y, avrg_attrib) {
-    let action = 'kicked';
-    const pline = (message) => extensionDoorLine(x, y, 'kick')(action, message);
+    let action='kicked';
+    const pline=(message)=>extensionDoorLine(x,y,'kick')(action,message);
     const maploc = game.level?.at(x, y);
     const dm = maploc.doormask;
     if (dm === D_ISOPEN || dm === D_BROKEN || dm === D_NODOOR) {
@@ -384,14 +384,14 @@ export async function kick_door(x, y, avrg_attrib) {
             if (game.flags?.verbose !== false) await pline('You kick the door.');
             await exercise(A_STR, false);
             maploc.doormask = D_NODOOR;
-            await b_trapped('door', true, {x, y, command: 'kick'});
+            await b_trapped('door',true,{x,y,command:'kick'});
         } else if (ACURR(A_STR) > 18 && rn2(5) === 0 && !shopdoor) {
-            action = 'shattered';
+            action='shattered';
             await pline('As you kick the door, it shatters to pieces!');
             await exercise(A_STR, true);
             maploc.doormask = D_NODOOR;
         } else {
-            action = 'crashed_open';
+            action='crashed_open';
             await pline('As you kick the door, it crashes open!');
             await exercise(A_STR, true); // -> rn2(19)
             maploc.doormask = D_BROKEN;
@@ -413,7 +413,7 @@ export async function kick_door(x, y, avrg_attrib) {
         await exercise(A_STR, true);
         // C ref: dokick.c:966 pline("%s!!", (Deaf || !rn2(3)) ? "Thwack" :
         // "Whammm") — Thwack when rn2(3)==0 (or Deaf), else Whammm.
-        action = 'resisted';
+        action='resisted';
         await pline(`${(Deaf() || rn2(3) === 0) ? 'Thwack' : 'Whammm'}!!`);
         if (in_town(x, y)) await get_iter_mons_xy(watchman_door_damage, x, y);
     }
@@ -432,14 +432,14 @@ export async function kick_nondoor(x, y, avrg_attrib) {
     if (maploc.typ === SDOOR) {
         if (!Levitation() && rn2(30) < avrg_attrib) {
             cvt_sdoor_to_door(maploc); /* ->typ = DOOR */
-            const pline = (message) => extensionDoorLine(x, y, 'kick')('revealed', message);
+            const pline=(message)=>extensionDoorLine(x,y,'kick')('revealed',message);
             // don't "kick open" when it's locked unless it's also trapped
             await pline(`Crash!  ${((maploc.doormask & (D_LOCKED | D_TRAPPED)) === D_LOCKED)
                 ? 'Your kick uncovers' : 'You kick open'} a secret door!`);
             exercise(A_DEX, true);
             if (maploc.doormask & D_TRAPPED) {
                 maploc.doormask = D_NODOOR;
-                await b_trapped('door', true, {x, y, command: 'kick'});
+                await b_trapped('door',true,{x,y,command:'kick'});
             } else if (maploc.doormask !== D_NODOOR
                        && !(maploc.doormask & D_LOCKED)) {
                 maploc.doormask = D_ISOPEN;
@@ -582,7 +582,7 @@ export async function kick_nondoor(x, y, avrg_attrib) {
         /* nothing, fruit or trouble? 75:23.5:1.5% */
         if (rn2(3)) {
             if (!rn2(6) && !species_gone('killer bee'))
-                if (!(maploc.looted & TREE_SWARM))
+                if(!(maploc.looted&TREE_SWARM))
                     await You_hear('a low buzzing.'); /* a warning */
             await kick_ouch(x, y, '', maploc);
             return ECMD_TIME;
@@ -1244,7 +1244,7 @@ async function really_kick_object(x, y) {
         if (gk_kickedobj.olocked) {
             if (!rn2(5) || (martial() && !rn2(2))) {
                 await update_topl('You break open the lock!');
-                await (await import('./extcmd-handlers.js')).breakchestlock(gk_kickedobj, false);
+                await(await import('./extcmd-handlers.js')).breakchestlock(gk_kickedobj,false);
                 if (otrp) await chest_trap(gk_kickedobj, LEG, false);
                 return 1;
             }
@@ -1563,7 +1563,7 @@ export async function dokick() {
     if (mtmp) {
         const oloc = game.level?.at(x, y);
         if (oloc) oldmem = { rg: oloc.remembered_glyph, inv: !!glyph_is_invisible(x, y) };
-        if (oldmem) oldmem.glyph = oloc.glyph;
+        if(oldmem)oldmem.glyph=oloc.glyph;
         if (!(await maybe_kick_monster(mtmp, x, y)))
             return game.context?.move ? ECMD_TIME : ECMD_OK;
     }
@@ -1572,7 +1572,7 @@ export async function dokick() {
     // ulevel*20 (squared) and scuffs any engraving under the hero.
     await wake_nearby(false);
     u_wipe_engr(2);
-    if (isok(x, y) && await extensionEvent('hero_kick', stepPayload(x, y)) === false) return ECMD_TIME;
+    if(isok(x,y)&&await extensionEvent('hero_kick',stepPayload(x,y))===false)return ECMD_TIME;
 
     // C ref: dokick.c:1406-1441 — monsters come first of the five square tests.
     if (mtmp) {
@@ -1585,7 +1585,7 @@ export async function dokick() {
             const kloc = game.level?.at(x, y);
             if (kloc) {
                 kloc.remembered_glyph = oldmem.rg;
-                kloc.glyph = oldmem.glyph;
+                kloc.glyph=oldmem.glyph;
                 kloc.invisMon = oldmem.inv;
                 newsym(x, y);
             }
@@ -1774,7 +1774,7 @@ export async function impact_drop(missile, x, y, dlev) {
         oct += (obj.quan || 1);
         if (obj === game.u?.uball || obj === game.u?.uchain) continue;
         /* an object in use, such as a bag of holding blowing up, stays */
-        if (obj.in_use) continue;
+        if(obj.in_use)continue;
         /* boulders can fall too, but rarely & never due to rocks */
         if ((isrock && obj.otyp === BOULDER)
             || rn2(obj.otyp === BOULDER ? 30 : 3))
@@ -2021,7 +2021,7 @@ hooks.deliver_obj_to_mon = deliver_obj_to_mon;
 // order, which is why this must not be reordered.
 export async function container_impact_dmg(obj, x, y) {
     /* only consider normal containers */
-    if (!obj || !Is_container(obj.otyp)
+    if(!obj||!Is_container(obj.otyp)
         || !Has_contents(obj)) return;
     if (obj.otyp === BAG_OF_HOLDING || obj.otyp === BAG_OF_TRICKS) return;
 

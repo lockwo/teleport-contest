@@ -38,7 +38,7 @@ import { POT_SPEED, LARGE_BOX, BAG_OF_TRICKS, BOULDER, STRANGE_OBJECT,
     Is_container as is_container_otyp,
     objects as OBJECTS, place_object, weight, nextoid, add_to_container, unknow_object, unbless } from './mkobj.js';
 import { monster_by_pmidx, makemon, makemon_appears_msg, little_to_big, name_to_pmidx, pmname_of_pmidx, rndmonst, mpickobj } from './makemon.js';
-import { makemon_announced } from './makemon.js';
+import{makemon_announced}from'./makemon.js';
 import { set_mon_data, slimeproof, monstseesu, monstunseesu, resists_ston as md_resists_ston,
     resists_acid as md_resists_acid, can_blow } from './mondata.js';
 import { mon_knows_traps, mon_learns_traps } from './montraps.js';
@@ -1078,7 +1078,7 @@ export async function use_defensive(mtmp) {
         await (await import('./worn.js')).extract_from_minvent(mtmp, scroll, false, false);
         /* 'last_msg' will be changed to PLNMSG_UNKNOWN if any messages are
            issued by mreadmsg(), 'if (vismon) pline()', or m_tele() */
-        game.last_msg = PLNMSG_enum;
+        game.last_msg=PLNMSG_enum;
         await mreadmsg(mtmp, scroll);
         if (obj_is_cursed || mtmp.mconf) {
             const { random_teleport_level, get_level } = await import('./do.js');
@@ -1101,7 +1101,7 @@ export async function use_defensive(mtmp) {
         } else {
             await m_tele(mtmp, vismon, oseen, OT().SCR_TELEPORTATION);
         }
-        if (scroll.dknown && game.last_msg !== PLNMSG_enum) await trycall(scroll);
+        if(scroll.dknown&&game.last_msg!==PLNMSG_enum)await trycall(scroll);
         return 2;
     }
     case MUSE_WAN_DIGGING:
@@ -1168,7 +1168,7 @@ export async function use_defensive(mtmp) {
         const cc = enexto_gpflags(mtmp.mx, mtmp.my, pm, 0);
         if (!cc) return 0;
         await mzapwand(mtmp, otmp, false);
-        const mon = await makemon_announced(null, cc.x, cc.y);
+        const mon=await makemon_announced(null,cc.x,cc.y);
         if (mon && canspotmon(mon) && oseen) makeknown(OT().WAN_CREATE_MONSTER);
         return 2;
     }
@@ -1189,7 +1189,7 @@ export async function use_defensive(mtmp) {
         while (cnt--) {
             const cc = enexto_gpflags(mtmp.mx, mtmp.my, fish, 0);
             if (!cc) break;
-            const mon = await makemon_announced(pm, cc.x, cc.y);
+            const mon=await makemon_announced(pm,cc.x,cc.y);
             if (mon && canspotmon(mon)) known = true;
         }
         if (known) makeknown(OT().SCR_CREATE_MONSTER);
@@ -1673,7 +1673,7 @@ function find_mac_muse(mon) { return worn_find_mac(mon); }
 // C ref: muse.c mbhitm(mtmp, otmp) — what the monster's beam does to whatever
 // it strikes.
 async function mbhitm(mtmp, otmp, hits_you) {
-    if (!hits_you && !await (await import('./extensions.js')).extensionAttack(mtmp,'magic:wand',false)) return 0;
+    if(!hits_you&&!await(await import('./extensions.js')).extensionAttack(mtmp,'magic:wand',false))return 0;
     if (!hits_you && otmp.otyp !== OT().WAN_UNDEAD_TURNING) {
         mtmp.msleeping = 0;
         if (mtmp.m_ap_type) seemimicLocal(mtmp);

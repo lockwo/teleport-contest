@@ -299,7 +299,7 @@ async function med_object(o, contained = false) {
     // sp_lev.c:3735-3744: a statue's spe is its CORPSTAT_* flags. With no
     // historic/male/female key (0 here) C leaves spe random (-127), so the
     // statue keeps mksobj's gender (create_object :2248).
-    if (o.otyp === STATUE && !o.spe) o.spe = otmp.spe;
+    if(o.otyp===STATUE&&!o.spe)o.spe=otmp.spe;
     if (o.spe != null) otmp.spe = o.spe;
     switch (o.buc) {
     case 'blessed': otmp.blessed = true; otmp.cursed = false; break;
@@ -596,7 +596,7 @@ function med_finalize(lregions) {
         // exclusion check tested candidate spots against.
         // svd.dndest/svu.updest are filled before the flip here, so they
         // take the same two flips.
-        for (const r of [...lregions, game.dndest, game.updest]) {
+        for(const r of[...lregions,game.dndest,game.updest]){
             med_flip_rect(r, 'lx', 'ly', 'hx', 'hy', flp);
             med_flip_rect(r, 'nlx', 'nly', 'nhx', 'nhy', flp);
         }
@@ -611,7 +611,7 @@ function med_finalize(lregions) {
 function med_updest(mx1, my1, mx2, my2) {
     const a = vly_abs(mx1, my1), b = vly_abs(mx2, my2);
     game.updest = { lx: a.x, ly: a.y, hx: b.x, hy: b.y,
-                    nlx: -1, nly: -1, nhx: -1, nhy: -1 };
+                    nlx:-1,nly:-1,nhx:-1,nhy:-1};
 }
 
 // selection:set(x,y) stores an absolute coordinate and rndcoord() hands back a
@@ -661,7 +661,7 @@ export async function makemaz_medusa1() {
     med_monster({ name: 'giant eel', mx: 11, my: 6 });
     med_monster({ name: 'giant eel', mx: 23, my: 13 });
     med_monster({ name: 'giant eel', mx: 29, my: 2 });
-    med_monster({ name: 'jellyfish', mx: 3, my: 2 });
+    med_monster({name:'jellyfish',mx:3,my:2});
     med_monster({ name: 'jellyfish', mx: 0, my: 8 });
     med_monster({ name: 'jellyfish', mx: 4, my: 18 });
     med_monster({ name: 'water troll', mx: 51, my: 3 });

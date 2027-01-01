@@ -23,7 +23,7 @@ import { make_confused, make_sick, make_stoned, make_slimed } from './potion.js'
 import { summon_furies } from './makemon.js';
 import { retouch_equipment, confers_luck } from './artifact.js';
 import { A_WIS, A_STR, A_CON, A_MAX, A_NONE, A_CHAOTIC, A_NEUTRAL, A_LAWFUL, A_CURRENT,
-    Sokoban, PLNMSG_OBJ_GLOWS,
+    Sokoban,PLNMSG_OBJ_GLOWS,
     A_ORIGINAL, AM_SHRINE, AM_SANCTUM, AM_CHAOTIC, AM_MASK, Amask2align,
     Align2amask, ALTAR, ROOM, TT_LAVA, LUCKMAX, MM_NOMSG,
     IS_OBSTRUCTED, SDOOR, SCORR, INTRINSIC, TIMEOUT, ACH_TUNE, HALF_SPDAM } from './const.js';
@@ -114,7 +114,7 @@ function ugod_is_angry() {
 // After leaving the tutorial while polymorphed, the form can disagree
 // with the restored u.umonnum. Ask youmonst.data for both human tests.
 function heroIsHuman() {
-    return _inv.youmonst_data()?.mcls === 53 /* S_HUMAN */;
+    return _inv.youmonst_data()?.mcls===53 /* S_HUMAN */;
 }
 
 function ABASE(i) { return game.u?.acurr?.a?.[i] ?? 0; }
@@ -154,7 +154,7 @@ export function stuck_in_wall() {
             if (!isok(x, y)
                 || (typ != null && IS_OBSTRUCTED(typ)
                     && typ !== SDOOR && typ !== SCORR)
-                || (blocked_boulder(i, j) && !throws_rocks_flag({ pmidx: u.umonnum })))
+                ||(blocked_boulder(i,j)&&!throws_rocks_flag(u.data)))
                 ++count;
         }
     return count === 8;
@@ -329,7 +329,7 @@ async function can_pray(praying) {
     gp.aligntyp = on_altar() ? a_align(u.ux, u.uy) : (u.ualign?.type ?? 0);
     gp.trouble = in_trouble();
 
-    const ydat = u.Upolyd ? u.data : null;
+    const ydat=u.data;
     if (ydat && (mflags2_of(ydat) & 0x100 /* M2_DEMON */) /* ok if chaotic or none (Moloch) */
         && (gp.aligntyp === A_LAWFUL || gp.aligntyp !== A_NEUTRAL)) {
         if (praying)
@@ -626,7 +626,7 @@ async function fix_curse_trouble(otmp, what) {
     const { Blindfolded_only } = await import('./insight.js');
     if (!Blind() || (otmp === game.ublindf && Blindfolded_only())) {
         await update_topl(`${what || await Yobjnam2_local(otmp, 'softly glow')} ${hcolor_amber()}.`);
-        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:365
+        game.last_msg=PLNMSG_OBJ_GLOWS; // pray.c:365
         otmp.bknown = Hallucination() ? 0 : 1;
     }
     await uncurse(otmp);
@@ -908,7 +908,7 @@ function setHProp_pr(key, val) {
 
 // C ref: pray.c:1227 is_human(gy.youmonst.data).
 function hero_is_human_pr() {
-    const ptr = _inv.youmonst_data();
+    const ptr=_inv.youmonst_data();
     return (mflags2_of(ptr) & M2_HUMAN) !== 0;
 }
 
@@ -996,7 +996,7 @@ async function pleased(g_align) {
                     else
                         await You_feel(`the power of ${u_gname()} `
                             + `over ${_inv.yname(uwep)}.`);
-                    if (!Blind()) game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1184
+                    if(!Blind())game.last_msg=PLNMSG_OBJ_GLOWS; // pray.c:1184
                     await uncurse(uwep);
                     uwep.bknown = 1;
                     repair_buf = '';
@@ -1007,7 +1007,7 @@ async function pleased(g_align) {
                     else
                         await You_feel(`the blessing of ${u_gname()} `
                             + `over ${_inv.yname(uwep)}.`);
-                    if (!Blind()) game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1196
+                    if(!Blind())game.last_msg=PLNMSG_OBJ_GLOWS; // pray.c:1196
                     await bless(uwep);
                     uwep.bknown = 1;
                     repair_buf = '';
@@ -1077,7 +1077,7 @@ async function pleased(g_align) {
                     && (otmp !== game.uarmh || game.uarmh.otyp !== HELM_OF_OPPOSITE_ALIGNMENT)) {
                     if (!Blind()) {
                         await update_topl(`${await Yobjnam2_local(otmp, 'softly glow')} ${hcolor('amber')}.`);
-                        game.last_msg = PLNMSG_OBJ_GLOWS; // pray.c:1299
+                        game.last_msg=PLNMSG_OBJ_GLOWS; // pray.c:1299
                         otmp.bknown = 1;
                         any++;
                     }
@@ -2039,7 +2039,7 @@ export async function dosacrifice() {
     const otmp = await floorfood('sacrifice', 1);
     // C ref: pray.c:1871-1872 returns ECMD_OK (not ECMD_CANCEL) when
     // floorfood() yields nothing, so [offer] stays in CQ_REPEAT for ^A.
-    if (!otmp) game.context._getobj_cancelled = false;
+    if(!otmp)game.context._getobj_cancelled=false;
     if (!otmp) return 0; // ECMD_OK
 
     if (otmp.otyp === AMULET_OF_YENDOR) {
@@ -2568,7 +2568,7 @@ export function blocked_boulder(dx, dy) {
         return true;
     }
 
-    if (dx && dy && Sokoban())  /* can't push diagonally in Sokoban */
+    if(dx&&dy&&Sokoban())  /* can't push diagonally in Sokoban */
         return true;
     if (!isok(nx, ny)) return true;
     if (IS_OBSTRUCTED(game.level?.at(nx, ny)?.typ)) return true;

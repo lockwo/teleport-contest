@@ -14,7 +14,7 @@ import { roles, rank_of, align_gname, align_gtitle, align_str } from './role.js'
 import { A_LAWFUL, A_NEUTRAL, A_CHAOTIC, In_quest } from './const.js';
 import { rn2 } from './rng.js';
 import { docrt, flush_screen, topl_more, update_topl, impossible, display_nhwindow_message, putmsghistory, Deaf_hero, You_hear, yn_cmdq_answer, yn_cmdq_save, textwin_line } from './display.js';
-import { forget_nul_cells, y_n } from './display.js';
+import{forget_nul_cells,y_n}from'./display.js';
 import { QUEST_SYNOPSIS } from './quest_synopsis_data.js';
 import { renderWindowScreen } from './invent.js';
 import { Blind } from './vision.js';
@@ -157,7 +157,7 @@ export async function com_pager_legacy() {
         if (xwaitforspace_quit(c)) break;
     }
     // erase_menu_or_text() calls docorner() over the legend's footprint.
-    if (offx) forget_nul_cells(offx - 1, moreRow);
+    if(offx)forget_nul_cells(offx-1,moreRow);
     // C ref: questpgr.c com_pager_core() — the `synopsis` bypasses delivery and
     // goes to putmsghistory() so ^P can recall it.
     putmsghistory(qt_convert_line(QUEST_SYNOPSIS.common.legacy), false);
@@ -2147,10 +2147,10 @@ const QUEST_TEXT = {
             "Something isn't right.  Hopefully, it's all some sort of misunderstanding.",
             "%lC will sort it out, when you find him.",
         ] },
-        goal_alt: { t: [
+        goal_alt:{t:[
             "You're back at %ns lair.",
         ] },
-        goal_first: { t: [
+        goal_first:{t:[
             "You feel the presence of %o nearby.",
         ] },
         goal_next: { t: [
@@ -2842,8 +2842,8 @@ function qt_convert_line(line) {
 // questTextLoaded (livesnap.js). A native save leaves it out (save.js
 // SAVE_SKIP_KEYS), as the restoring process starts without the interpreter.
 function quest_lua_reload_shuffle() {
-    if (game._questlua_loaded) return;
-    game._questlua_loaded = true;
+    if(game._questlua_loaded)return;
+    game._questlua_loaded=true;
     const a = ['law', 'neutral', 'chaos'];
     for (let i = a.length; i >= 2; i--) {
         const j = 1 + rn2(i);
@@ -2898,7 +2898,7 @@ async function deliver_by_window(lines) {
 // C ref: questpgr.c com_pager_core(section, msgid). Missing role messages
 // retry under common without reinitializing the cached interpreter.
 async function com_pager_core(section, msgid) {
-    if (skip_pager(true)) return false;
+    if(skip_pager(true))return false;
     quest_lua_reload_shuffle();
     const sec = QUEST_TEXT[section];
     let m = sec?.[msgid];
@@ -3065,7 +3065,7 @@ async function is_pure(talk) {
             await update_topl('You have converted.');
         } else if ((u.ualign?.record ?? 0) < MIN_QUEST_ALIGN) {
             await update_topl(`You are currently ${u.ualign?.record ?? 0} and require ${MIN_QUEST_ALIGN}.`);
-            if (await y_n('adjust?', null, 'y') === 'y') u.ualign.record = MIN_QUEST_ALIGN;
+            if(await y_n('adjust?',null,'y')==='y')u.ualign.record=MIN_QUEST_ALIGN;
         }
     }
     return purity_of();
@@ -3701,4 +3701,4 @@ export async function deliver_splev_message() {
         game.lev_message = null;
     }
 }
-export { QUEST_ROLE_DATA };
+export{QUEST_ROLE_DATA};

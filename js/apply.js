@@ -25,13 +25,13 @@ import { makeplural } from './plural.js';
 import { Levitation_hero, Fumbling_hero, Passes_walls_hero, Wounded_legs_hero, Deaf_hero, Stunned_hero, See_invisible_hero, Stone_resistance_hero } from './youprop.js';
 import { HBlinded_hero, Blinded_hero, Blindfolded_hero } from './youprop.js';
 import { game } from './gstate.js';
-import { extensionObjectEvent } from './extensions.js';
+import{extensionObjectEvent}from'./extensions.js';
 import { cvt_sdoor_to_door } from './detect.js';
 import { Blind as Blind_vision } from './vision.js';
 import { Hallucination_u } from './display.js';
 import { s_suffix, plur, an } from './hacklib.js';
 import { CQ_CANNED, CMDQ_KEY, CMDQ_EXTCMD, NO_KILLER_PREFIX, KILLED_BY, PARANOID_BREAKWAND, COST_SPLAT,
-         SUPPRESS_MAPPEARANCE, PLNMSG_enum,
+         SUPPRESS_MAPPEARANCE,PLNMSG_enum,
          ECMD_OK, ECMD_TIME, ECMD_CANCEL, ECMD_FAIL, Trap_Killed_Mon } from './const.js';
 import { rn2, rnd, rn1, rnl, d } from './rng.js';
 import { shuffle_int_array } from './rnd.js';
@@ -114,7 +114,7 @@ async function loadDeps() {
 
 // The stethoscope asks about the monster, not its mimic disguise.
 function x_monnam(mtmp, article, adjective, suppress, called) {
-    suppress |= SUPPRESS_MAPPEARANCE;
+    suppress|=SUPPRESS_MAPPEARANCE;
     return _uhitm.x_monnam(mtmp, article, adjective, suppress, called);
 }
 
@@ -255,8 +255,8 @@ async function use_stethoscope(obj) {
     const seq = hero_seq();
     const res = { v: (seq === game.context.stethoscope_seq) ? ECMD_TIME : ECMD_OK };
     game.context.stethoscope_seq = seq;
-    game.bhitpos = { x: game.u.ux, y: game.u.uy }; /* apply.c:343 tentative, reset below */
-    game.notonhead = !!game.u.uswallow;
+    game.bhitpos={x:game.u.ux,y:game.u.uy}; /* apply.c:343 tentative, reset below */
+    game.notonhead=!!game.u.uswallow;
 
     const { update_topl } = await import('./display.js');
     const { m_at, newsym, map_invisible, feel_newsym } = await import('./display.js');
@@ -326,8 +326,8 @@ async function use_stethoscope(obj) {
 
     const mtmp = m_at(rx, ry);
     if (mtmp) {
-        game.bhitpos = { x: rx, y: ry }; /* apply.c:399 */
-        game.notonhead = (mtmp.mx !== rx || mtmp.my !== ry);
+        game.bhitpos={x:rx,y:ry}; /* apply.c:399 */
+        game.notonhead=(mtmp.mx!==rx||mtmp.my!==ry);
         const mnm = x_monnam(mtmp, /*ARTICLE_A*/ 2, null, 0x03 /* SUPPRESS_IT | SUPPRESS_INVISIBLE */, false);
         const spotted = _uhitm.canspotmon(mtmp);
         if (mtmp.mundetected) {
@@ -583,7 +583,7 @@ export async function doapply() {
     const { retouch_object, arti_speak } = await import('./artifact.js');
     if (!(await retouch_object(ref, false)))
         return ECMD_TIME; /* evading your grasp costs a turn */
-    if (await extensionObjectEvent(ref.obj, 'apply')) return ECMD_TIME;
+    if(await extensionObjectEvent(ref.obj,'apply'))return ECMD_TIME;
     let res = await doapply_obj(ref.obj);
     /* This assumes that anything that potentially destroyed obj has kept
      * track of it and cleared oartifact before this point. */
@@ -595,8 +595,8 @@ export async function doapply() {
 
 // C ref: apply.c doapply()'s otyp switch for the chosen tool.
 async function doapply_obj(obj) {
-    const objtype = objects[obj.otyp];
-    if (objtype?.mod_id && !objtype.mod_box) {
+    const objtype=objects[obj.otyp];
+    if(objtype?.mod_id&&!objtype.mod_box){
         await _display.pline("Sorry, I don't know how to use that.");
         return ECMD_OK;
     }
@@ -680,7 +680,7 @@ async function doapply_obj(obj) {
     if (obj.otyp === SACK_OTYP || obj.otyp === OILSKIN_SACK_OTYP
         || obj.otyp === BAG_OF_HOLDING_OTYP
         || obj.otyp === LARGE_BOX_OTYP || obj.otyp === CHEST_OTYP
-        || objtype?.mod_box
+        ||objtype?.mod_box
         || obj.otyp === ICE_BOX_OTYP) {
         // C ref: pickup.c use_container() head — a held container that is
         // locked never reaches the "Do what with" menu, and a trapped one
@@ -1171,7 +1171,7 @@ async function do_break_wand(obj) {
             continue;
         } else if (obj.otyp === WAN_CREATE_MONSTER_OTYP) {
             /* u.ux,u.uy creates it near the hero — x,y might create it in rock */
-            await A.makemon.makemon_announced(null, u.ux, u.uy, NO_MM_FLAGS);
+            await A.makemon.makemon_announced(null,u.ux,u.uy,NO_MM_FLAGS);
             continue;
         } else if (x !== u.ux || y !== u.uy) {
             const mon = A.display.m_at(x, y);

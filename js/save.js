@@ -21,15 +21,15 @@ import { game } from './gstate.js';
 import { GameMap } from './game.js';
 import { monster_by_pmidx } from './makemon.js';
 import { forget_temple_entry } from './priest.js';
-import { DEADMONSTER, dmonsfree } from './mon.js';
+import{DEADMONSTER,dmonsfree}from'./mon.js';
 import { restore_level_chains } from './mkroom.js';
 import { NO_COLOR } from './terminal.js';
 import { y_n, pline, docrt, getmsghistory } from './display.js';
-import { queue_impossible } from './display.js';
+import{queue_impossible}from'./display.js';
 import { nhgetch } from './input.js';
-import { nh_terminate } from './panic.js';
+import{nh_terminate}from'./panic.js';
 import { apfsCaseFold } from './apfs.js';
-import { change_luck } from './attrib.js';
+import{change_luck}from'./attrib.js';
 
 // Keys on the game object that must NOT travel in the save file.  These are
 // either the runtime environment that the restoring segment sets up fresh (the
@@ -41,10 +41,10 @@ import { change_luck } from './attrib.js';
 export const SAVE_SKIP_KEYS = new Set([
     // runtime environment (kept fresh by the restoring segment)
     'nhDisplay', '_preNhgetchHook', '_animationFrameHook', '_pendingDisplay', 'storage', 'datetime',
-    'tzOffset', 'extensions',
+    'tzOffset','extensions',
     // Extension state is already JSON. serializeGameState() keeps it and the exact
     // module files outside the engine's pointer/skip-key codec.
-    'extensionModules', 'moduleState',
+    'extensionModules','moduleState',
     // termcap.c's raw capture cursor belongs to this process, never its save.
     '_nomux_raw', 'early_raw_messages',
     '_nomux_raw_last',
@@ -123,8 +123,8 @@ export function serializeGameState(root) {
     }
 
     const r = enc(root);
-    const { extensionModules, moduleState } = root;
-    return JSON.stringify({ root: r, nodes, extensionModules, moduleState });
+    const{extensionModules,moduleState}=root;
+    return JSON.stringify({root:r,nodes,extensionModules,moduleState});
 }
 
 // The storage key under which this character's save lives: files.c
@@ -220,11 +220,11 @@ export async function dosave0() {
         game._pending_message = ''; // clear_nhwindow(WIN_MESSAGE)
         await pline('There seems to be an old save file.');
         // display.c suppress_map_output(): no map or status update while saving.
-        game.program_state.saving = 1;
+        game.program_state.saving=1;
         try {
             if (await y_n('Overwrite the old file?', 'yn', 'n') === 'n') return 0;
         } finally {
-            game.program_state.saving = 0;
+            game.program_state.saving=0;
             delete game._screenBlank;
         }
     }
@@ -267,8 +267,8 @@ export async function dosave0() {
 
 // C ref: save.c:144-148 — remove startup luck with the usual clamping.
 function undo_startup_luck() {
-    if (game.flags?.moonphase === FULL_MOON) change_luck(-1);
-    if (game.flags?.friday13) change_luck(1);
+    if(game.flags?.moonphase===FULL_MOON)change_luck(-1);
+    if(game.flags?.friday13)change_luck(1);
 }
 
 // C ref: save.c dosave() — the 'S' command.  Clear the message window, confirm
@@ -410,7 +410,7 @@ function abs_ts(ts) { return (game.moves | 0) + (ts | 0); }
 // game.billobjs, mon.minvent, obj.cobj, game.level.monsters, ...), but a few
 // are still real linked lists (game.stairs via mklev.js stairway_add).  Accept
 // either so a translated walk reads the same in both.
-export function as_chain(v, nextfield = 'next') {
+export function as_chain(v,nextfield='next'){
     if (Array.isArray(v)) return v;
     const out = [];
     for (let p = v; p; p = p[nextfield]) out.push(p);
@@ -724,11 +724,11 @@ export function savemonchn(mtmp_list, mode) {
     const chain = as_chain(mtmp_list, 'nmon');
     const recs = [];
     for (const mtmp of chain) {
-        if (update_file(mode) && !(game.program_state?.in_idlecheckpoint && DEADMONSTER(mtmp))) {
+        if(update_file(mode)&&!(game.program_state?.in_idlecheckpoint&&DEADMONSTER(mtmp))){
             /* UNPORTED: monsndx() (mon.c).  Monsters in this port carry the
                index on mon.data.pmidx, which is what monsndx() computes. */
             mtmp.mnum = mtmp.data?.pmidx ?? mtmp.mnum;
-            if (DEADMONSTER(mtmp) && mtmp.minvent?.length)
+            if(DEADMONSTER(mtmp)&&mtmp.minvent?.length)
                 queue_impossible('Dead monster still has minvent');
             if (mtmp.ispriest) {
                 // C ref: save.c:893-894 savemonchn() — `if (mtmp->ispriest)
@@ -944,7 +944,7 @@ export async function savelev_core(lev, mode) {
     const out = {};
     /* C: program_state.saving++ (even if current mode is FREEING) */
 
-    if (!game.program_state?.in_idlecheckpoint) {
+    if(!game.program_state?.in_idlecheckpoint){
         /* purge any dead monsters (necessary if we're starting
            a panic save rather than a normal one, or sometimes
            when changing levels without taking time -- e.g.

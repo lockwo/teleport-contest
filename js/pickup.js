@@ -12,12 +12,12 @@ import { Blind } from './vision.js';
 import { read_engr_at } from './engrave.js';
 import { rn2, rnd, d } from './rng.js';
 import { pline, bot, m_at, newsym, flush_screen, y_n, update_topl, urgent_topl, Hallucination_u } from './display.js';
-import { display_nhwindow_message } from './display.js';
-import { poly_when_stoned } from './mondata.js';
+import{display_nhwindow_message}from'./display.js';
+import{poly_when_stoned}from'./mondata.js';
 import { rndmonnam } from './do_name.js';
 import { short_oname, thesimpleoname, the, The } from './objnam.js';
 import {
-    OBJ_FREE, OBJ_ONBILL, Sokoban,
+    OBJ_FREE,OBJ_ONBILL,Sokoban,
     isok, is_pit, is_hole, TT_PIT,
     SLT_ENCUMBER, MOD_ENCUMBER, HVY_ENCUMBER, EXT_ENCUMBER,
     UNENCUMBERED, OVERLOADED,
@@ -26,14 +26,14 @@ import {
     ROT_CORPSE, REVIVE_MON, SHRINK_GLOB, OMONST,
     is_pool, is_lava, A_WIS, HAND } from './const.js';
 import {
-    is_container_obj as Is_container, Is_box,
+    is_container_obj as Is_container,Is_box,
     COIN_CLASS, MAXOCLASSES, CORPSE, STATUE, BOULDER, LOADSTONE, GOLD_PIECE,
     SCR_SCARE_MONSTER, WAN_CANCELLATION, AMULET_OF_YENDOR, BELL_OF_OPENING,
     LARGE_BOX, CHEST, ICE_BOX, BAG_OF_HOLDING, BAG_OF_TRICKS, HORN_OF_PLENTY,
     objects, weight, add_to_container, place_object, start_corpse_timeout,
     stop_object_timer, has_omonst, get_mtraits, start_glob_timeout, age_is_relative,
 } from './mkobj.js';
-import { extensionEvent, extensionObjectEvent, toObjectView } from './extensions.js';
+import{extensionEvent,extensionObjectEvent,toObjectView}from'./extensions.js';
 import {
     invlet_basic, inventoryArray, near_capacity, inv_weight, xname, corpse_xname, killer_xname,
     obj_doname as doname, otense, currency, merge_choice, addinv, freeinv, flush_artitouch,
@@ -124,7 +124,7 @@ function ustate() { game.u = game.u || {}; return game.u; }
 /* gv.valid_menu_classes, gc.class_filter, gb.bucx_filter, gs.shop_filter,
    gp.picked_filter, gv.val_for_n_or_more, ga.abort_looting,
    gc.current_container, gs.sellobj_first, gl.loot_reset_justpicked */
-export { P as pickup_state };
+export{P as pickup_state};
 function P() {
     if (!game._pickup) {
         game._pickup = {
@@ -450,8 +450,8 @@ export function u_safe_from_fatal_corpse(obj, tests) {
    corpse; a golem hero becomes a stone golem instead. */
 export async function fatal_corpse_mistake(obj, remotely) {
     if (u_safe_from_fatal_corpse(obj, st_all) || remotely) return false;
-    if (poly_when_stoned(youmonst_data()) /* false when stone golems are genocided */
-        && await (await import('./polyself.js')).polymon(257 /* PM_STONE_GOLEM */)) {
+    if(poly_when_stoned(youmonst_data()) /* false when stone golems are genocided */
+        &&await(await import('./polyself.js')).polymon(257 /* PM_STONE_GOLEM */)){
         await display_nhwindow_message(); /* --More-- */
         return false;
     }
@@ -785,9 +785,9 @@ export async function pickup(what) {
                             oclasses.buf = String.fromCharCode(obj.oclass);
                         }
                     }
-                    if (ans === '#') {           /* count was entered */
-                        if (!game.yn_number) continue;   /* 0 count => No */
-                        lcount = Math.min(game.yn_number, obj.quan);
+                    if(ans==='#'){           /* count was entered */
+                        if(!game.yn_number)continue;   /* 0 count => No */
+                        lcount=Math.min(game.yn_number,obj.quan);
                     }
                 }
                 if (lcount === -1) lcount = obj.quan;
@@ -909,7 +909,7 @@ export function autopick_testobj(otmp, calc_costly) {
 
     /* an unpaid item in a shop is never auto-picked */
     if (autopick_costly && !otmp.no_charge) return false;
-    if (otmp.in_use || objects[otmp.otyp]?.fixed) return false;
+    if(otmp.in_use||objects[otmp.otyp]?.fixed)return false;
 
     /* pickup_thrown/pickup_stolen/dropped_nopick override BOTH pickup_types
        and the exception list.  All three default ON in C (optlist.h Term_False
@@ -1159,12 +1159,12 @@ export async function carry_count(obj, container, count, telekinesis, wts) {
 /* pickup.c:1705 lift_object() — able AND willing?  1 lift, 0 decline,
    -1 stop the whole pickup loop. */
 export async function lift_object(obj, container, cnt_p, telekinesis) {
-    const fixed = objects[obj.otyp]?.fixed;
-    if (fixed) {
+    const fixed=objects[obj.otyp]?.fixed;
+    if(fixed){
         await pline(fixed);
         return -1;
     }
-    if (obj.otyp === BOULDER && Sokoban()) {
+    if(obj.otyp===BOULDER&&Sokoban()){
         const { HAND } = await import('./const.js');
         const { body_part } = await import('./invent.js');
         await pline(`You cannot get your ${body_part(HAND)} around this ${xname(obj)}.`);
@@ -1310,7 +1310,7 @@ export async function pickup_object(obj, count, telekinesis) {
        chaining the recorded frames depend on. */
     const inv = await import('./invent.js');
     const held = await inv.pick_one_obj(obj, count);
-    if (held) await extensionEvent('pickup', { ...toObjectView(held), quantity: count });
+    if(held)await extensionEvent('pickup',{...toObjectView(held),quantity:count});
     /* C ref: pickup.c pickup_object() `if (obj->ghostly) fix_ghostly_obj(obj)` */
     if (held?.ghostly) await (await import('./bones.js')).fix_ghostly_obj(held);
     return 1;
@@ -1809,8 +1809,8 @@ export async function in_container(obj) {
     if (await fatal_corpse_mistake(obj, false)) return -1;
 
     /* boxes, boulders and big statues fit into nothing */
-    if (objects[cc.otyp]?.holds === false || obj.otyp === ICE_BOX
-        || (Is_box(obj) && objects[obj.otyp]?.holds !== false) || obj.otyp === BOULDER
+    if(objects[cc.otyp]?.holds===false||obj.otyp===ICE_BOX
+        ||(Is_box(obj)&&objects[obj.otyp]?.holds!==false)||obj.otyp===BOULDER
         || (obj.otyp === STATUE && bigmonst_pm(obj.corpsenm))) {
         await pline(`You cannot fit ${the(xname(obj))} into ${the(xname(cc))}.`);
         return 0;
@@ -1867,7 +1867,7 @@ export async function in_container(obj) {
         /* keep the bag where it is until it's used up below; things
            landing at the hero's feet can knock it down a hole, and a
            change of form can drop it if it's wielded */
-        cc.in_use = 1;
+        cc.in_use=1;
         if (obj.otyp === BAG_OF_HOLDING) /* one bag of holding into another */
             await do_boh_explosion(obj, obj.where === OBJ_FLOOR);
         obfree(obj, null); /* triggering item is always destroyed */
@@ -1885,7 +1885,7 @@ export async function in_container(obj) {
         await do_boh_explosion(cc, floor_container);
         /* the blast may have moved the hero off the bag's spot */
         if (!floor_container) useup(cc);
-        else if (cc.where === OBJ_FLOOR) await useupf(cc, cc.quan);
+        else if(cc.where===OBJ_FLOOR)await useupf(cc,cc.quan);
         await losehp(d(6, 6), 'magical explosion');
         p.current_container = null;
     }
@@ -2121,7 +2121,7 @@ export async function tipcontainer(box, targetbox = null) {
                 /* if putting one bag of holding into another, first
                    blow up the one going in, then (below) blow up the
                    one it's going into */
-                targetbox.in_use = 1; /* keep the bag until it's used up below */
+                targetbox.in_use=1; /* keep the bag until it's used up below */
                 if (otmp.otyp === BAG_OF_HOLDING) /* BoH into another */
                     await do_boh_explosion(otmp, !srcheld);
                 /* always delete the item which triggered the explosion */
@@ -2177,10 +2177,10 @@ export async function tipcontainer(box, targetbox = null) {
 
 // API.md: a module box reports a completed look inside with 'loot',
 // unless the box has left play.
-export async function mod_box_looted(box) {
-    if (objects[box.otyp]?.mod_box
-        && box.where > OBJ_FREE && box.where < OBJ_ONBILL)
-        await extensionObjectEvent(box, 'loot');
+export async function mod_box_looted(box){
+    if(objects[box.otyp]?.mod_box
+        &&box.where>OBJ_FREE&&box.where<OBJ_ONBILL)
+        await extensionObjectEvent(box,'loot');
 }
 
 /* pickup.c:3505 choose_tip_container_menu(), 3562 dotip() and 3871
@@ -2195,28 +2195,28 @@ export async function mod_box_looted(box) {
    (0x00..0xff), terminated by NUL. UTF-8 text must be encoded once at its input
    boundary, not here: in-game keyboard input can also contain raw high bytes.
    The returned source is used with new RegExp(jsSource), without flags. */
-const REG_BADRPT_MSG = 'Invalid preceding regular expression';
-const REG_EBRACK_MSG = 'Unmatched [, [^, [:, [., or [=';
-const REG_EPAREN_MSG = 'Unmatched ( or \\(';
-const REG_EESCAPE_MSG = 'Trailing backslash';
-const REG_BADBR_MSG = 'Invalid content of \\{\\}';
-const REG_ERANGE_MSG = 'Invalid range end';
-const REG_ECTYPE_MSG = 'Invalid character class name';
-const REG_ECOLLATE_MSG = 'Invalid collation character';
+const REG_BADRPT_MSG='Invalid preceding regular expression';
+const REG_EBRACK_MSG='Unmatched [, [^, [:, [., or [=';
+const REG_EPAREN_MSG='Unmatched ( or \\(';
+const REG_EESCAPE_MSG='Trailing backslash';
+const REG_BADBR_MSG='Invalid content of \\{\\}';
+const REG_ERANGE_MSG='Invalid range end';
+const REG_ECTYPE_MSG='Invalid character class name';
+const REG_ECOLLATE_MSG='Invalid collation character';
 /* wctype(3) in the C locale. NUL is never consumed. */
 const CCLASS_JS = {
     alnum: 'A-Za-z0-9', alpha: 'A-Za-z', blank: '\\x09\\x20',
     cntrl: '\\x01-\\x1f\\x7f', digit: '0-9', graph: '\\x21-\\x7e',
-    lower: 'a-z', print: '\\x20-\\x7e',
+    lower:'a-z',print:'\\x20-\\x7e',
     punct: '\\x21-\\x2f\\x3a-\\x40\\x5b-\\x60\\x7b-\\x7e',
-    space: '\\x09-\\x0d\\x20',
+    space:'\\x09-\\x0d\\x20',
     upper: 'A-Z', xdigit: '0-9A-Fa-f',
 };
 
 /* GNU escapes. Any other escaped character but a digit is that character. */
-const GNU_ESCAPES = {
-    w: '\\w', W: '[^\\w\\x00]', s: '[\\x09-\\x0d\\x20]', S: '[^\\x00\\x09-\\x0d\\x20]',
-    b: '\\b', B: '\\B', '<': '\\b(?=\\w)', '>': '\\b(?!\\w)', '`': '^', "'": '(?![^\\x00])',
+const GNU_ESCAPES={
+    w:'\\w',W:'[^\\w\\x00]',s:'[\\x09-\\x0d\\x20]',S:'[^\\x00\\x09-\\x0d\\x20]',
+    b:'\\b',B:'\\B','<':'\\b(?=\\w)','>':'\\b(?!\\w)','`':'^',"'":'(?![^\\x00])',
 };
 
 function ere_byte(code) {
@@ -2227,7 +2227,7 @@ function ere_bracket(pat, start) {
     let i = start + 1;
     const inverted = pat[i] === '^';
     if (inverted) i++;
-    if (i === pat.length) return { error: 'Invalid regular expression' };
+    if(i===pat.length)return{error:'Invalid regular expression'};
     const first = i;
     let body = '', pending = -1, range = false;
     const addByte = (c) => { if (c > 0) body += ere_byte(c); };
@@ -2249,7 +2249,7 @@ function ere_bracket(pat, start) {
             const kind = pat[i + 1];
             if (kind === ':' || kind === '=' || kind === '.') {
                 const isClass = kind === ':';
-                if (!pat.includes(kind + ']', i + 2)) return { error: REG_EBRACK_MSG };
+                if(!pat.includes(kind+']',i+2))return{error:REG_EBRACK_MSG};
                 /* A class or equivalence class cannot end a range, even if
                    its name is malformed. Collating symbols can. */
                 if (range && kind !== '.') return { error: REG_ERANGE_MSG };
@@ -2291,14 +2291,14 @@ function ere_bracket(pat, start) {
    RE_DUP_MAX (32767) count as equal. */
 function ere_bound(src, start) {
     let i = start + 1;
-    if (!src.includes('}', i)) return { error: 'Unmatched \\{' };
-    if (src[i] === '}') return { error: REG_BADBR_MSG };
+    if(!src.includes('}',i))return{error:'Unmatched \\{'};
+    if(src[i]==='}')return{error:REG_BADBR_MSG};
     const number = () => {
         let n = 0;
         while (src[i] >= '0' && src[i] <= '9') n = Math.min(0x7fffffff, n * 10 + Number(src[i++]));
         return n;
     };
-    const min = Math.min(number(), 32768);
+    const min=Math.min(number(),32768);
     let max = min;
     if (src[i] === ',') {
         i++;
@@ -2306,48 +2306,48 @@ function ere_bound(src, start) {
     }
     if (max >= 0 && min > max) return { error: REG_BADBR_MSG };
     if (src[i] !== '}') return { error: REG_BADBR_MSG };
-    if (min > 32767 || max > 32767) return { error: 'Regular expression too big' };
+    if(min>32767||max>32767)return{error:'Regular expression too big'};
     return { end: i + 1, min, max };
 }
 
 export function ere_compile(pat) {
     const src = String(pat).split('\x00', 1)[0];
     let i = 0, error = null, capture = 0;
-    let closed = 0; /* bit n: \n may refer to group n */
-    const empty = () => ({ source: '' });
+    let closed=0; /* bit n: \n may refer to group n */
+    const empty=()=>({source:''});
     const fail = (message) => { error = message; return empty(); };
     /* posix/regcomp.c parse_reg_exp(): a group closed in one alternative
        cannot be referred to in the next one, only after them all. */
     const expression = (inGroup) => {
-        const union = empty(), incoming = closed;
-        let alternatives = 0;
+        const union=empty(),incoming=closed;
+        let alternatives=0;
         while (i < src.length) {
             const ch = src[i];
             if (ch === ')' && inGroup) {
                 i++;
-                closed |= alternatives;
+                closed|=alternatives;
                 return { ...union, source: '(?:' + union.source + ')' };
             }
             if (ch === '|') {
-                union.source += '|';
-                alternatives |= closed;
-                closed = incoming;
+                union.source+='|';
+                alternatives|=closed;
+                closed=incoming;
                 i++;
                 continue;
             }
-            let atom = empty(), assertion = false;
+            let atom=empty(),assertion=false;
             if (ch === '*' || ch === '+' || ch === '?') return fail(REG_BADRPT_MSG);
-            if (ch === '{') return fail(REG_BADRPT_MSG);
+            if(ch==='{')return fail(REG_BADRPT_MSG);
             i++;
             if (ch === '(') {
-                const group = ++capture;
+                const group=++capture;
                 atom = expression(true);
                 if (error) return empty();
-                if (group <= 9) closed |= 1 << group;
+                if(group<=9)closed|=1<<group;
                 /* JS matches a backreference to a group that took no part as
                    empty. "seen" holds the subject's first byte if it did, so
                    an empty subject has to come with its terminating NUL. */
-                atom.source = `(?<group${group}>(?<=^(?=(?<seen${group}>[\\s\\S]?))[^\\x00]*)${atom.source})`;
+                atom.source=`(?<group${group}>(?<=^(?=(?<seen${group}>[\\s\\S]?))[^\\x00]*)${atom.source})`;
             } else if (ch === '[') {
                 const bracket = ere_bracket(src, i - 1);
                 if (bracket.error) return fail(bracket.error);
@@ -2355,13 +2355,13 @@ export function ere_compile(pat) {
                 i = bracket.end;
             } else if (ch === '\\') {
                 if (i === src.length) return fail(REG_EESCAPE_MSG);
-                const escaped = src[i];
-                assertion = "bB<>`'".includes(escaped);
+                const escaped=src[i];
+                assertion="bB<>`'".includes(escaped);
                 atom.source = ere_byte(src.charCodeAt(i++));
-                atom.source = GNU_ESCAPES[escaped] ?? atom.source;
-                if (/[1-9]/.test(escaped)) {
-                    if (!(closed & (1 << escaped))) return fail('Invalid back reference');
-                    atom.source = `(?<=^(?=\\k<seen${escaped}>(?!^))[^\\x00]*)\\k<group${escaped}>`;
+                atom.source=GNU_ESCAPES[escaped]??atom.source;
+                if(/[1-9]/.test(escaped)){
+                    if(!(closed&(1<<escaped)))return fail('Invalid back reference');
+                    atom.source=`(?<=^(?=\\k<seen${escaped}>(?!^))[^\\x00]*)\\k<group${escaped}>`;
                 }
             } else if (ch === '^' || ch === '$') {
                 assertion = true;
@@ -2372,18 +2372,18 @@ export function ere_compile(pat) {
                 atom.source = ch === '.' ? '[^\\x00]' : ere_byte(ch.charCodeAt(0));
             }
             /* GNU repetition operators compose: a+? is (a+)?, not a lazy a+ */
-            while (i < src.length && '*+?{'.includes(src[i])) {
+            while(i<src.length&&'*+?{'.includes(src[i])){
                 if (assertion) return fail(REG_BADRPT_MSG);
-                let repeat = src[i];
-                if (repeat === '{') {
+                let repeat=src[i];
+                if(repeat==='{'){
                     const bound = ere_bound(src, i);
                     if (bound.error) return fail(bound.error);
-                    repeat = `{${bound.min},${bound.max < 0 ? '' : bound.max}}`;
+                    repeat=`{${bound.min},${bound.max<0?'':bound.max}}`;
                     i = bound.end;
-                } else i++;
-                atom.source = `(?:${atom.source})${repeat}`;
+                }else i++;
+                atom.source=`(?:${atom.source})${repeat}`;
             }
-            union.source += atom.source;
+            union.source+=atom.source;
         }
         if (inGroup) return fail(REG_EPAREN_MSG);
         return union;

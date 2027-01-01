@@ -640,7 +640,7 @@ export async function monkilled_mm(mdef, adtyp, cause = '') {
             await update_topl(`May ${noit_mon_nam(mdef)} ${rxt} in peace.`);
         }
     }
-    await (await import('./extensions.js')).extensionMonsterEvent('monster_killed',mdef,{how:'other'});
+    await(await import('./extensions.js')).extensionMonsterEvent('monster_killed',mdef,{how:'other'});
 }
 
 // C ref: mhitm.c:970 explmm(magr, mdef, mattk) — an AT_EXPL monster detonates
@@ -805,7 +805,7 @@ function accessible(x, y) {
 // mondead(): no corpse_chance() roll and no corpse.
 export async function mondied_mm(mdef) { return await killMonster(mdef); }
 export async function mondead_mm(mdef) { return await killMonster(mdef, false); }
-async function killMonster(mdef, withCorpse = true, be_sad = false, disintegested = game.disintegested) {
+async function killMonster(mdef,withCorpse=true,be_sad=false,disintegested=game.disintegested){
     /* the deferred pet message is set by minliquid() or monkilled() and is
        consumed (and printed after lifesaving) by mondead() itself */
     game.iflags = game.iflags || {};
@@ -1086,7 +1086,7 @@ async function passivemm(magr, mdef, mhitb, mdead, mwep) {
     /* assess_dmg */
     magr.mhp = (magr.mhp | 0) - tmp;
     if (magr.mhp <= 0) {
-        await monkilled_mm(magr, adtyp);
+        await monkilled_mm(magr,adtyp);
         return (mdead | mhit | M_ATTK_AGR_DIED);
     }
     return (mdead | mhit);
@@ -1658,7 +1658,7 @@ function mm_remove_monster(x, y) {
 }
 // C ref: steed.c:898 place_monster(mon, x, y) — the grid write plus the
 // coordinate write.  Only the coordinates exist here.
-function mm_place_monster(mon, x, y) { mon.mx = x; mon.my = y; mon.mstate &= ~MON_OFF_MAP_BITS; mon.mgridoff = false; }
+function mm_place_monster(mon,x,y){mon.mx=x;mon.my=y;mon.mstate&=~MON_OFF_MAP_BITS;mon.mgridoff=false;}
 
 // C ref: mhitm.c:736 gazemm(magr, mdef, mattk) — an AT_GAZE attack against
 // another monster.  Returns the same values as mdamagem().

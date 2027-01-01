@@ -95,7 +95,7 @@ import { gx, gy } from './sp_lev.js';
 import { parse_conf_str, l_get_config_errors } from './cfgfiles.js';
 import { moveloop_core } from './allmain.js';
 import { pline, verbalize, impossible, topl_more } from './display.js';
-import { levl_glyph } from './display.js';
+import{levl_glyph}from'./display.js';
 
 const TRUE = true, FALSE = false;
 
@@ -685,7 +685,7 @@ export function nhl_getmap(...args) {
         const t = {};
 
         /* FIXME: some should be boolean values */
-        nhl_add_table_entry_int(t, 'glyph', levl_glyph(loc));
+        nhl_add_table_entry_int(t,'glyph',levl_glyph(loc));
         nhl_add_table_entry_int(t, 'typ', loc.typ);
         nhl_add_table_entry_str(t, 'typ_name', _levltyp_to_name(loc.typ));
         nhl_add_table_entry_str(t, 'mapchr', splev_typ2chr(loc.typ));
@@ -1117,7 +1117,7 @@ export function get_table_boolean(t, name) {
     const ltyp = _luatype(v);
     if (ltyp === LUA_TSTRING) {
         ret = _checkoption(v, null, boolstr);
-        ret = ret === 0 || ret === 2 ? 1 : 0;
+        ret=ret===0||ret===2?1:0;
     } else if (ltyp === LUA_TBOOLEAN) {
         ret = _toboolean(v) ? 1 : 0;
     } else if (ltyp === LUA_TNUMBER) {
@@ -1694,15 +1694,16 @@ export async function nhl_gamestate(...args) {
         game.unweapon = unweapon_kept;
         /* memcpy(&u, gmst_ubak, sizeof u): in place, every holder of the hero
            record keeps pointing at it */
-        const youmonst_data = u.data;
+        const{data,mcham,m_ap_type,mappearance}=u;
         for (const k of Object.keys(u))
             if (!(k in gg.gmst_ubak)) delete u[k];
         Object.assign(u, _clone_data(gg.gmst_ubak));
         /* gy.youmonst (hence youmonst.data) is not part of `struct u`, so the
-           memcpy leaves it describing whatever form the hero took inside the
-           tutorial, even though u.umonnum is the role's again (C quirk: a hero
+           memcpy leaves it describing whatever form or disguise the hero took
+           inside the tutorial, even though u.umonnum is the role's again (C quirk: a hero
            who polymorphed in the tutorial keeps that form's speed on leaving). */
-        if (youmonst_data !== undefined) u.data = youmonst_data;
+        for(const[k,v]of Object.entries({data,mcham,m_ap_type,mappearance}))
+            if(v!==undefined)u[k]=v;
         /* C's rank() is computed from u.ulevel on every status redraw; this
            port caches the title in urole.rank.m, so refresh it after the
            in-place struct u restore changed u.ulevel */
@@ -2810,4 +2811,4 @@ export function nhlL_newstate(sbi, name) {
    function and ignore the package library entirely. */
 
 /*nhlua.js*/
-export { _clone_data };
+export{_clone_data};

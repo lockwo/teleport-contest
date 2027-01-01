@@ -35,7 +35,7 @@
 //   Undo conduct (UNDO.md "Undo conduct"): phase2.js step() counts a use in
 //     u.uconduct.reserved1 when a move is played over undone moves.
 
-import { game } from './gstate.js';
+import{game}from'./gstate.js';
 
 // ---------------------------------------------------------------- registration
 // Module-level state that outlives a command, registered by its module:
@@ -43,26 +43,26 @@ import { game } from './gstate.js';
 // where get() returns their values as an array and set(values) assigns them.
 // A variable given a `name` is also statics[name], for livesnap.js (FIELDS.md
 // 12.2: C's function statics a continuous restore keeps).
-const roots = [];
-export const statics = {};
-export function undo_roots(...objects) { roots.push(...objects); }
-class Vars { constructor(get, set) { this.get = get; this.set = set; } }
-export function undo_vars(get, set, name) {
-    roots.push(new Vars(get, set));
-    if (name) Object.defineProperty(statics, name, { get: () => get()[0], set: (v) => set([v]) });
+const roots=[];
+export const statics={};
+export function undo_roots(...objects){roots.push(...objects);}
+class Vars{constructor(get,set){this.get=get;this.set=set;}}
+export function undo_vars(get,set,name){
+    roots.push(new Vars(get,set));
+    if(name)Object.defineProperty(statics,name,{get:()=>get()[0],set:(v)=>set([v])});
 }
 // Derived state a module rebuilds from the restored game after every restore.
-const rebuilds = [];
-export function undo_rebuild(fn) { rebuilds.push(fn); }
+const rebuilds=[];
+export function undo_rebuild(fn){rebuilds.push(fn);}
 
 // The `undo` option (UNDO.md "The undo option"), on by default.
-export function undo_enabled() { return game.iflags?.undo !== false; }
+export function undo_enabled(){return game.iflags?.undo!==false;}
 
 // ---------------------------------------------------------------- #undo / #redo requests (UNDO.md "#undo and #redo", "Cancelling")
 // Only a session with a history reads these requests. Its first command
 // boundary opens the slot. A fresh game cannot inherit an interrupted undo.
-export function request_history(kind, count = undo_enabled() ? 1 : 0) {
-    if (game.historyRequest !== undefined) game.historyRequest = { kind, count };
+export function request_history(kind,count=undo_enabled()?1:0){
+    if(game.historyRequest!==undefined)game.historyRequest={kind,count};
     return 0;
 }
 
@@ -73,25 +73,25 @@ export function request_history(kind, count = undo_enabled() ? 1 : 0) {
 // faster than a WeakMap here; dropDepartedObjects() drops objects that left play.
 // The map is private to capture and restore, so clearing it drops every entry
 // without replacing shared snapshot contents.
-const lastSaved = new Map();
+const lastSaved=new Map();
 
-function markCurrent(c) {
-    if (c.cur) return;
-    const old = lastSaved.get(c.object);
-    if (old) old.cur = false;
-    c.cur = true;
-    lastSaved.set(c.object, c);
+function markCurrent(c){
+    if(c.cur)return;
+    const old=lastSaved.get(c.object);
+    if(old)old.cur=false;
+    c.cur=true;
+    lastSaved.set(c.object,c);
 }
 
-function sameList(a, b) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+function sameList(a,b){
+    if(a.length!==b.length)return false;
+    for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;
     return true;
 }
 // Keep typed buffer reads out of the hot loop for ordinary arrays.
-function sameTyped(a, b) {
-    if (a.length !== b.length) return false;
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+function sameTyped(a,b){
+    if(a.length!==b.length)return false;
+    for(let i=0;i<a.length;i++)if(a[i]!==b[i])return false;
     return true;
 }
 
@@ -100,190 +100,190 @@ function sameTyped(a, b) {
 // objects among them (and a Map's keys), which a capture visits next.
 // game.extensions is the loaded module runtime (namespaces, frozen
 // declarations); its saved part is game.moduleState.
-const NONE = [];
-const isRef = (v) => typeof v === 'object' && v !== null && v !== game.storage && v !== game.extensions;
+const NONE=[];
+const isRef=(v)=>typeof v==='object'&&v!==null&&v!==game.storage&&v!==game.extensions;
 // The keys and refs of `old`, o's previous contents, are shared when equal.
-function readContents(o, old) {
-    let keys = null, vals, refs = NONE;
-    if (Array.isArray(o) || ArrayBuffer.isView(o)) vals = o.slice();
-    else if (o instanceof Vars) vals = o.get();
-    else if (o instanceof Set) vals = [...o];
-    else if (o instanceof Map) { keys = [...o.keys()]; vals = [...o.values()]; refs = keys.filter(isRef); }
-    else { keys = Object.keys(o); vals = Object.values(o); }
-    if (refs.length) {
-        for (const value of vals) if (isRef(value)) refs.push(value);
-    } else if (!ArrayBuffer.isView(o)) refs = vals.filter(isRef);
-    if (old?.keys && sameList(old.keys, keys)) keys = old.keys;
-    if (!refs.length) refs = NONE;
-    else if (old && sameList(old.refs, refs)) refs = old.refs;
-    return { object: o, keys, vals, refs, mark: 0, cur: true };
+function readContents(o,old){
+    let keys=null,vals,refs=NONE;
+    if(Array.isArray(o)||ArrayBuffer.isView(o))vals=o.slice();
+    else if(o instanceof Vars)vals=o.get();
+    else if(o instanceof Set)vals=[...o];
+    else if(o instanceof Map){keys=[...o.keys()];vals=[...o.values()];refs=keys.filter(isRef);}
+    else{keys=Object.keys(o);vals=Object.values(o);}
+    if(refs.length){
+        for(const value of vals)if(isRef(value))refs.push(value);
+    }else if(!ArrayBuffer.isView(o))refs=vals.filter(isRef);
+    if(old?.keys&&sameList(old.keys,keys))keys=old.keys;
+    if(!refs.length)refs=NONE;
+    else if(old&&sameList(old.refs,refs))refs=old.refs;
+    return{object:o,keys,vals,refs,mark:0,cur:true};
 }
 
-function sameKeys(o, keys) {
-    let i = 0;
-    for (const key in o) {
-        if (key !== keys[i]) {
-            if (Object.hasOwn(o, key)) return false;
+function sameKeys(o,keys){
+    let i=0;
+    for(const key in o){
+        if(key!==keys[i]){
+            if(Object.hasOwn(o,key))return false;
             break;
         }
         i++;
     }
     // Own keys come first. If the last match is own, the earlier matches are too.
-    return i === keys.length && (!i || Object.hasOwn(o, keys[i - 1]));
+    return i===keys.length&&(!i||Object.hasOwn(o,keys[i-1]));
 }
 
 // Whether o still has the contents c. Only Maps and ordinary objects save keys.
-function unchanged(o, { keys, vals }) {
-    if (keys) {
-        if (o instanceof Map) return sameList([...o.values()], vals) && sameList([...o.keys()], keys);
-        return sameList(Object.values(o), vals) && sameKeys(o, keys);
+function unchanged(o,{keys,vals}){
+    if(keys){
+        if(o instanceof Map)return sameList([...o.values()],vals)&&sameList([...o.keys()],keys);
+        return sameList(Object.values(o),vals)&&sameKeys(o,keys);
     }
-    if (Array.isArray(o)) return sameList(o, vals);
-    if (ArrayBuffer.isView(o)) return sameTyped(o, vals);
-    return sameList(o instanceof Vars ? o.get() : [...o], vals);
+    if(Array.isArray(o))return sameList(o,vals);
+    if(ArrayBuffer.isView(o))return sameTyped(o,vals);
+    return sameList(o instanceof Vars?o.get():[...o],vals);
 }
 
 // The snapshot is its own breadth-first queue. A saved version points to
 // the live object, so an unchanged version costs one reference per move.
-function snapshotReachableObjects(start, mark, hint, seen, stop) {
-    const part = [];
-    let stopped = NONE;
-    function capture(o) {
-        let c = hint[part.length];
-        if (c?.object !== o || !c.cur) c = lastSaved.get(o);
-        if (c?.mark === mark) return;
-        if (!c || c.mark !== seen && !unchanged(o, c)) {
-            if (c) c.cur = false;
-            lastSaved.set(o, c = readContents(o, c));
+function snapshotReachableObjects(start,mark,hint,seen,stop){
+    const part=[];
+    let stopped=NONE;
+    function capture(o){
+        let c=hint[part.length];
+        if(c?.object!==o||!c.cur)c=lastSaved.get(o);
+        if(c?.mark===mark)return;
+        if(!c||c.mark!==seen&&!unchanged(o,c)){
+            if(c)c.cur=false;
+            lastSaved.set(o,c=readContents(o,c));
         }
-        c.mark = mark;
+        c.mark=mark;
         part.push(c);
     }
-    for (const o of start) capture(o);
-    for (const c of part) {
-        if (c.object === stop) stopped = c.refs;
-        else for (const ref of c.refs) capture(ref);
+    for(const o of start)capture(o);
+    for(const c of part){
+        if(c.object===stop)stopped=c.refs;
+        else for(const ref of c.refs)capture(ref);
     }
-    return { part, stopped };
+    return{part,stopped};
 }
 
 // First the live game, then one segment per saved floor. A segment can
 // change through shared objects in live play or via undo_levels_changed().
 // Only the live segment from the last snapshot is used as a queue hint.
-let captures = 0, lastSnapshot = NONE, segments = new Map();
-export function undo_levels_changed() { segments.clear(); }
-function segmentIsCurrent(seg) {
-    for (const c of seg) if (!c.cur) return false;
+let captures=0,lastSnapshot=NONE,segments=new Map();
+export function undo_levels_changed(){segments.clear();}
+function segmentIsCurrent(seg){
+    for(const c of seg)if(!c.cur)return false;
     return true;
 }
-function captureSnapshot() {
-    const mark = ++captures;
-    const { part, stopped } = snapshotReachableObjects([game, ...roots], mark, lastSnapshot, mark, game._level_store);
-    const snap = [part], segs = new Map();
-    for (const entry of stopped) {
-        let seg = segments.get(entry);
-        if (!seg || !segmentIsCurrent(seg)) seg = snapshotReachableObjects([entry], ++captures, seg ?? NONE, mark, null).part;
-        segs.set(entry, seg);
+function captureSnapshot(){
+    const mark=++captures;
+    const{part,stopped}=snapshotReachableObjects([game,...roots],mark,lastSnapshot,mark,game._level_store);
+    const snap=[part],segs=new Map();
+    for(const entry of stopped){
+        let seg=segments.get(entry);
+        if(!seg||!segmentIsCurrent(seg))seg=snapshotReachableObjects([entry],++captures,seg??NONE,mark,null).part;
+        segs.set(entry,seg);
         snap.push(seg);
     }
-    segments = segs;
+    segments=segs;
     dropDepartedObjects(snap);
-    lastSnapshot = part;
+    lastSnapshot=part;
     return snap;
 }
 
 // Drop departed objects once they are over a fifth of lastSaved.
-function dropDepartedObjects(snap) {
-    if (4 * lastSaved.size <= 5 * snap.reduce((n, part) => n + part.length, 0)) return;
-    for (const c of lastSaved.values()) c.cur = false;
+function dropDepartedObjects(snap){
+    if(4*lastSaved.size<=5*snap.reduce((n,part)=>n+part.length,0))return;
+    for(const c of lastSaved.values())c.cur=false;
     lastSaved.clear();
-    for (const part of snap) for (const c of part) markCurrent(c);
+    for(const part of snap)for(const c of part)markCurrent(c);
 }
 
-function restoreContents(o, { keys, vals }) {
-    if (o instanceof Vars || ArrayBuffer.isView(o)) o.set(vals);
-    else if (Array.isArray(o)) {
-        o.length = 0;   // forEach skips holes, so a sparse array stays sparse
-        vals.forEach((v, i) => { o[i] = v; });
-        o.length = vals.length;
-    } else if (o instanceof Set) {
+function restoreContents(o,{keys,vals}){
+    if(o instanceof Vars||ArrayBuffer.isView(o))o.set(vals);
+    else if(Array.isArray(o)){
+        o.length=0;   // forEach skips holes, so a sparse array stays sparse
+        vals.forEach((v,i)=>{o[i]=v;});
+        o.length=vals.length;
+    }else if(o instanceof Set){
         o.clear();
-        for (const v of vals) o.add(v);
-    } else if (o instanceof Map) {
+        for(const v of vals)o.add(v);
+    }else if(o instanceof Map){
         o.clear();
-        for (let i = 0; i < keys.length; i++) o.set(keys[i], vals[i]);
-    } else {
+        for(let i=0;i<keys.length;i++)o.set(keys[i],vals[i]);
+    }else{
         // Different keys: rebuild, so key order (which iteration sees) is
         // the saved one.
-        if (!sameKeys(o, keys)) for (const k of Object.keys(o)) delete o[k];
-        for (let i = 0; i < keys.length; i++) o[keys[i]] = vals[i];
+        if(!sameKeys(o,keys))for(const k of Object.keys(o))delete o[k];
+        for(let i=0;i<keys.length;i++)o[keys[i]]=vals[i];
     }
 }
 
 // Write back only the objects that differ from the snapshot; a stored
 // level's segment whose contents are all current is already in place.
-function restoreSnapshot(snap) {
+function restoreSnapshot(snap){
     segments.clear();
-    for (const part of snap) {
-        if (part !== snap[0]) {
-            segments.set(part[0].object, part);
-            if (segmentIsCurrent(part)) continue;
+    for(const part of snap){
+        if(part!==snap[0]){
+            segments.set(part[0].object,part);
+            if(segmentIsCurrent(part))continue;
         }
-        for (const c of part) {
-            if (!unchanged(c.object, c)) restoreContents(c.object, c);
+        for(const c of part){
+            if(!unchanged(c.object,c))restoreContents(c.object,c);
             markCurrent(c);
         }
     }
-    for (const fn of rebuilds) fn();
-    lastSnapshot = snap[0];
+    for(const fn of rebuilds)fn();
+    lastSnapshot=snap[0];
 }
 
-const historyPoint = (obs, bones) => ({ turn: obs.turn, screen: obs.screen, snap: captureSnapshot(), bones });
+const historyPoint=(obs,bones)=>({turn:obs.turn,screen:obs.screen,snap:captureSnapshot(),bones});
 
 // ---------------------------------------------------------------- history (UNDO.md "Moves", "Retention", "Redo and branching")
 // History points from the oldest kept boundary to the newest; `at` is the
 // current one.  At most `historyLimit` moves are kept behind it (UNDO.md
 // "Retention"), and the points ahead of it are undone moves waiting to be
 // redone.
-export class History {
-    constructor(historyLimit) {
-        this.historyLimit = historyLimit;
-        this.points = [];
-        this.at = -1;
+export class History{
+    constructor(historyLimit){
+        this.historyLimit=historyLimit;
+        this.points=[];
+        this.at=-1;
         // a new game shares nothing with the last one
         lastSaved.clear();
-        lastSnapshot = NONE;
+        lastSnapshot=NONE;
         segments.clear();
     }
 
-    get waitingMoves() { return this.points.length - 1 - this.at; }
+    get waitingMoves(){return this.points.length-1-this.at;}
 
     // A move ended at this boundary: it discards the moves waiting to be redone.
-    push(obs) {
-        this.points.length = this.at + 1;
-        const bones = game.unlinkedBones;
-        if (bones) delete game.unlinkedBones;
-        this.points.push(historyPoint(obs, bones));
-        if (this.points.length > this.historyLimit + 1) {
+    push(obs){
+        this.points.length=this.at+1;
+        const bones=game.unlinkedBones;
+        if(bones)delete game.unlinkedBones;
+        this.points.push(historyPoint(obs,bones));
+        if(this.points.length>this.historyLimit+1){
             this.points.shift();
-            this.points[0].bones = null;
+            this.points[0].bones=null;
         }
-        this.at = this.points.length - 1;
+        this.at=this.points.length-1;
     }
 
     // A cancelled extended command joins the previous move (UNDO.md "Cancelling").
-    replace(obs) { this.points[this.at] = historyPoint(obs, this.points[this.at].bones); }
+    replace(obs){this.points[this.at]=historyPoint(obs,this.points[this.at].bones);}
 
     // Undo n moves (redo when negative), as far as possible, and return the
     // boundary's observation exactly as originally shown.
-    go(n) {
-        const target = Math.max(0, Math.min(this.points.length - 1, this.at - n));
-        while (this.at > target)
-            for (const [key, blob] of this.points[this.at--].bones ?? NONE) game.storage.setItem(key, blob);
-        while (this.at < target)
-            for (const [key] of this.points[++this.at].bones ?? NONE) game.storage.removeItem(key);
-        const { turn, screen, snap } = this.points[this.at];
+    go(n){
+        const target=Math.max(0,Math.min(this.points.length-1,this.at-n));
+        while(this.at>target)
+            for(const[key,blob]of this.points[this.at--].bones??NONE)game.storage.setItem(key,blob);
+        while(this.at<target)
+            for(const[key]of this.points[++this.at].bones??NONE)game.storage.removeItem(key);
+        const{turn,screen,snap}=this.points[this.at];
         restoreSnapshot(snap);
-        return { phase: 'command', turn, screen, rng: [], animationFrames: [] };
+        return{phase:'command',turn,screen,rng:[],animationFrames:[]};
     }
 }

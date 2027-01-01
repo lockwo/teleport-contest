@@ -34,7 +34,7 @@ import { create_maze, walkfrom, mz, reset_maze_bounds, mkportal, makemaz, mazexy
          pick_vibrasquare_location,
          check_ransacked, stolen_booty, gr as mm_gr } from './mkmaze.js';
 import { is_pool_or_lava, G_UNIQ, G_EXTINCT, G_GONE } from './const.js';
-import { setgemprobs } from './o_init.js';
+import{setgemprobs}from'./o_init.js';
 import {
     selection_new, selection_clone, selection_clear, selection_setpoint,
     selection_getpoint, selection_getbounds, selection_iterate,
@@ -391,7 +391,7 @@ function clear_level_structures() {
     const g = game;
     g.fmon = null;
     g.level = new GameMap();
-    g.level.shkready = false;
+    g.level.shkready=false;
     g.level.nroom = 0;
     g.level.nsubroom = 0;
     g.level.subrooms = [];
@@ -475,7 +475,7 @@ async function makelevel() {
     // fall through to the regular generator (their sessions diverge earlier
     // anyway, so this cannot regress them).
     const slev = Is_special(g.u?.uz);
-    if (slev && game.extensions?.builders.has(slev.proto)) {
+    if(slev&&game.extensions?.builders.has(slev.proto)){
         await load_special(slev.proto);
         return;
     }
@@ -2348,11 +2348,11 @@ function shrine_pos(roomno) {
     delta = troom.hy - troom.ly;
     by = troom.ly + Math.trunc(delta / 2);
     if ((delta % 2) && rn2(2)) by++;
-    const pos = { x: bx, y: by };
+    const pos={x:bx,y:by};
     /* mkroom.c:597 (0f0e7c99b): irregular room or the location is blocked */
-    const loc = g.level.at(bx, by);
-    if (roomno !== loc.roomno || ![ROOM, ICE, CLOUD].includes(loc.typ))
-        somexyspace(troom, pos);
+    const loc=g.level.at(bx,by);
+    if(roomno!==loc.roomno||![ROOM,ICE,CLOUD].includes(loc.typ))
+        somexyspace(troom,pos);
     return pos;
 }
 
@@ -2531,7 +2531,7 @@ function sort_rooms() {
             oldToNew[g.level.rooms[i].roomnoidx] = i;
             /* C keeps roomnoidx as the creation index; this port renumbers
                it, so the creation index stays in roomnoidx_c */
-            g.level.rooms[i].roomnoidx_c ??= g.level.rooms[i].roomnoidx;
+            g.level.rooms[i].roomnoidx_c??=g.level.rooms[i].roomnoidx;
             g.level.rooms[i].roomnoidx = i;
         }
     }
@@ -4024,7 +4024,7 @@ function mtown1_object_random(otyp) {
 function mtown1_corpse_random(montype) {
     const c = bigrm_get_location_dry();
     const otmp = splev_table_spe(mksobj_at(CORPSE, c.x, c.y, true, true));
-    splev_table_spe(otmp, { montype }); // the gender in the name
+    splev_table_spe(otmp,{montype}); // the gender in the name
     const pmidx = name_to_pmidx(montype);
     if (pmidx >= 0) set_corpsenm(otmp, pmidx);
     return splev_finish_object(otmp);
@@ -4953,7 +4953,7 @@ function hf_rnd_hell_prefab(coldhell) {
 // implicit BOOL_RANDOM). "noflip" only clears coder->allow_flips.
 function hf_style_prologue(...flags) {
     // des.level_init(): sel_set_ter() then records ICE's icedpool (sp_lev.c:4654).
-    sp_lev_state().splev_init_present = true;
+    sp_lev_state().splev_init_present=true;
     hf_lvlfill_solid(STONE, 0);
     const lf = game.level.flags;
     for (const f of flags) {
@@ -6279,7 +6279,7 @@ async function makemaz_oracle() {
                 // inside the delphi on the first try where C rejects it and
                 // re-rolls somex/somey (elf-wiz Dlvl 5, step 205).
                 topologize(delphi);
-                delphi.needfill = FILL_NORMAL;      // lspo_room: filled defaults to 1
+                delphi.needfill=FILL_NORMAL;      // lspo_room: filled defaults to 1
             }
             room1.irregular = true;                 // parent made irregular
             if (oksub) {
@@ -6837,8 +6837,8 @@ function find_okay_roompos(croom, crd) {
 // tree; anything sp_lev.js can import without cycling is imported directly
 // there instead of going through EXT.
 bind_sp_lev_externs({ topologize, mkstairs, add_door, stairway_add, count_level_features,
-    set_wall_state, pick_vibrasquare_location,
-    induced_align, wallification, mktrap,
+    set_wall_state,pick_vibrasquare_location,
+    induced_align,wallification,mktrap,
     // sp_lev.c:1985 create_monster(): `PM_ARCHEOLOGIST <= id <= PM_WIZARD` -> mk_mplayer(pm, x, y, FALSE)
     mk_mplayer: (pm, x, y, special) => mk_mplayer(pm, x, y, special, { mongets: mongets_pub }) });
 
@@ -6910,7 +6910,7 @@ function mktrap_victim(trap) {
     // C ref: mklev.c — the corpse is placed at (x,y) (mksobj_at via mkcorpstat)
     // and aged past INEDIBLE_AGE so it can't be safely eaten.
     otmp = mkcorpstat(CORPSE, null, victim_mnum, x, y, 8); // CORPSTAT_INIT
-    if (otmp) otmp.age = (otmp.age || 0) - (INEDIBLE_AGE + 1);
+    if(otmp)otmp.age=(otmp.age||0)-(INEDIBLE_AGE+1);
 }
 
 // C ref: invent.c sobj_at(BOULDER, x, y) — mktrap()'s pit/hole placement test.
@@ -7011,7 +7011,7 @@ export async function makelevel_fill_and_mineralize() {
         } finally {
             game._full_mon_gen = was_full;
         }
-        game.level.shkready = true;
+        game.level.shkready=true;
         // C ref: mklev.c:1420 themerooms_post_level_generate() — run the
         // queued themeroom postprocess handlers (e.g. Teleportation hub's
         // deferred teleport traps) after the per-room fill loops.
@@ -8071,7 +8071,7 @@ export async function mkinvpos(x, y, dist) {
 
     /* fake out saved state */
     lev.seenv = 0;
-    lev.flags = 0;
+    lev.flags=0;
     if (dist < 6)
         lev.lit = true;
     lev.waslit = true;
@@ -8133,4 +8133,4 @@ export async function mkinvpos(x, y, dist) {
        object on it */
     newsym(x, y);
 }
-export { induced_align, bound_digging };
+export{induced_align,bound_digging};

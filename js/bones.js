@@ -40,11 +40,11 @@ import { msound_of, MS_LEADER, MS_NEMESIS, mflags2_of, is_undead_flag,
          M2_GREEDY, M2_JEWELS, M2_COLLECT, M2_MAGIC } from './monflags_data.js';
 import { can_carry, DEADMONSTER } from './mon.js';
 import { is_armed } from './monattk_data.js';
-import { delete_contents } from './shk.js';
-import { fobj, obj_attach_mid, NATIVE_OBJECT_COUNT, SLIME_MOLD } from './mkobj.js';
-import { NUMMONS } from './disprng.js';
-import { fruitadd } from './options.js';
-import { rest_engravings_fixup, reset_oattached_mids } from './restore.js';
+import{delete_contents}from'./shk.js';
+import{fobj,obj_attach_mid,NATIVE_OBJECT_COUNT,SLIME_MOLD}from'./mkobj.js';
+import{NUMMONS}from'./disprng.js';
+import{fruitadd}from'./options.js';
+import{rest_engravings_fixup,reset_oattached_mids}from'./restore.js';
 
 // ── small accessors that mirror the C globals/macros bones.c relies on ──
 
@@ -220,7 +220,7 @@ export async function getbones() {
     // Mid-game level changes already have a tty backing and must retain it.
     const atStartup = game.moves === 0;
     if (atStartup) game._screenBlank = true;
-    if (atStartup) game._statusClsBlank = true;
+    if(atStartup)game._statusClsBlank=true;
     try {
         const { y_n } = await import('./display.js');
 
@@ -257,7 +257,7 @@ export async function getbones() {
             storage.removeItem(key);
         }
         // undo puts a removed bones file back (undo.js History)
-        if (storage.getItem(key) === null) (game.unlinkedBones ??= []).push([key, blob]);
+        if(storage.getItem(key)===null)(game.unlinkedBones??=[]).push([key,blob]);
 
         // Commit the graft LAST (after both prompts) so the display kept showing
         // the departing level throughout — C's getlev swaps levl[][] here but the
@@ -292,7 +292,7 @@ export async function getbones() {
             const was_mklev = game.in_mklev;
             game.in_mklev = true;
             for (const m of [...(game.level.monsters || [])].reverse()) {
-                m.movement = 0; // restore.c getlev() ghostly
+                m.movement=0; // restore.c getlev() ghostly
                 const ptr = m.data || monster_by_pmidx(m.mnum);
                 if (!ptr) continue;
                 if (!m.isshk) {
@@ -325,7 +325,7 @@ export async function getbones() {
         await bones_ghostly_fixup();
         // restore.c:1301-1304: reset_oattached_mids(ghostly), clear_id_mapping()
         reset_oattached_mids(true);
-        game.id_map = null;
+        game.id_map=null;
 
         // C ref: bones.c getbones(): a bones monster whose species is extinct or
         // genocided here carries the DEFUNCT_MONSTER cookie (restore.c getlev
@@ -468,9 +468,9 @@ async function bones_getlev(blob) {
             };
             for (const o of level.objects || []) shift(o, false);
             for (const o of level.buriedobjlist || []) shift(o, false);
-            for (const m of level.monsters || []) {
+            for(const m of level.monsters||[]){
                 /* restore.c:355-356 relative_time_to_moves() */
-                if (m.edog) { m.edog.droptime += elapsed; m.edog.hungrytime += elapsed; }
+                if(m.edog){m.edog.droptime+=elapsed;m.edog.hungrytime+=elapsed;}
                 for (const o of m.minvent || []) shift(o, false);
             }
             for (const lt of level.level_timers || []) lt.when += elapsed;
@@ -488,15 +488,15 @@ async function bones_getlev(blob) {
     // reset_oattached_mids() and the region mids: getlev() reads fmon (each
     // monster, then its minvent) before fobj and buriedobjlist; a container
     // precedes its contents.
-    const ids = game.id_map = new Map();
+    const ids=game.id_map=new Map();
     const stamp_obj = (o) => {
         if (!o) return;
-        ids.set(o.o_id, o.o_id = next_ident());
+        ids.set(o.o_id,o.o_id=next_ident());
         // C ref: restore.c ghostfruit(): the dead hero's fruit keeps its name under an id of this game
-        if (o.otyp === SLIME_MOLD) {
-            let oldfruit = bundle.ffruit;
-            while (oldfruit && oldfruit.fid !== o.spe) oldfruit = oldfruit.nextf;
-            if (oldfruit) o.spe = fruitadd(oldfruit.fname, null, false);
+        if(o.otyp===SLIME_MOLD){
+            let oldfruit=bundle.ffruit;
+            while(oldfruit&&oldfruit.fid!==o.spe)oldfruit=oldfruit.nextf;
+            if(oldfruit)o.spe=fruitadd(oldfruit.fname,null,false);
         }
         if (Array.isArray(o.cobj)) for (const c of o.cobj) stamp_obj(c);
     };
@@ -506,7 +506,7 @@ async function bones_getlev(blob) {
     const { propagate, monster_by_pmidx: monster_by_pmidx_b } = await import('./makemon.js');
     const { sanitize_name: sanitize_name_b } = await import('./engrave.js');
     for (const m of chain_order) {
-        ids.set(m.m_id, m.m_id = next_ident());
+        ids.set(m.m_id,m.m_id=next_ident());
         // C ref: restore.c getlev(): `if (propagate(mndx, TRUE, ghostly) == 0)
         // mtmp->mhpmax = DEFUNCT_MONSTER` -- cookie to trigger purge in getbones().
         const mdat = m.data || monster_by_pmidx_b(m.mnum);
@@ -517,7 +517,7 @@ async function bones_getlev(blob) {
         if (has_mgivenname(m)) setMGIVENNAME(m, sanitize_name_b(MGIVENNAME(m)));
         if (Array.isArray(m.minvent)) for (const o of m.minvent) stamp_obj(o);
     }
-    for (const o of fobj(level)) stamp_obj(o);
+    for(const o of fobj(level))stamp_obj(o);
     // C ref: restore.c getlev() -> restore_buried_uchain()/buriedobjlist chain.
     for (const o of level.buriedobjlist || []) stamp_obj(o);
 
@@ -590,11 +590,11 @@ export function can_make_bones() {
     if (!bones_enabled()) return false;       // C: if (!flags.bones) return FALSE;
     // No bones with a module's types, which are numbered after the native ones.
     // set_mon_data() keeps mnum equal to data's index, and every list is an array
-    const customType = thing => thing && (thing.otyp >= NATIVE_OBJECT_COUNT
-        || [thing.corpsenm, thing.mnum, thing.cham].some(species => species >= NUMMONS)
-        || [thing.oextra?.omonst, thing.cobj, thing.minvent].flat().some(customType));
-    if ([game.invent, game.level.objects, game.level.buriedobjlist].flat().some(customType)
-        || game.level.monsters.some(m => !DEADMONSTER(m) && customType(m))) return false;
+    const customType=thing=>thing&&(thing.otyp>=NATIVE_OBJECT_COUNT
+        ||[thing.corpsenm,thing.mnum,thing.cham].some(species=>species>=NUMMONS)
+        ||[thing.oextra?.omonst,thing.cobj,thing.minvent].flat().some(customType));
+    if([game.invent,game.level.objects,game.level.buriedobjlist].flat().some(customType)
+        ||game.level.monsters.some(m=>!DEADMONSTER(m)&&customType(m)))return false;
     const uz = game.u?.uz;
 
     // C: if (ledger_no(&u.uz) <= 0 || ledger_no(&u.uz) > maxledgerno())
@@ -679,7 +679,7 @@ export async function drop_upon_death(mtmp, cont, x, y, hooks = {}) {
     // iterate a snapshot since the C loop extracts each item from gi.invent
     for (const otmp of [...inv]) {
         hooks.extract?.(otmp);                                 // C: obj_extract_self(otmp)
-        otmp.pickup_prev = 0;                                  // -> freeinv() (invent.c:1406)
+        otmp.pickup_prev=0;                                  // -> freeinv() (invent.c:1406)
         /* C: when turning into green slime all gear remains held; other
            "arise from the dead" types aren't holding equipment. */
         if (!mtmp || is_undead_flag(mtmp.data))
@@ -826,7 +826,7 @@ export async function savebones(how = 0, corpse = null) {
                 // rn2(100) per carried item before the monster is detached.
                 /* iter_mons(): fmon newest-first, skipping DEADMONSTER and mon_offmap */
                 for (const m of [...mons_list].reverse())
-                    if (!DEADMONSTER(m) && !mon_offmap(m)
+                    if(!DEADMONSTER(m)&&!mon_offmap(m)
                         && await remove_mon_from_bones(m, PM_MEDUSA, PM_VLAD, PM_ORACLE)) {
                         await mongone(m);
                         const i = mons_list.indexOf(m);
@@ -915,7 +915,7 @@ export async function savebones(how = 0, corpse = null) {
                 mongets(mtmp, MUMMY_WRAPPING);
             (await import('./worn.js')).m_dowear(mtmp, true);
         } else if (corpse) {
-            obj_attach_mid(corpse, mtmp.m_id);
+            obj_attach_mid(corpse,mtmp.m_id);
         }
         } /* !LEAVESTATUE */
         if (mtmp) {
@@ -1011,7 +1011,7 @@ export async function savebones(how = 0, corpse = null) {
                     loc.waslit = 0;
                     loc.glyph_symidx = -1;
                     loc.remembered_glyph = undefined;
-                    loc.glyph = undefined;
+                    loc.glyph=undefined;
                     loc.disp_ch = ' ';
                     loc.disp_warning = false;
                     loc.disp_monster = false;
@@ -1078,7 +1078,7 @@ export async function savebones(how = 0, corpse = null) {
             updest: g.updest, dndest: g.dndest,
             exclusion_zones: g.exclusion_zones, lastseentyp: g.lastseentyp,
             billobjs: g.billobjs, regions: g.regions, regionTimestamp: g.moves ?? 0,
-            ffruit: g.ffruit,
+            ffruit:g.ffruit,
         }));
     } catch { /* bones write is best-effort; never break the death sequence */ }
 }

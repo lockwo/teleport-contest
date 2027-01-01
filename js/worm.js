@@ -32,7 +32,7 @@ const XDIR = [-1, -1, 0, 1, 1, 1, 0, -1];
 const YDIR = [0, -1, -1, -1, 0, 1, 1, 1];
 const N_DIRS = 8;
 
-export function worm_state(lev = game.level) {
+export function worm_state(lev=game.level){
     if (!lev) return null;
     if (!lev.wtails) {
         lev.wtails = new Array(MAX_NUM_WORMS).fill(null);

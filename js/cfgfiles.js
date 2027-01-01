@@ -216,7 +216,7 @@ export async function do_write_config_file() {
     const { game } = await import('./gstate.js');
     const { vfsWriteFile } = await import('./storage.js');
     const { all_options_strbuf } = await import('./options.js');
-    const name = (await import('./options.js')).configfile();
+    const name=(await import('./options.js')).configfile();
     if (((game.flags?.suppress_alert) | 0) < ((3 << 24) | (7 << 16))) {
         await pline('Warning: saveoptions is highly experimental!');
         await pline('Some settings are not saved!');

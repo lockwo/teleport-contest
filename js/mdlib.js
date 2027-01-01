@@ -26,17 +26,17 @@
 /* include/patchlevel.h */
 export const VERSION_MAJOR = 5;
 export const VERSION_MINOR = 0;
-export const PATCHLEVEL = 1;
+export const PATCHLEVEL=1;
 export const EDITLEVEL = 0;
 export const NH_STATUS_RELEASED = 0, NH_STATUS_WIP = 1, NH_STATUS_BETA = 2,
              NH_STATUS_POSTRELEASE = 3;
-export const NH_DEVEL_STATUS = NH_STATUS_WIP;
+export const NH_DEVEL_STATUS=NH_STATUS_WIP;
 /* include/patchlevel.h:72 */
-const VERSION_COMPATIBILITY = 0x05000000;
+const VERSION_COMPATIBILITY=0x05000000;
 
 /* include/global.h — nethack-c/patches/009-port-name.patch pins
    #define PORT_ID "Teleport".  PORT_SUB_ID is not defined. */
-const PORT_ID = 'Teleport';
+const PORT_ID='Teleport';
 const PORT_SUB_ID = null;
 
 /* src/hacklib.c datamodel(0) for short=2 int=4 long=8 longlong=8 ptr=8, which
@@ -78,7 +78,7 @@ const HAVE_AMIGA_WBENCH = false;
 const HAVE_ANSI_DEFAULT = false;
 const HAVE_TTY_TILES_ESCCODES = false;
 const HAVE_LIFE = false;
-const HAVE_COMPRESS = false;            /* config.h: disabled for recording */
+const HAVE_COMPRESS=false;            /* config.h: disabled for recording */
 const HAVE_ZLIB_COMP = false;
 const HAVE_DLB = false;
 const HAVE_VERSION_IN_DLB_FILENAME = false;
@@ -100,7 +100,7 @@ const HAVE_NEWS = true;
 const HAVE_OVERLAY = false;
 const HAVE_UNIX = true, HAVE_DEF_PAGER = false;
 const HAVE_USE_ISAAC64 = true;
-const DEV_RANDOM = '/dev/urandom';      /* Phase II reference Linux build */
+const DEV_RANDOM='/dev/urandom';      /* Phase II reference Linux build */
 const HAVE_WIN32 = false, HAVE_RANDOM = false;
 const HAVE_SELECTSAVED = true;
 const HAVE_SCORE_ON_BOTL = false;

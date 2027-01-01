@@ -179,10 +179,10 @@ export function some_mon_nam(mtmp) {
 export function Monnam(mtmp) { return upstart(mon_nam(mtmp)); }
 export function noit_Monnam(mtmp) { return upstart(noit_mon_nam(mtmp)); }
 // do_name.c noit_or_your_Monnam() (f11b65c68): "The" even on a just-tamed pet
-export function noit_or_your_Monnam(mtmp) {
-    return upstart(x_monnam(mtmp, ARTICLE_THE, null,
+export function noit_or_your_Monnam(mtmp){
+    return upstart(x_monnam(mtmp,ARTICLE_THE,null,
                             has_mgivenname(mtmp) ? (SUPPRESS_SADDLE | SUPPRESS_IT)
-                                                 : SUPPRESS_IT, false));
+                                                 :SUPPRESS_IT,false));
 }
 export function Some_Monnam(mtmp) { return upstart(some_mon_nam(mtmp)); }
 // "a dog" rather than "Fido", honoring hallucination and visibility
@@ -530,7 +530,7 @@ export async function do_mgivenname() {
 // C ref: hack.h isok(x, y).
 function isok_dn(x, y) { return x >= 1 && x <= 79 && y >= 0 && y <= 20; }
 // C ref: monst.h M_AP_TYPE(mon).
-function M_AP_TYPE_dn(mon) { return mon?.m_ap_type & 7; }
+function M_AP_TYPE_dn(mon){return mon?.m_ap_type&7;}
 
 // ── hallucination generators ──
 // C ref: do_name.c:1441 hcolors[] — 71 entries; SIZE() is the modulus of the

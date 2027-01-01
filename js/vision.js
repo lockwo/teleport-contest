@@ -4,8 +4,8 @@
 // Contestants should port the full vision.c for complete parity.
 
 import { game, hooks } from './gstate.js';
-import { register_process_static } from './gstate.js';
-import { undo_roots } from './undo.js';
+import{register_process_static}from'./gstate.js';
+import{undo_roots}from'./undo.js';
 import {
     COLNO, ROWNO, DOOR, SDOOR, POOL, ROOMOFFSET, isok,
     D_CLOSED, D_LOCKED, D_TRAPPED,
@@ -74,7 +74,7 @@ const circle_start = [0, 1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 66, 78, 91, 105, 1
 const viz_clear = Array.from({ length: ROWNO }, () => new Int8Array(COLNO));
 const left_ptrs = Array.from({ length: ROWNO }, () => new Int16Array(COLNO));
 const right_ptrs = Array.from({ length: ROWNO }, () => new Int16Array(COLNO));
-undo_roots(viz_clear, left_ptrs, right_ptrs);
+undo_roots(viz_clear,left_ptrs,right_ptrs);
 
 // Double-buffered COULD_SEE bitmap
 const cs_buf0 = Array.from({ length: ROWNO }, () => new Uint8Array(COLNO));
@@ -233,7 +233,7 @@ export function vision_reset() {
     game._viz_rmax = null;
     // vision.c vision_reset(): request fresh sight even when docrt_flags()
     // takes the underwater shortcut and skips its usual vision_recalc().
-    game.vision_full_recalc = 1;
+    game.vision_full_recalc=1;
 }
 
 // C ref: vision.c dig_point(row, col) — incrementally make a single point
@@ -809,7 +809,7 @@ export function vision_recalc(control = 0) {
 
             // Night vision: adjacent cells always IN_SIGHT, from column 1
             // (vision.c:687 start = max(1, u.ux - ranges[dy]))
-            if (col) {
+            if(col){
                 if (Math.abs(col - ux) <= 1 && Math.abs(row - uy) <= 1) {
                     next[row][col] |= IN_SIGHT;
                     continue;

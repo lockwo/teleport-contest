@@ -577,7 +577,7 @@ function throws_rocks_std(ptr) { return throws_rocks_flag(ptr); }
 function steed_place_monster(mon, x, y) {
     mon.mridden = false;
     mon.mx = x; mon.my = y;
-    mon.mstate &= ~MON_OFF_MAP_BITS;
+    mon.mstate&=~MON_OFF_MAP_BITS;
     const list = game.level?.monsters;
     if (list && !list.includes(mon)) list.push(mon);
 }

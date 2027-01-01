@@ -3,8 +3,8 @@
 
 import { game } from '../gstate.js';
 import { CHEST } from '../mkobj.js';
-import { STATUE } from '../mkobj.js';
-import { delete_contents } from '../shk.js';
+import{STATUE}from'../mkobj.js';
+import{delete_contents}from'../shk.js';
 import {
     splev_object_at,
     bigrm_load_map, lspo_region, quest_create_monster, quest_create_object,
@@ -109,22 +109,22 @@ export async function makemaz_tou_strt() {
         const guides = [[29, 3], [32, 4], [35, 2], [38, 3], [45, 3], [48, 2],
                         [49, 4], [51, 3], [57, 3], [62, 4], [66, 4]];
         for (const [gx2, gy2] of guides) quest_create_monster('guide', gx2, gy2, null);
-        for (const [mx, givenName] of [[35, 'Sergeant Colon'], [36, 'Corporal Nobbs']])
-            quest_monster({ name: 'watchman', mx, my: 8, givenName, female: 0 });
+        for(const[mx,givenName]of[[35,'Sergeant Colon'],[36,'Corporal Nobbs']])
+            quest_monster({name:'watchman',mx,my:8,givenName,female:0});
         quest_create_monster('giant eel', 62, 12, null);
         quest_create_monster('piranha', 47, 10, null);
         quest_create_monster('piranha', 29, 11, null);
         quest_create_monster('kraken', 34, 9, null);
         quest_create_monster('kraken', 37, 9, null);
-        for (const [name, givenName, female = 0, keep_default_invent] of [
-            ['barbarian', 'Bravd', 0, false],
-            ['rogue', 'the Weasel', 0, false],
-            ['werewolf', 'Angua', 1],
-            ['rock troll', 'Detritus'],
-        ]) quest_monster({ name, givenName, female, keep_default_invent, peaceful: 1 });
-        for (const y of [8, 10])
-            for (const x of [34, 37])
-                delete_contents(splev_object_at({ otyp: STATUE, montype: 'wumpus', historic: 1 }, x, y));
+        for(const[name,givenName,female=0,keep_default_invent]of[
+            ['barbarian','Bravd',0,false],
+            ['rogue','the Weasel',0,false],
+            ['werewolf','Angua',1],
+            ['rock troll','Detritus'],
+        ])quest_monster({name,givenName,female,keep_default_invent,peaceful:1});
+        for(const y of[8,10])
+            for(const x of[34,37])
+                delete_contents(splev_object_at({otyp:STATUE,montype:'wumpus',historic:1},x,y));
         for (let i = 0; i < 9; i++) await quest_trap();
     } finally {
         g._quest_gen = false;

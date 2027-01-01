@@ -11,7 +11,7 @@
 import { ceiling, has_ceiling, avoid_ceiling } from './dungeon.js';
 import { ONAME, HAND, HEAD, STOMACH, ROLE_PM_BASE } from './const.js';
 import { game, hooks } from './gstate.js';
-import { extensionAttack, extensionObjectEvent } from './extensions.js';
+import{extensionAttack,extensionObjectEvent}from'./extensions.js';
 import { LL_CONDUCT, LL_GENOCIDE, livelog_printf } from './livelog.js';
 import { rnd, rn2, rn1, d } from './rng.js';
 import { pline, topl_more, update_topl, urgent_topl, newsym, y_n, status_hold, You_hear, You_feel } from './display.js';
@@ -234,8 +234,8 @@ export async function seffects(sobj) {
     const otyp = sobj.otyp;
     if (scroll_is_magic(otyp))
         exercise(A_WIS, true);
-    if (objects[otyp]?.mod_id) {   /* a module's scroll, or its book, which is like the novel */
-        if (!await extensionObjectEvent(sobj, 'read'))
+    if(objects[otyp]?.mod_id){   /* a module's scroll, or its book, which is like the novel */
+        if(!await extensionObjectEvent(sobj,'read'))
             await pline('You have a strange feeling for a moment, then it passes.');
         return false; // doread consumes a scroll, irrespective of the hook's answer
     }
@@ -535,7 +535,7 @@ async function seffect_scare_monster(sobj) {
     for (const mtmp of fmonOrder()) {
         if (DEADMONSTER(mtmp)) continue;
         if (cansee(mtmp.mx, mtmp.my)) {
-            if (otyp === SPE_CAUSE_FEAR && !await extensionAttack(mtmp, 'magic:fear', false)) continue;
+            if(otyp===SPE_CAUSE_FEAR&&!await extensionAttack(mtmp,'magic:fear',false))continue;
             if (confused || scursed) {
                 mtmp.mflee = 0; mtmp.mfrozen = 0; mtmp.msleeping = 0;
                 mtmp.mcanmove = 1;
@@ -1864,7 +1864,7 @@ export async function doread() {
     if (Blind() && otyp !== SPE_BOOK_OF_THE_DEAD) {
         let what = null;
         if (otyp === SPE_NOVEL) what = 'words';
-        else if (objects[otyp]?.mod_like === SPE_NOVEL) what = 'words';
+        else if(objects[otyp]?.mod_like===SPE_NOVEL)what='words';
         else if (scroll.oclass === SPBOOK_CLASS) what = 'mystic runes';
         else if (!scroll.dknown) what = 'formula on the scroll';
         if (what) {
@@ -1895,7 +1895,7 @@ export async function doread() {
             : 'became literate by reading a scroll');
 
     if (scroll.oclass === SPBOOK_CLASS) {
-        if (objects[otyp]?.mod_id) {
+        if(objects[otyp]?.mod_id){
             await seffects(scroll);
             return ECMD_TIME;
         }
@@ -2243,7 +2243,7 @@ export async function p_glow3(otmp, color) {
 // non-cursed arm draws resist()'s rn2(100 + alev - dlev) for every candidate,
 // and tamedog() draws its own.
 export async function maybe_tame(mtmp, sobj) {
-    if (sobj.otyp === SPE_CHARM_MONSTER && !await extensionAttack(mtmp, 'magic:charm', false)) return 0;
+    if(sobj.otyp===SPE_CHARM_MONSTER&&!await extensionAttack(mtmp,'magic:charm',false))return 0;
     const was_tame = mtmp.mtame;
     const was_peaceful = mtmp.mpeaceful;
 
@@ -3440,9 +3440,9 @@ export async function create_particular_parse(str, d) {
         d.randmonst = true;
         return true;
     }
-    const custom = game.extensions.monsters.find(m => m.name.toLowerCase() === bufp.toLowerCase());
-    if (custom) {
-        d.which = custom.pmidx;
+    const custom=game.extensions.monsters.find(m=>m.name.toLowerCase()===bufp.toLowerCase());
+    if(custom){
+        d.which=custom.pmidx;
     } else {
         const found = await name_to_mon_read(bufp);
         d.which = found.mndx;
@@ -3460,7 +3460,7 @@ export async function create_particular_parse(str, d) {
     } else {                           /* no explicit gender term specified */
         d.fem = gender_name_var;
     }
-    if (custom) return true;
+    if(custom)return true;
     if (d.which >= LOW_PM && d.which < NUMMONS)
         return true;                   /* got one */
     {

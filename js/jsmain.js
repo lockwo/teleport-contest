@@ -12,13 +12,13 @@
 import { game, resetGame, reset_process_statics } from './gstate.js';
 import { an } from './hacklib.js';
 import { recorder_ubirthday } from './calendar.js';
-import { nomakedefs } from './mdlib.js';
+import{nomakedefs}from'./mdlib.js';
 import { initRng, enableRngLog, getRngLog } from './rng.js';
 import { pushKey, nhgetch } from './input.js';
 import { NetHackPanic, NetHackGameOver } from './panic.js';
 import { newgame, moveloop_core, early_init } from './allmain.js';
 import { parseNethackrc, config_error_report, fruitadd } from './options.js';
-import { rcfile_mention_decor } from './options.js';
+import{rcfile_mention_decor}from'./options.js';
 import { flush_screen, warmupBotlStatusFns, remember_topl, yn_prompt_history, key2txt, overlay_topline } from './display.js';
 import { See_invisible_hero } from './youprop.js';
 import { GameDisplay } from './game_display.js';
@@ -31,7 +31,7 @@ import { bail, tty_init_message_history } from './wintty.js';
 import { NO_COLOR } from './terminal.js';
 import { menuHeadStyle } from './menuattr.js';
 import { menuColorStyle, paintMenuLine } from './invent.js';
-import { menu_screen_snapshot, menu_screen_restore, select_command_menu } from './invent.js';
+import{menu_screen_snapshot,menu_screen_restore,select_command_menu}from'./invent.js';
 import { serializeGrid } from './screen_serialize.js';
 import './light.js';   // registers game.lightsources_hook for vision_recalc
 import {
@@ -42,7 +42,7 @@ import {
     plnamesuffix, plname_is_generic, roles, str2align, str2gend, str2race, str2role, validalign, validgend,
     validrace,
 } from './role.js';
-import { configureExtensions, loadExtensions, selectExtensions, wrapExtensionText } from './extensions.js';
+import{configureExtensions,loadExtensions,selectExtensions,wrapExtensionText}from'./extensions.js';
 
 function initialSelectionFromOptions(opts) {
     return {
@@ -88,7 +88,7 @@ export class NethackGame {
         // A Phase II launch config: tzOffset (minutes west of UTC, calendar.js;
         // undefined keeps the Phase I recorder's zone), configfile_path
         // (options.js configfile()) and jsModules.
-        this._launch = opts;
+        this._launch=opts;
         // Cross-segment persistence handle. The judge sandbox passes a
         // shared Web-Storage-shaped object here so save / record /
         // bones survive across segments of a session; the browser
@@ -296,7 +296,7 @@ export class NethackGame {
         }
     }
 
-    async start(prepareRestore) {
+    async start(prepareRestore){
         await warmupBotlStatusFns();
         const g = resetGame();
         /* C: a new process starts every file-scope static/global at its
@@ -318,8 +318,8 @@ export class NethackGame {
         // Fixed in-game datetime "YYYYMMDDHHMMSS" — drives the moon-phase /
         // Friday-the-13th game-start messages.  C ref: calendar.c getnow.
         g.datetime = this._datetime || null;
-        g.tzOffset = this._launch.tzOffset;
-        g.configfile_path = this._launch.configfile_path;
+        g.tzOffset=this._launch.tzOffset;
+        g.configfile_path=this._launch.configfile_path;
         // C ref: u_init.c u_init() `ubirthday = getnow()` — the game-start
         // clock, fixed for the life of the character.  Kept on `game` so it is
         // serialized into the save file: a restored game keeps the ORIGINAL
@@ -350,7 +350,7 @@ export class NethackGame {
         g.flags = { verbose: true, invlet_constant: true, dark_room: true, tips: true, sparkle: true, sortloot: 'l', versinfo: 1, ...opts.flags };
         // C ref: options.c:7390 initoptions_finish() -> update_rest_on_space():
         // <space> is bound from this rc; a restore's saved flags never rebind it.
-        g._restOnSpaceBound = !!g.flags.rest_on_space;
+        g._restOnSpaceBound=!!g.flags.rest_on_space;
         // C ref: options.c set_playmode() — when wizard (debug) mode is requested
         // (OPTIONS=playmode:debug) and authorize_wizard_mode() succeeds (the
         // contest sysconf carries WIZARDS=*, so it always does), the player name
@@ -369,7 +369,7 @@ export class NethackGame {
         // from nethackrc BIND= lines (key char -> command name).  cmd.js rhack()
         // remaps a bound key to the command's default key before dispatch.
         g.keybind = opts.keybind || {};
-        g.autocomplete = opts.autocomplete;
+        g.autocomplete=opts.autocomplete;
         g.spkeys = opts.spkeys || {};
         // C ref: options.c add_menu_cmd_alias() — gm.mapped_menu_cmds/op.
         g.menu_cmd_alias = opts.menu_cmd_alias || [];
@@ -471,7 +471,7 @@ export class NethackGame {
         tty_init_message_history();
 
         // A portable save has already resolved its character and modules.
-        if (prepareRestore) {
+        if(prepareRestore){
             await prepareRestore();
             return newgame();
         }
@@ -600,7 +600,7 @@ export class NethackGame {
         } else {
             disp.putstr(0, 4, 'NetHack, Copyright 1985-2026', NO_COLOR);
             disp.putstr(9, 5, 'By Stichting Mathematisch Centrum and M. Stephenson.', NO_COLOR);
-            disp.putstr(0, 6, nomakedefs.copyright_banner_c, NO_COLOR);
+            disp.putstr(0,6,nomakedefs.copyright_banner_c,NO_COLOR);
             disp.putstr(9, 7, 'See license for details.', NO_COLOR);
         }
         const promptRow = menuLayout ? 2 : 12;
@@ -736,7 +736,7 @@ export class NethackGame {
             for (let c = offx; c < cols; c++) disp.setCell(c, r, ' ', NO_COLOR, 0);
             const text = l.sel ? `${l.sel} ${l.preselect ? '*' : '-'} ${l.text}` : l.text;
             // C ref: wintty.c:2734 leaves room for the menu's leading/trailing spaces.
-            if (text) paintMenuLine(disp, offx + 1, r, { ...l, text: text.slice(0, cols - 2) }, !l.morestr);
+            if(text)paintMenuLine(disp,offx+1,r,{...l,text:text.slice(0,cols-2)},!l.morestr);
         }
         disp.setCursor(offx + 7, lines.length - 1);
         this._prevChargenMenu = { offx, rows: lines.length };
@@ -1064,7 +1064,7 @@ export class NethackGame {
             this._renameMax = Math.max(this._renameMax, (name || '').length);
             this._renameBase.forEach((cell, c) => Object.assign(disp.grid[row][c], cell));
             // C ref: wintty.c tty_askname(): a new try erases the previous prompt with cl_end().
-            if (this._asknameRetry) disp.clearRow(row);
+            if(this._asknameRetry)disp.clearRow(row);
             if (this._asknameRetry && row > 0)
                 disp.putstr(0, row - 1, 'Enter a name for your character...', NO_COLOR);
             disp.putstr(0, row, 'Who are you? ', NO_COLOR);
@@ -1107,7 +1107,7 @@ export class NethackGame {
             render(name);
             for (;;) {
                 const code = await nhgetch();
-                if (code === 63 && !name && !game._startup_selected_character && game.extensions.choices.length) {
+                if(code===63&&!name&&!game._startup_selected_character&&game.extensions.choices.length){
                     await this._extensionSelector();
                     render(name);
                     continue;
@@ -1156,7 +1156,7 @@ export class NethackGame {
         const lines = [
             { text: 'NetHack, Copyright 1985-2026' },
             { text: '         By Stichting Mathematisch Centrum and M. Stephenson.' },
-            { text: nomakedefs.copyright_banner_c },
+            {text:nomakedefs.copyright_banner_c},
             { text: '         See license for details.' },
             { text: '' },
             { text: 'Select one of your saved games' },
@@ -1192,8 +1192,8 @@ export class NethackGame {
         // restore.c:1726-1733 and wintty.c:1746-1753: the group keys win over
         // a saved game's selector. Q toggles the preselected quit entry off,
         // and restore_menu() treats an empty selection as quit too.
-        this._curMenuSel.set('N', { k: 'new' });
-        this._curMenuSel.set('Q', { k: 'quit' });
+        this._curMenuSel.set('N',{k:'new'});
+        this._curMenuSel.set('Q',{k:'quit'});
 
         // C ref: wintty.c process_menu_window — only the drawn selectors and group keys act;
         // <space>/<return> accept the preselected "Never mind", <escape>
@@ -1576,29 +1576,29 @@ export class NethackGame {
         return null;
     }
 
-    async _extensionSelector() {
-        const saved = menu_screen_snapshot(); // a rename prompt stands over the older screen
-        game._statusClsBlank = true; // There is no status window during character selection.
+    async _extensionSelector(){
+        const saved=menu_screen_snapshot(); // a rename prompt stands over the older screen
+        game._statusClsBlank=true; // There is no status window during character selection.
         game.nhDisplay.clearScreen();
-        const entries = [
-            { text: 'Enable which game extensions?', ...menuHeadStyle() }, { text: '' },
-            { text: 'Selected extensions are enabled for this game.' }, { text: '' },
+        const entries=[
+            {text:'Enable which game extensions?',...menuHeadStyle()},{text:''},
+            {text:'Selected extensions are enabled for this game.'},{text:''},
         ];
-        game.extensions.choices.forEach((c, i) => {
-            entries.push({ text: c.name, item: {
-                value: c, sel: i < 26 ? keyChar(97 + i) : undefined,
-                selected: c.enabled,
-            } });
-            if (c.description) for (const line of wrapExtensionText(c.description,72))
-                entries.push({ text: '    ' + line });
+        game.extensions.choices.forEach((c,i)=>{
+            entries.push({text:c.name,item:{
+                value:c,sel:i<26?keyChar(97+i):undefined,
+                selected:c.enabled,
+            }});
+            if(c.description)for(const line of wrapExtensionText(c.description,72))
+                entries.push({text:'    '+line});
         });
-        if (await select_command_menu(entries)) {
-            const chosen = entries.flatMap(({ item }) => item?.selected ? item.value : []);
-            selectExtensions(chosen.sort((a, b) => a.enabled - b.enabled).map(c => c.id));
+        if(await select_command_menu(entries)){
+            const chosen=entries.flatMap(({item})=>item?.selected?item.value:[]);
+            selectExtensions(chosen.sort((a,b)=>a.enabled-b.enabled).map(c=>c.id));
         }
         // No window or message has been open before: forget what the menu left.
-        for (const key of ['_statusClsBlank', '_modal_screen', '_menuOffx', '_pending_message', '_dismissMore',
-            '_statusCuts', '_statusSweepBotlx', '_sweepLastRow']) delete game[key];
+        for(const key of['_statusClsBlank','_modal_screen','_menuOffx','_pending_message','_dismissMore',
+            '_statusCuts','_statusSweepBotlx','_sweepLastRow'])delete game[key];
         menu_screen_restore(saved); // the prompt puts its own cursor back
     }
 
@@ -1646,7 +1646,7 @@ export class NethackGame {
                 remember_topl();
                 yn_prompt_history(`${prompt} `, key2txt(rawKey.charCodeAt(0)));
                 pick4u = rawKey.toLowerCase();
-                if (pick4u === '?' && game.extensions.choices.length) {
+                if(pick4u==='?'&&game.extensions.choices.length){
                     await this._extensionSelector();
                     continue;
                 }

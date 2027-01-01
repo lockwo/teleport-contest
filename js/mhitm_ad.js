@@ -1278,7 +1278,7 @@ export async function mhitm_ad_wrap(magr, mattk, mdef, mhm, ops) {
                 if (game.flags?.verbose !== false)
                     await ops.emit(coil
                         ? `${ops.Monnam(magr)} brushes against you.`
-                        : `${ops.Monnam(magr)} brushes against your ${(await import('./polyself.js')).body_part(LEG)}.`,
+                        :`${ops.Monnam(magr)} brushes against your ${(await import('./polyself.js')).body_part(LEG)}.`,
                     magr);
             }
         } else {
@@ -1906,9 +1906,7 @@ export async function do_stone_u(mtmp) {
     return 1;
 }
 function permonst_of_hero() {
-    const u = game.u;
-    if (u?.Upolyd) return monster_by_pmidx(u.umonnum) || u?.data || null;
-    return monster_by_pmidx(331 + (u?.umonnum ?? 0)) || u?.data || null;
+    return game.u?.data||null;
 }
 
 // C ref: uhitm.c:4623 mhitm_ad_sedu() — the `mdef == &gy.youmonst` branch: a

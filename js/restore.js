@@ -20,17 +20,17 @@
 // wall-clock datetime) untouched.
 
 import { game } from './gstate.js';
-import { loadExtensions, restoreExtensionReflections } from './extensions.js';
-import { checkExtensionState, isRecord, typeError, extensionError, canonicalJSON } from './extension-validate.js';
+import{loadExtensions,restoreExtensionReflections}from'./extensions.js';
+import{checkExtensionState,isRecord,typeError,extensionError,canonicalJSON}from'./extension-validate.js';
 import { GameMap } from './game.js';
-import { Location } from './game.js';
+import{Location}from'./game.js';
 import { raw_print } from './rawprint.js';
 import { nhgetch } from './input.js';
 import { monster_by_pmidx, name_to_pmidx, propagate, set_malign, adj_erinys,
          peace_minded_bigrm } from './makemon.js';
 import { docrt, bot, cls, flush_screen, pline, topl_more, y_n, see_monsters,
          impossible, stairway_at, display_nhwindow_message, Hallucination_u,
-         note_topl, putmsghistory, reglyph_darkroom,
+         note_topl,putmsghistory,reglyph_darkroom,
          status_restored_init } from './display.js';
 import { init_vision_globals, vision_reset, vision_recalc } from './vision.js';
 import { phase_of_the_moon, friday_13th, FULL_MOON, NEW_MOON } from './calendar.js';
@@ -42,7 +42,7 @@ import { quest_nemgend_or_null } from './questpgr.js';
 import { check_special_room } from './shkroom.js';
 import { restore_doorindex, restore_level_chains } from './mkroom.js';
 import { encumber_msg, xname, useup, uwep_unweapon } from './invent.js';
-import { worn_extrinsics_on } from './invent.js';
+import{worn_extrinsics_on}from'./invent.js';
 import { change_luck } from './attrib.js';
 import { read_engr_at } from './engrave.js';
 import { run_object_timers, requeue_level_timers, requeue_global_timers, place_object, next_ident, newoextra, newomonst,
@@ -72,7 +72,7 @@ export function deserializeGameState(str) {
         else if (n.$s) built[i] = new Set();
         else if (n.$ta) built[i] = null; // typed array built in pass 2 (has data)
         else if (n.$c) built[i] = Object.create(GameMap.prototype);
-        else if ('seenv' in n.$o) built[i] = Object.create(Location.prototype); // a map square
+        else if('seenv'in n.$o)built[i]=Object.create(Location.prototype); // a map square
         else built[i] = {};
     }
 
@@ -148,7 +148,7 @@ export function get_saved_games() {
         }
         const eos = hdr.indexOf('\0');
         // get_plname_from_file(): the last NUL must remain before the mode byte.
-        if (eos < 0 || eos >= PL_NSIZ_PLUS - 2) continue;
+        if(eos<0||eos>=PL_NSIZ_PLUS-2)continue;
         if (eos >= 0) hdr = hdr.slice(0, eos) + '-' + hdr.slice(eos + 1);
         const mode = hdr[PL_NSIZ_PLUS - 1];
         const nul = hdr.indexOf('\0');
@@ -270,7 +270,7 @@ async function restore_preamble_messages() {
     // applying each Luck adjustment only after its message finishes paging.
     game.flags = game.flags || {};
     /* allmain.c:49 moveloop_preamble(): `if (resuming && iflags.deferred_X)` */
-    if (game.iflags.deferred_X) await (await import('./cmd.js')).enter_explore_mode();
+    if(game.iflags.deferred_X)await(await import('./cmd.js')).enter_explore_mode();
     game.flags.moonphase = phase_of_the_moon();
     if (game.flags.moonphase === FULL_MOON) {
         await pline('You are lucky!  Full moon tonight.');
@@ -361,7 +361,7 @@ const UNSAVED_GLOBALS = [
     'disp', 'botl', 'botlx', 'time_botl', 'input_state', '_getposFrameValid',
     '_statusSnap', '_terrainStatusWipe', '_statusDocrt', '_toplinStale',
     '_toplinSoft', '_toplAcked', '_toplPromptMsg', '_toplPromptFull',
-    '_priorMoves', '_currMoves',
+    '_priorMoves','_currMoves',
     '_statusPrevCells', '_shownMoves', '_ttyStatus', '_botlHpShown', '_botlLast',
     '_statusFinalx', '_statusPrevArr', '_statusCuts', '_statusSweepBotlx',
     '_menuTruncCarry', '_menuOffx', '_ttyClipping', '_botl_blanked',
@@ -418,22 +418,22 @@ function reset_iflags_type_options(fresh) {
 
 // Compare against the configured files before importing any code. A save
 // records a subsequence of the installed modules, never a new source of code.
-export async function loadSavedModules(records = [], state = {}) {
-    if (!isRecord(state)) typeError('Invalid saved extension state');
-    const unread = [...records];
-    for (const choice of game.extensions.choices) {
-        const { id, version } = choice, fail = extensionError(id), entry = state[id];
-        choice.enabled = id === unread[0]?.id;
-        if (!choice.enabled) continue;
-        if (entry?.__host_enabled !== true) fail('missing or invalid saved state');
-        if ('schema_version' in entry && entry.schema_version !== version)
+export async function loadSavedModules(records=[],state={}){
+    if(!isRecord(state))typeError('Invalid saved extension state');
+    const unread=[...records];
+    for(const choice of game.extensions.choices){
+        const{id,version}=choice,fail=extensionError(id),entry=state[id];
+        choice.enabled=id===unread[0]?.id;
+        if(!choice.enabled)continue;
+        if(entry?.__host_enabled!==true)fail('missing or invalid saved state');
+        if('schema_version'in entry&&entry.schema_version!==version)
             fail(`saved schema_version ${entry.schema_version} differs from version ${version}`);
-        if (canonicalJSON(unread.shift()) !== canonicalJSON(choice.record)) fail('saved module files differ from configuration');
-        for (const [key, value] of Object.entries(entry)) checkExtensionState(key, value);
+        if(canonicalJSON(unread.shift())!==canonicalJSON(choice.record))fail('saved module files differ from configuration');
+        for(const[key,value]of Object.entries(entry))checkExtensionState(key,value);
     }
-    if (unread.length) extensionError(unread[0]?.id)('not configured in saved module order');
+    if(unread.length)extensionError(unread[0]?.id)('not configured in saved module order');
     // Every record had its own entry, so one more names another module.
-    if (Object.keys(state).length !== records.length) typeError('Unexpected module in saved state');
+    if(Object.keys(state).length!==records.length)typeError('Unexpected module in saved state');
     await loadExtensions();
 }
 
@@ -456,8 +456,8 @@ export async function dorestore() {
         note_topl('Restoring save file...');
 
     // The modules' files and api.state stand beside the graph (save.js serializeGameState()).
-    const { extensionModules, moduleState } = JSON.parse(blob);
-    await loadSavedModules(extensionModules, moduleState);
+    const{extensionModules,moduleState}=JSON.parse(blob);
+    await loadSavedModules(extensionModules,moduleState);
     const saved = deserializeGameState(blob); // canonical permonst types are installed now
 
     // Splice the restored state into the live game object, but preserve the
@@ -481,7 +481,7 @@ export async function dorestore() {
     const keepSeed = game.currentSeed;
     const fresh = { ...game };
     Object.assign(game, saved);
-    game.moduleState = moduleState;
+    game.moduleState=moduleState;
     restoreExtensionReflections();
     reset_unsaved_globals(fresh);
     reset_iflags_type_options(fresh);
@@ -494,9 +494,9 @@ export async function dorestore() {
     game.coreCtx = keepCoreCtx;
     game.iflags = keepIflags;
     /* restore.c:596-600: an explore rc over a normal save asks after welcome */
-    game.iflags.deferred_X = fresh.flags.explore && !fresh.flags.debug && !is_discover();
+    game.iflags.deferred_X=fresh.flags.explore&&!fresh.flags.debug&&!is_discover();
     /* restgamestate(): playmode:debug overrides the mode the game was saved in */
-    if (fresh.flags.debug) Object.assign(game.flags, { debug: true, explore: false, playmode: 'debug' });
+    if(fresh.flags.debug)Object.assign(game.flags,{debug:true,explore:false,playmode:'debug'});
     // See_invisible is a derived C property, exposed by jsmain as a
     // non-enumerable accessor. Replacing u with its saved graph drops it.
     const { See_invisible_hero } = await import('./youprop.js');
@@ -637,8 +637,8 @@ export async function dorestore() {
     game.defer_see_monsters = true;
     // C ref: restore.c restgamestate() -> setworn(): every worn item confers its
     // property again. The saved word is 0 when the hero has left the tutorial.
-    for (const worn of game.invent)
-        if (worn !== game.uskin) worn_extrinsics_on(worn, worn.owornmask);
+    for(const worn of game.invent)
+        if(worn!==game.uskin)worn_extrinsics_on(worn,worn.owornmask);
     // C getlev() restores shape-changing ability on the active level even
     // when no time elapsed, including vampires created with cham == NON_PM.
     {
@@ -698,7 +698,7 @@ export async function dorestore() {
     // for a floor corpse whose rot timer came due on a turn the port's own
     // nh_timeout did not reap.
     await run_object_timers();
-    await (await import('./do.js')).save_currentstate();
+    await(await import('./do.js')).save_currentstate();
 
     // C ref: restore.c:933-942. Preserve early raw output before docrt erases it.
     if (game.early_raw_messages && !game.program_state?.beyond_savefile_load) {
@@ -1603,8 +1603,8 @@ export async function restgamestate(nhfp) {
     /* UNPORTED: restore_oracles() (oracles.c) */
     game.pl_character = Sfi(nhfp, 'gamestate-pl_character', game.pl_character);
     /* previous versions clobbered pl_character on restore; fill it in */
-    if (!game.pl_character)
-        game.pl_character = (Upolyd(game.u) ? game.u.mfemale : game.flags.female) && game.urole.name.f || game.urole.name.m;
+    if(!game.pl_character)
+        game.pl_character=(Upolyd(game.u)?game.u.mfemale:game.flags.female)&&game.urole.name.f||game.urole.name.m;
     if (game.flags)
         game.flags.pl_fruit = Sfi(nhfp, 'gamestate-pl_fruit', game.flags.pl_fruit);
     freefruitchn(game.ffruit); /* clean up fruit(s) made by initoptions() */
@@ -1873,4 +1873,4 @@ export function reset_oattached_mids(ghostly) {
  * Levels travel inside that graph. The remaining field-at-a-time routines
  * are not the traditional save path.
  * -------------------------------------------------------------------------- */
-export { rest_engravings_fixup };
+export{rest_engravings_fixup};

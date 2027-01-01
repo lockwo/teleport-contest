@@ -7,7 +7,7 @@ import { rn2, rnd, rn1, d } from './rng.js';
 import { livelog_printf, LL_CONDUCT } from './livelog.js';
 import { monster_by_pmidx, mon_cwt, mon_cnutrit, name_to_pmidx } from './makemon.js';
 import { game, hooks, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
+import{undo_vars}from'./undo.js';
 import { s_suffix } from './hacklib.js';
 import { pline, update_topl, y_n, note_topl, status_hold, Deaf_hero, You_feel, You_hear, flush_screen, display_nhwindow_message, Hallucination_u } from './display.js';
 import { poison_strdmg, exercise, acurr_eff, adjattrib, adjalign, change_luck } from './attrib.js';
@@ -421,9 +421,9 @@ export async function food_xname_async(otmp, the_pfx) {
 export function is_edible(obj) {
     if (!obj) return false;
     if (_mkobj?.objects?.[obj.otyp]?.oc_unique) return false;
-    if (hero_is_pm('fire elemental') && _mkobj.is_flammable(obj)) return true;
+    if(hero_data_eat()?.name==='fire elemental'&&_mkobj.is_flammable(obj))return true;
     if (metallivorous_hero() && is_metallic_eat(obj)
-        && (!hero_is_pm('rust monster') || _mkobj.is_rustprone(obj)))
+        &&(hero_data_eat().name!=='rust monster'||_mkobj.is_rustprone(obj)))
         return true;
     if (hero_is_pm('ghoul'))
         return (obj.otyp === CORPSE && !vegan(monster_by_pmidx(obj.corpsenm)))
@@ -440,7 +440,7 @@ function is_metallic_eat(obj) {
 // C ref: gy.youmonst.data == &mons[u.umonnum].  invent.js youmonst_data() is the
 // shared reader, but invent.js imports eat.js, so it cannot be a static import here.
 function hero_data_eat() {
-    return monster_by_pmidx(game.u?.umonnum) || game.u?.data || null;
+    return game.u?.data||monster_by_pmidx(game.u?.umonnum)||null;
 }
 function is_organic_eat(obj) {
     return (_mkobj?.objects?.[obj.otyp]?.material | 0) <= 8;
@@ -579,7 +579,7 @@ export async function init_uhunger() {
 // temporary strength loss at WEAK, and the starvation death.
 let _saved_hs = null;   // C: static save_hs / saved_hs
 register_process_static(() => { _saved_hs = null; });
-undo_vars(() => [_saved_hs], (v) => [_saved_hs] = v, 'saved_hs');
+undo_vars(()=>[_saved_hs],(v)=>[_saved_hs]=v,'saved_hs');
 export async function newuhs(incr) {
     const u = game.u;
     if (!u) return;
@@ -1048,7 +1048,7 @@ async function done_eating(message) {
         if (message) await update_topl(game.nomovemsg);
         game.nomovemsg = null;
     } else if (message) {
-        await update_topl(`You finish ${hero_is_pm('fire elemental') ? 'consuming' : 'eating'} ${food_xname(piece, true)}.`);
+        await update_topl(`You finish ${hero_data_eat()?.name==='fire elemental'?'consuming':'eating'} ${food_xname(piece,true)}.`);
     }
 
     if (piece.otyp === CORPSE || piece.globby) await cpostfx(piece.corpsenm);
@@ -1591,7 +1591,7 @@ async function fprefx_default(otmp, Halluc) {
         return false;   /* skip core joke; feedback deferred to fpostfx() */
     // C ref: eat.c:2184 — the MAC68K/MACOS apple joke is not in the Phase II
     // reference build (PORT_ID "Teleport"); an apple gets the UNIX core joke.
-    if (otmp.otyp === APPLE || otmp.otyp === PEAR) {
+    if(otmp.otyp===APPLE||otmp.otyp===PEAR){
         if (!Halluc) {
             await pline('Core dumped.');
         } else {
@@ -3049,7 +3049,7 @@ const MCONVEYS = [
     0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0,
 ];
 function mconveys_of(ptr) {
-    const i = ptr?.mod_like ?? monsndx(ptr);
+    const i=ptr?.mod_like??monsndx(ptr);
     return (i >= 0 && i < MCONVEYS.length) ? MCONVEYS[i] : 0;
 }
 
@@ -4096,11 +4096,11 @@ const ARMOR_CLASS_ = 3, TOOL_CLASS_ = 6, WAND_CLASS_ = 11, GEM_CLASS_ = 13;
 const GLASS_MAT = 19, GEMSTONE_MAT = 20, MINERAL_MAT = 21;
 const AMULET_OF_YENDOR_FAKE = 212;
 function oc_nutrition(otmp) {
-    const otyp = _mkobj?.objects[otmp.otyp]?.mod_like ?? otmp.otyp;
+    const otyp=_mkobj?.objects[otmp.otyp]?.mod_like??otmp.otyp;
     if (otmp.oclass === FOOD_CLASS) return food_nutrit(otyp);
     switch (otmp.oclass) {
     case WEAPON_CLASS: case ARMOR_CLASS_: case TOOL_CLASS_:
-        return _mkobj ? _mkobj.base_oc_weight({ otyp }) : 0;
+        return _mkobj?_mkobj.base_oc_weight({otyp}):0;
     case RING_CLASS:   return 15;
     case AMULET_CLASS: return (otyp === AMULET_OF_YENDOR_FAKE) ? 1 : 20;
     case POTION_CLASS: return 10;
@@ -4227,4 +4227,4 @@ export async function cant_finish_meal(corpse) {
         await newuhs(false);
     }
 }
-export { FOOD_PROPS };
+export{FOOD_PROPS};

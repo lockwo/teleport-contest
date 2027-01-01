@@ -21,7 +21,7 @@
 // rendered correctly keeps decoding to the exact same grid — see
 // the screen-serialization round-trip test.
 
-import { game } from './gstate.js';
+import{game}from'./gstate.js';
 
 const DEFAULT_FG = 39;
 
@@ -30,8 +30,8 @@ const DEFAULT_FG = 39;
 // nomux_set_fg maps black to bright black when use_darkgray is on.
 // Otherwise nomux_capture_screen treats a zero foreground as the default.
 function colorToFg(color) {
-    if (color === 0) return game.flags?.use_darkgray === false ? DEFAULT_FG : 90;
-    if (color === 7) return DEFAULT_FG;
+    if(color===0)return game.flags?.use_darkgray===false?DEFAULT_FG:90;
+    if(color===7)return DEFAULT_FG;
     if (color === 8 || color < 0 || color > 15) return DEFAULT_FG;
     return color < 8 ? 30 + color : 90 + (color - 8);
 }
@@ -100,25 +100,25 @@ function blankStyle(cell) {
 // Phase II compares cells, so a snapshot keeps the color and highlight of
 // every blank. Only the Phase I text format (serializeGrid) loses long runs.
 // The display has already mapped DEC graphics to Unicode.
-const cellsByStyle = [];
-function recordedCell({ ch, color, attr }) {
-    const fg = colorToFg(color);
-    const chars = cellsByStyle[fg * 8 + attr] ??= {};
-    return chars[ch] ??= {
+const cellsByStyle=[];
+function recordedCell({ch,color,attr}){
+    const fg=colorToFg(color);
+    const chars=cellsByStyle[fg*8+attr]??={};
+    return chars[ch]??={
         ch,
-        color: fg === DEFAULT_FG ? 'default' : fg === 90 ? 8 : color,
+        color:fg===DEFAULT_FG?'default':fg===90?8:color,
         attr,
     };
 }
 
-const emptyGrid = Array(24).fill(Array(80).fill({ ch: ' ', color: 7, attr: 0 }));
-let lastScreen = emptyGrid;
+const emptyGrid=Array(24).fill(Array(80).fill({ch:' ',color:7,attr:0}));
+let lastScreen=emptyGrid;
 
 // Retained observations share cells and unchanged rows, never the live grid.
-export function snapshotCells(grid = emptyGrid) {
-    return lastScreen = grid.map((line, y) => {
-        const previous = lastScreen[y], row = line.map(recordedCell);
-        return row.every((cell, x) => cell === previous[x]) ? previous : row;
+export function snapshotCells(grid=emptyGrid){
+    return lastScreen=grid.map((line,y)=>{
+        const previous=lastScreen[y],row=line.map(recordedCell);
+        return row.every((cell,x)=>cell===previous[x])?previous:row;
     });
 }
 

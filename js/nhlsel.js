@@ -258,7 +258,7 @@ export function l_selection_new() {
 /* nhlsel.c:135 — copy the complete bitmap and cached bounds, including zero
    bytes encoding points whose value is -1. */
 export function l_selection_clone(...args) {
-    return selection_clone(l_selection_check(args, 1));
+    return selection_clone(l_selection_check(args,1));
 }
 
 /* nhlsel.c:158 — selection.set(sel, x, y[, value]) / selection.set(x, y).

@@ -72,10 +72,10 @@ const TZ_PARTS = new Intl.DateTimeFormat('en-US', {
 // local datetime give UTC (scripts/record-session.mjs records in Etc/GMT±N,
 // which has no DST).  Without one, the Phase I recorder's RECORDER_TZ applies.
 function tz_fields(ms) {
-    if (game.tzOffset != null) {
-        const [y, month, mday, hour, min, sec] = new Date(ms - game.tzOffset * 60000)
+    if(game.tzOffset!=null){
+        const[y,month,mday,hour,min,sec]=new Date(ms-game.tzOffset*60000)
             .toISOString().match(/\d+/g).map(Number);
-        return { y, mon: month - 1, mday, hour, min, sec };
+        return{y,mon:month-1,mday,hour,min,sec};
     }
     const p = {};
     for (const part of TZ_PARTS.formatToParts(new Date(ms))) p[part.type] = part.value;
@@ -96,7 +96,7 @@ export function recorder_ubirthday(datetime) {
     /* the launch's zone, as in tz_fields() */
     return Math.trunc(Date.UTC(n(0, 4), n(4, 6) - 1, n(6, 8),
                                n(8, 10), n(10, 12), n(12, 14)) / 1000)
-           + (game.tzOffset ?? -RECORDER_UTC_OFFSET / 60) * 60;
+           +(game.tzOffset??-RECORDER_UTC_OFFSET/60)*60;
 }
 
 // C ref: calendar.c:40 getlt() / libc localtime(&date) — a full struct tm for

@@ -476,9 +476,9 @@ async function expire_sleepy() {
 // is already 0, so it sets no disp.botl and the status keeps showing Slip.
 async function expire_glib() {
     const { make_glib } = await import('./potion.js');
-    const { condtests, bl_slippery } = await import('./botl.js');
+    const{condtests,bl_slippery}=await import('./botl.js');
     /* Slip is opt_in: a status that never showed it has nothing to keep */
-    if (!game.botl && !game.botlx && condtests[bl_slippery].enabled) status_hold('glib', true);
+    if(!game.botl&&!game.botlx&&condtests[bl_slippery].enabled)status_hold('glib',true);
     await make_glib(0);
 }
 
@@ -1348,7 +1348,7 @@ export async function region_dialogue() {
 export async function done_timeout(how, which) {
     (game._i_special_props ||= new Set()).add(which);   /* affects final disclosure */
     const { done } = await import('./end.js');
-    game._killer_name = '';
+    game._killer_name='';
     await done(how);
 
     /* life-saved */
@@ -2149,7 +2149,7 @@ function _putstr(win, _attr, str) { if (win) win.lines.push(String(str ?? '')); 
 // (nethack-c/patches/010-fmt-ptr-placeholder.patch): an address would differ
 // on every run, so it prints "<ptr>", or "<null>" for a null pointer.
 function _fmt_ptr(v) {
-    return v ? '<ptr>' : '<null>';
+    return v?'<ptr>':'<null>';
 }
 
 // C ref: timeout.c timer_base includes the same object timers that mkobj.js
@@ -2165,7 +2165,7 @@ function _object_timer_queue() {
                 timers.push({
                     timeout: t.when,
                     tid: t.tid,
-                    seq: t.seq,
+                    seq:t.seq,
                     kind: TIMER_OBJECT,
                     func_index: t.action,
                     arg: { a_void: obj },
@@ -2180,7 +2180,7 @@ function _object_timer_queue() {
     scan(game.migrating_objs);
     for (const mon of (game.level?.monsters || [])) scan(mon.minvent);
     /* mydogs is empty between commands: it holds monsters only during a level change */
-    for (const mon of game.migrating_mons ?? []) scan(mon.minvent);
+    for(const mon of game.migrating_mons??[])scan(mon.minvent);
     return timers;
 }
 
@@ -2270,10 +2270,10 @@ export async function kind_name(kind) {
 // timeout.c, so the handler NAME is printed rather than its index.
 export async function print_queue(win, base) {
     const timers = _object_timer_queue();
-    for (const { when, tid, seq, where } of game.level?.level_timers ?? [])
-        timers.push({ timeout: when, tid, seq, kind: TIMER_LEVEL, func_index: MELT_ICE_AWAY, arg: { a_void: where } });
+    for(const{when,tid,seq,where}of game.level?.level_timers??[])
+        timers.push({timeout:when,tid,seq,kind:TIMER_LEVEL,func_index:MELT_ICE_AWAY,arg:{a_void:where}});
     for (let curr = base; curr; curr = curr.next) timers.push(curr);
-    timers.sort((a, b) => a.timeout - b.timeout || (b.seq ?? 0) - (a.seq ?? 0));
+    timers.sort((a,b)=>a.timeout-b.timeout||(b.seq??0)-(a.seq??0));
     if (!timers.length) {
         _putstr(win, 0, ' <empty>');
         return;
@@ -2702,7 +2702,7 @@ hooks.flip_melt_ice_timers = (flp, FlipX, FlipY) => {
 
 // flip_where(where) is the new packed square of an old one: flip_level()'s
 // mirror image, or api.map.permuteRectangles()'s slide.
-export function translate_melt_ice_timers(flip_where) {
+export function translate_melt_ice_timers(flip_where){
     for (let curr = timer_base; curr; curr = curr.next) {
         if (curr.func_index === MELT_ICE_AWAY && curr.arg) {
             const where = flip_where(curr.arg.a_long | 0);
@@ -2992,4 +2992,4 @@ export async function relink_timers(ghostly) {
         }
     }
 }
-export { TIMED_PROPS };
+export{TIMED_PROPS};

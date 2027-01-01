@@ -2,7 +2,7 @@
 // C refs: mkobj.c, objects.h, o_init.c object probability setup.
 
 import { game, hooks } from './gstate.js';
-import { undo_roots } from './undo.js';
+import{undo_roots}from'./undo.js';
 import { set_moreluck, confers_luck_at as confers_luck } from './attrib.js';
 import { rn2, rnd, rn1, rnz, rne } from './rng.js';
 import { depth as depth_of_level } from './hacklib.js';
@@ -62,9 +62,9 @@ export const MAXOCLASSES = 18;
 export const SPBOOK_no_NOVEL = -SPBOOK_CLASS;
 
 // obj.h:124-136. Food, potions and unicorn horns share these C bitfields.
-export const oeroded = o => Number(o.oeroded || o.orotten || o.odiluted || 0);
-export const oeroded2 = o => Number(o.oeroded2 || o.norevive || 0);
-export const obroken = o => !!(o.obroken || o.degraded_horn);
+export const oeroded=o=>Number(o.oeroded||o.orotten||o.odiluted||0);
+export const oeroded2=o=>Number(o.oeroded2||o.norevive||0);
+export const obroken=o=>!!(o.obroken||o.degraded_horn);
 
 export const STRANGE_OBJECT = 0;
 export const ARROW = 18;
@@ -720,7 +720,7 @@ const OBJECT_DATA = [
 // VEGGY body) differs from the bare material default — so it must override any
 // material-derived fallback.  Value 8 = NO_COLOR (generic placeholders only).
 const OC_COLOR = [8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,6,3,0,7,6,6,6,6,3,6,3,0,6,7,6,6,6,3,0,7,6,6,6,6,15,15,6,6,6,3,0,6,6,7,6,3,6,6,6,6,0,6,6,6,6,6,6,6,6,6,6,6,6,6,6,6,7,6,6,3,3,3,6,6,3,3,3,0,3,3,3,3,0,6,3,4,4,0,15,6,2,6,6,7,11,14,1,15,9,0,4,2,11,7,11,14,1,15,9,0,4,2,11,6,15,11,6,6,7,7,6,0,6,3,6,0,3,0,5,15,7,0,0,3,3,1,15,3,3,13,15,3,3,3,3,2,6,1,6,6,7,3,3,3,3,3,6,3,3,3,3,3,3,3,3,3,7,7,1,9,15,7,3,2,11,3,6,4,1,15,15,6,11,11,6,6,14,11,7,10,3,5,14,6,6,6,6,6,6,6,6,6,6,6,6,6,3,3,15,3,3,3,3,6,6,15,15,15,11,11,11,0,7,14,14,0,5,3,3,6,6,6,6,7,1,1,6,6,6,3,3,15,15,15,15,3,3,11,11,3,3,6,6,15,11,7,3,3,15,3,3,3,3,7,3,2,0,2,2,1,9,10,10,11,9,2,15,3,11,15,12,11,11,15,3,3,3,3,6,1,3,9,11,10,2,3,6,3,5,15,2,15,14,15,7,15,7,0,7,3,6,0,15,3,6,15,15,9,15,15,15,3,15,15,14,14,15,15,11,15,15,6,15,15,15,15,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,8,15,15,3,6,15,15,6,15,14,3,15,13,1,9,11,5,6,2,3,6,12,4,4,5,5,5,3,2,3,3,7,15,15,11,11,7,11,15,15,15,15,15,7,15,12,15,14,3,14,3,3,1,3,3,7,6,11,11,7,15,14,6,6,6,6,6,6,6,6,6,6,8,8,8,11,15,15,1,9,4,0,2,2,11,2,3,3,0,15,11,1,5,1,5,0,9,2,15,4,1,3,9,11,0,2,5,7,7,7,7,7,7,15,6,6,3,3];
-OC_COLOR[0] = 0; // STRANGE_OBJECT uses CLR_BLACK in Phase II.
+OC_COLOR[0]=0; // STRANGE_OBJECT uses CLR_BLACK in Phase II.
 
 // Per-weapon skill subtype (oc_skill == oc_subtyp), ported from the WEAPON/
 // PROJECTILE/BOW macros in include/objects.h.  Ammunition uses the negative of
@@ -759,7 +759,7 @@ export const objects = OBJECT_DATA.map(([otyp, sym, oclass, prob, flags, materia
     oc_magic: 0,
     oc_can: 0,
 }));
-export const NATIVE_OBJECT_COUNT = objects.length;
+export const NATIVE_OBJECT_COUNT=objects.length;
 undo_roots(objects);
 
 // C ref: include/objects.h ARMOR()/HELM()/CLOAK() `can` field -> a_can, the
@@ -1443,8 +1443,8 @@ export function set_obj_timer_list(obj, list) {
 // every timer, and a timer keeps its tid through save and restore.  seq stands
 // for the timer's place in C's queue: insert_timer() puts a timer ahead of
 // those with the same deadline, so a larger seq fires first among ties.
-function next_timer_seq() {
-    return game._timer_seq = (game._timer_seq ?? 0) + 1;
+function next_timer_seq(){
+    return game._timer_seq=(game._timer_seq??0)+1;
 }
 
 function start_timer(when, kind, action, obj) {
@@ -1455,7 +1455,7 @@ function start_timer(when, kind, action, obj) {
         const t = {
             when: (game.moves ?? 0) + when, kind, action,
             tid: game._object_timer_id = (game._object_timer_id ?? 0) + 1,
-            seq: next_timer_seq(),
+            seq:next_timer_seq(),
         };
         set_obj_timer_list(obj,
             [...obj_timer_list(obj).filter((o) => o.action !== action), t]);
@@ -1478,7 +1478,7 @@ export function start_level_timer(when, where) {
     (lev.level_timers = lev.level_timers || []).push({
         when: (game.moves ?? 0) + when, where,
         tid: game._object_timer_id = (game._object_timer_id ?? 0) + 1,
-        seq: next_timer_seq(),
+        seq:next_timer_seq(),
     });
     return true;
 }
@@ -1556,11 +1556,11 @@ export function requeue_global_timers() {
     requeue_timers(timers);
 }
 
-function requeue_timers(timers) {
+function requeue_timers(timers){
     // Both timer constructors and Livesnap's importTimers assign queue positions.
-    timers.sort((a, b) => a.when - b.when || b.seq - a.seq);
+    timers.sort((a,b)=>a.when-b.when||b.seq-a.seq);
     for (const t of timers)
-        t.seq = next_timer_seq();
+        t.seq=next_timer_seq();
 }
 
 // C ref: timeout.c run_timers() — expire object timers in timeout order,
@@ -1603,7 +1603,7 @@ export async function run_object_timers() {
     for (const mon of (Array.isArray(game.mydogs) ? game.mydogs : []))
         scan(mon.minvent);
     due.sort((a, b) => a.timer.when - b.timer.when
-        || b.timer.seq - a.timer.seq);
+        ||b.timer.seq-a.timer.seq);
     for (const { obj, timer, level_timer } of due) {
         if (level_timer) {
             /* melt_ice_away may already have cancelled it via spot_stop_timers */
@@ -1914,16 +1914,16 @@ export function Is_mbag(obj) {
 }
 
 function Is_container(otyp) {
-    if (objects[otyp]?.mod_box) return true;
+    if(objects[otyp]?.mod_box)return true;
     return otyp >= LARGE_BOX && otyp <= BAG_OF_TRICKS;
 }
 
 // C ref: obj.h Is_box(o), limited to containers with a lock.
-export function is_lockbox_otyp(otyp) {
-    return otyp === LARGE_BOX || otyp === CHEST || !!objects[otyp]?.mod_box;
+export function is_lockbox_otyp(otyp){
+    return otyp===LARGE_BOX||otyp===CHEST||!!objects[otyp]?.mod_box;
 }
-export function Is_box(obj) { return is_lockbox_otyp(obj?.otyp); }
-export function is_container_obj(obj) { return Is_container(obj?.otyp); }
+export function Is_box(obj){return is_lockbox_otyp(obj?.otyp);}
+export function is_container_obj(obj){return Is_container(obj?.otyp);}
 
 // Class-uniform base weights from objects.h (the class macros hard-code these
 // rather than carrying a per-item wt argument).
@@ -1954,7 +1954,7 @@ export function GemStone(typ) {
 
 // C ref: mkobj.c — base weight of one unit of `otmp`'s otyp (objects[].oc_weight).
 export function base_oc_weight(otmp) {
-    if (objects[otmp.otyp]?.mod_id) return objects[otmp.otyp].oc_weight;
+    if(objects[otmp.otyp]?.mod_id)return objects[otmp.otyp].oc_weight;
     // C ref: objects.h GENERIC() — the class placeholders (otyp 1..MAXOCLASSES-1,
     // "generic potion" and kin) have oc_weight 0, so weight() gives (quan+1)>>1.
     if (otmp.otyp >= 1 && otmp.otyp < 18) return 0;
@@ -2078,8 +2078,8 @@ export function continue_fobj_stamps(objs) {
 // display-rng pick first), the Wizard's item hunt, etc.
 // A split stack has its parent's stamp and comes just before it in the array,
 // after it in the chain (mkobj.c splitobj), so equal stamps are reversed.
-export function fobj(lev = game.level) {
-    const arr = lev?.objects;
+export function fobj(lev=game.level){
+    const arr=lev?.objects;
     if (!arr) return [];
     const n = arr.length;
     return arr.map((o, i) => [o.fobj_seq != null ? o.fobj_seq : i - n, o])
@@ -2106,7 +2106,7 @@ export function place_object(otmp, x, y) {
     if (!otmp) return otmp;
     /* objects being read back in from a level file were already on the
        floor, so don't give a fixed crysknife another chance to revert */
-    if (!game.program_state?.in_getlev)
+    if(!game.program_state?.in_getlev)
         obj_no_longer_held_floor(otmp);
     if (game.level) {
         if (!Array.isArray(game.level.objects)) game.level.objects = [];
@@ -2142,7 +2142,7 @@ export function place_object(otmp, x, y) {
     otmp.ocarry = null; otmp.ocontainer = null; /* obj_no_longer_held */
     stamp_fobj(otmp);
     // Restored levels already have their shop residents.
-    if (game.level?.shkready !== false)
+    if(game.level?.shkready!==false)
         if (otmp.no_charge && hooks.no_charge_off_shop?.(otmp, x, y)) otmp.no_charge = 0;
     if (otmp.timed) obj_timer_checks(otmp, x, y, 0);
     return otmp;
@@ -2154,8 +2154,8 @@ export function place_object(otmp, x, y) {
 // reload and its JSON save restore never run find_lev_obj(), so they call this
 // instead for the level that has just become current.
 export function clear_no_charge_on_getlev(level) {
-    for (const otmp of (level?.objects || []))
-        if (otmp.no_charge && hooks.no_charge_off_shop?.(otmp, otmp.ox, otmp.oy)) otmp.no_charge = 0;
+    for(const otmp of(level?.objects||[]))
+        if(otmp.no_charge&&hooks.no_charge_off_shop?.(otmp,otmp.ox,otmp.oy))otmp.no_charge=0;
 }
 
 // C ref: mkobj.c add_to_container(container, obj) — obj must be free; merge
@@ -3155,7 +3155,7 @@ export function dealloc_obj(obj) {
     }
     if (game.thrownobj === obj) game.thrownobj = null;
     if (game.gk_kickedobj === obj) game.gk_kickedobj = null;
-    if (game.current_wand === obj) game.current_wand = 0;
+    if(game.current_wand===obj)game.current_wand=0;
     if (game.context?.tin?.tin === obj) {
         game.context.tin.tin = null;
         game.context.tin.o_id = 0;
@@ -3264,7 +3264,7 @@ export function peek_at_iced_corpse_age(otmp) {
     let retval = otmp?.age | 0;
     // obj.h:103 defines on_ice as recharged. Polymorph copies the same
     // three bits even when the new object isn't a corpse.
-    if (otmp && otmp.otyp === CORPSE && otmp.recharged) {
+    if(otmp&&otmp.otyp===CORPSE&&otmp.recharged){
         const age = (game.moves ?? 0) - (otmp.age | 0);
         retval += Math.trunc(age * (ROT_ICE_ADJUSTMENT - 1) / ROT_ICE_ADJUSTMENT);
     }
@@ -3290,14 +3290,14 @@ export function obj_timer_checks(otmp, x, y, force) {
             tleft = stop_object_timer(otmp, action);
         }
         if (tleft !== 0) {
-            otmp.recharged = 1;
+            otmp.recharged=1;
             tleft *= ROT_ICE_ADJUSTMENT;
             restart_timer = true;
             const age = (game.moves ?? 0) - (otmp.age | 0);
             otmp.age = (game.moves ?? 0) - (age * ROT_ICE_ADJUSTMENT);
         }
     } else if (force < 0
-               || (otmp.otyp === CORPSE && otmp.recharged
+               ||(otmp.otyp===CORPSE&&otmp.recharged
                    && !((on_floor || buried) && is_ice_at(x, y)))) {
         tleft = stop_object_timer(otmp, action);
         if (tleft === 0) {
@@ -3399,12 +3399,12 @@ export async function shrink_glob(obj, expire_time) {
             obj.owt = 0;
             await shrinking_glob_gone(obj);
         } else {
-            const old_owt = obj.owt | 0;
+            const old_owt=obj.owt|0;
             obj.owt = (obj.owt | 0) - delta;
             /* mkobj.c:1550 (f6a592b7f): nutrition left shrinks by the same share */
-            if (old_owt && obj.oeaten) {
-                const red = Math.trunc(((100 - Math.trunc(obj.owt * 100 / old_owt)) * obj.oeaten + 50) / 100);
-                if (red <= obj.oeaten) obj.oeaten -= red;
+            if(old_owt&&obj.oeaten){
+                const red=Math.trunc(((100-Math.trunc(obj.owt*100/old_owt))*obj.oeaten+50)/100);
+                if(red<=obj.oeaten)obj.oeaten-=red;
             }
             if (contnr) container_weight(contnr);
             start_glob_timeout(obj, moddelta);
@@ -3993,4 +3993,4 @@ export async function hornoplenty(horn, tipping, targetbox) {
     }
     return objcount;
 }
-export { GLASS, Is_container };
+export{GLASS,Is_container};

@@ -948,7 +948,7 @@ export const PLNMSG_BACK_ON_GROUND = (PLNMSG_OK_DONT_DIE + 1);
 export const PLNMSG_GROWL = (PLNMSG_BACK_ON_GROUND + 1);
 export const PLNMSG_HIDE_UNDER = (PLNMSG_GROWL + 1);
 export const PLNMSG_MON_TAKES_OFF_ITEM = (PLNMSG_HIDE_UNDER + 1);
-export const PLNMSG_enum = (PLNMSG_MON_TAKES_OFF_ITEM + 1);
+export const PLNMSG_enum=(PLNMSG_MON_TAKES_OFF_ITEM+1);
 export const RUN_TPORT = 0;
 export const RUN_LEAP = (RUN_TPORT + 1);
 export const RUN_STEP = (RUN_LEAP + 1);
@@ -1340,16 +1340,16 @@ export const MON_LIMBO = 0x08;
 export const MON_BUBBLEMOVE = 0x10;
 export const MON_ENDGAME_FREE = 0x20;
 export const MON_ENDGAME_MIGR = 0x40;
-export const MON_PARKED = 0x200;
+export const MON_PARKED=0x200;
 // An imported record can hold bits outside the MON_* set. They do not count.
-export const MON_OFF_MAP_BITS = MON_OFFMAP | MON_DETACH | MON_LIMBO | MON_MIGRATING
-    | MON_ENDGAME_FREE | MON_ENDGAME_MIGR | MON_BUBBLEMOVE | MON_PARKED;
-export function mon_offmap(mon) { return (mon.mstate & MON_OFF_MAP_BITS) !== 0; }
+export const MON_OFF_MAP_BITS=MON_OFFMAP|MON_DETACH|MON_LIMBO|MON_MIGRATING
+    |MON_ENDGAME_FREE|MON_ENDGAME_MIGR|MON_BUBBLEMOVE|MON_PARKED;
+export function mon_offmap(mon){return(mon.mstate&MON_OFF_MAP_BITS)!==0;}
 export const MON_OBLITERATE = 0x80;
 export const MON_STILL_ARRIVING = 0x100;
-export const NONFLYER_VS_LIQUID = 0x10000000;
-export const CANDROWN_VS_LIQUID = 0x20000000;
-export const TERRAIN_FALLOUT_MASK = 0x70000000;
+export const NONFLYER_VS_LIQUID=0x10000000;
+export const CANDROWN_VS_LIQUID=0x20000000;
+export const TERRAIN_FALLOUT_MASK=0x70000000;
 export const M_AP_TYPMASK = 0x7;
 export const M_AP_F_DKNOWN = 0x8;
 export const MAX_NUM_WORMS = 32;
@@ -2043,8 +2043,8 @@ export const MELT_ICE_AWAY = (SHRINK_GLOB + 1);
 
 // Corpse taint/revival age window (src/mkobj.c)
 // Runtime fields: rot/revive scheduling bound for corpse timers.
-export const INEDIBLE_AGE = 50;
-export const TAINT_AGE = 100;
+export const INEDIBLE_AGE=50;
+export const TAINT_AGE=100;
 
 // Artifact naming/origin flags (src/artifact.c)
 // Runtime fields: oname()/artifact_origin() provenance bits.
@@ -3006,9 +3006,9 @@ export function has_ebones(mtmp) { return !!mtmp?.mextra?.ebones; }
 // The members of a square that C's `levl[x][y].flags = 0` clears: they share
 // the rm.flags word.  game.js Location calls this for `loc.flags = 0`.
 // A loop over the member names instead would make play a fifth slower.
-export function clear_flags(loc) {
-    loc.flagsWord = loc.doormask = loc.altarmask = loc.wall_info = loc.ladder
-        = loc.drawbridgemask = loc.looted = loc.icedpool = loc.emptygrave = 0;
+export function clear_flags(loc){
+    loc.flagsWord=loc.doormask=loc.altarmask=loc.wall_info=loc.ladder
+        =loc.drawbridgemask=loc.looted=loc.icedpool=loc.emptygrave=0;
 }
 
 // Object extra accessors
@@ -3096,7 +3096,7 @@ export function Unaware() {
 export function In_mines(uz) { return (uz ?? game?.u?.uz)?.dnum === game?.mines_dnum; }
 export function In_sokoban(uz) { return (uz ?? game?.u?.uz)?.dnum === game?.sokoban_dnum; }
 // rm.h: Sokoban is the current level's puzzle flag, not dungeon membership.
-export function Sokoban() { return !!game.level?.flags?.sokoban_rules; }
+export function Sokoban(){return!!game.level?.flags?.sokoban_rules;}
 export function In_V_tower(uz) { return (uz ?? game?.u?.uz)?.dnum === game?.tower_dnum; }
 export function Is_stronghold(uz) { const g = game; return g?.stronghold_level && (uz ?? g?.u?.uz)?.dnum === g.stronghold_level.dnum && (uz ?? g?.u?.uz)?.dlevel === g.stronghold_level.dlevel; }
 // C ref: dungeon.c:1637 — Is_botlevel checks if level is the deepest

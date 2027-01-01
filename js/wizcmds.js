@@ -44,7 +44,7 @@ import { S_vwall } from './symbols.js';
 import { rogue_symset } from './display.js';
 import { NHW_MENU, ARM, MENU_BEHAVE_STANDARD, MENU_ITEMFLAGS_NONE, NH_BASIC_COLOR } from './const.js';
 import { ATR_INVERSE, ATR_NONE, NO_COLOR } from './terminal.js';
-import { menuHeadAttr, menuHeadColor } from './menuattr.js';
+import{menuHeadAttr,menuHeadColor}from'./menuattr.js';
 import { nhgetch, xwaitforspace_note } from './input.js';
 import {
     fill_glyphid_cache, free_glyphid_cache, glyphid_cache_status,
@@ -410,7 +410,7 @@ function set_killer(name, format) {
     game.killer = game.killer || { name: '', format: 0, id: 0, next: null };
     game.killer.name = name;
     game.killer.format = format;
-    game._killer_name = null;
+    game._killer_name=null;
 }
 
 // C ref: hacklib.c upstart(s) — capitalize the first character in place.
@@ -736,7 +736,7 @@ export async function wiz_map_levltyp() {
         if (lflags.is_maze_lev) dsc += ' maze';
         if (lflags.is_cavernous_lev) dsc += ' cave';
         if (lflags.arboreal) dsc += ' tree';
-        if (lflags.sokoban_rules) dsc += ' sokoban-rules';
+        if(lflags.sokoban_rules)dsc+=' sokoban-rules';
         /* non-flag info; probably should include dungeon branching checks
            (extra stairs and magic portals) here */
         if (Invocation_lev(u.uz)) dsc += ' invoke';
@@ -1369,7 +1369,7 @@ export async function wiz_migrate_mons() {
             const ptr = await rndmonst();
             mtmp = await makemon(ptr, 0, 0, MM_NOMSG);
         } else {
-            mtmp = monsterList().at(-1);
+            mtmp=monsterList().at(-1);
         }
         if (mtmp)
             await migrate_to_level(mtmp, ledger_no(tolevel), MIGR_RANDOM, null);
@@ -1612,9 +1612,9 @@ export async function wiz_custom() {
 
         win = wt.tty_create_nhwindow(NHW_MENU);
         wt.tty_start_menu(win, MENU_BEHAVE_STANDARD);
-        wt.tty_add_menu(win, wiz_nul_glyphinfo, {}, 0, 0, menuHeadAttr(), menuHeadColor(),
+        wt.tty_add_menu(win,wiz_nul_glyphinfo,{},0,0,menuHeadAttr(),menuHeadColor(),
                         game.iflags?.menu_tab_sep
-                        ? 'glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8' :
+                        ?'glyph\tglyph identifier\tsym\tclr\tcustomcolor\tunicode\tutf8':
                         '    glyph  glyph identifier                        '
                         + '     sym   clr customcolor unicode utf8',
                         MENU_ITEMFLAGS_NONE);
@@ -1775,10 +1775,10 @@ export function wizcustom_callback(win, glyphnum, id) {
                 String(cgm.color).padStart(2, '0')}`;
             const bufc = cgm.customcolor.toString(16).padStart(11, '0');
             const bufu = '';
-            const text = `${bufa} ${bufb} ${bufc} ${bufu}`; // no column holds a space
+            const text=`${bufa} ${bufb} ${bufc} ${bufu}`; // no column holds a space
             const any = { a_int: glyphnum + 1, a_void: glyphnum + 1 }; /* avoid 0 */
             wizcustom_wt.tty_add_menu(win, wiz_nul_glyphinfo, any, 0, 0, ATR_NONE,
-                                      clr, game.iflags?.menu_tab_sep ? text.replace(/ +/g, '\t') : text,
+                                      clr,game.iflags?.menu_tab_sep?text.replace(/ +/g,'\t'):text,
                                       MENU_ITEMFLAGS_NONE);
         }
     }

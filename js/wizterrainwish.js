@@ -14,7 +14,7 @@
 // (objnam.c:3702) and whatever maketrap() / make_grave() draw.
 
 import { game } from './gstate.js';
-import { branchWaterName } from './extension-branch.js';
+import{branchWaterName}from'./extension-branch.js';
 import { rn2 } from './rng.js';
 import { feel_newsym } from './display.js';
 import { maketrap, Can_fall_thru } from './trap.js';
@@ -122,7 +122,7 @@ function waterbody_name_sober(lev) {
     case LAVAPOOL: return 'molten lava';
     case ICE: return 'ice';
     case POOL: return 'pool of water';
-    case MOAT: return branchWaterName(game.u.ux, game.u.uy) ?? 'moat';
+    case MOAT:return branchWaterName(game.u.ux,game.u.uy)??'moat';
     case WATER: return 'wall of water';
     case LAVAWALL: return 'wall of lava';
     default: return 'pool of water';

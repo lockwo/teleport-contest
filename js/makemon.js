@@ -8,7 +8,7 @@ import { vtense } from './plural.js';
 import { See_invisible_hero } from './youprop.js';
 import { has_mgivenname, MGIVENNAME, has_mcorpsenm, set_mcorpsenm } from './const.js';
 import { game, hooks, register_process_static } from './gstate.js';
-import { undo_rebuild, undo_vars } from './undo.js';
+import{undo_rebuild,undo_vars}from'./undo.js';
 import { rn2, rnd, d, rn1 } from './rng.js';
 import { depth as depth_of_level } from './hacklib.js';
 import { mon_has_special } from './monspecial.js';
@@ -774,8 +774,8 @@ const _NAME_TO_PMIDX = (() => {
     return m;
 })();
 // The stored spelling of a C monster name given in any case, undefined for no such name.
-export function nativeMonsterName(name) {
-    return [..._NAME_TO_PMIDX.keys()].find((known) => known.toLowerCase() === name.toLowerCase());
+export function nativeMonsterName(name){
+    return[..._NAME_TO_PMIDX.keys()].find((known)=>known.toLowerCase()===name.toLowerCase());
 }
 // C ref: include/monflag.h enum mgender { MALE, FEMALE, NEUTRAL }.
 export const MGEND_MALE = 0, MGEND_FEMALE = 1, MGEND_NEUTRAL = 2;
@@ -796,8 +796,8 @@ export function pmname_of_pmidx(pmidx, gender) {
 }
 export function name_to_pmidx(name) {
     const v = _NAME_TO_PMIDX.get(name);
-    return v ?? game.extensions?.monsters?.find(m => m.mod_id === name
-        || m.name.toLowerCase() === String(name).toLowerCase())?.pmidx ?? -1;
+    return v??game.extensions?.monsters?.find(m=>m.mod_id===name
+        ||m.name.toLowerCase()===String(name).toLowerCase())?.pmidx??-1;
 }
 
 // C ref: mondata.c name_to_monplus()'s `matchgend` — which pmnames[] SLOT the
@@ -1199,7 +1199,7 @@ let mongen_order = null;
 let mclass_maxf = null;
 // Sorting captures the erinys difficulty at the first mkclass(), not the
 // hero's current alignment abuse. Rewind that first use along with the turn.
-undo_vars(() => [mongen_order, mclass_maxf], (v) => [mongen_order, mclass_maxf] = v);
+undo_vars(()=>[mongen_order,mclass_maxf],(v)=>[mongen_order,mclass_maxf]=v);
 register_process_static(() => {
     // C rebuilds this order in each process. adj_erinys() can change the
     // difficulty used when the preceding process first sorted the table.
@@ -1353,7 +1353,7 @@ export function propagate(mndx, tally, ghostly) {
         e.born = (e.born | 0) + 1;
     if ((e.born | 0) >= lim && !(geno & G_NOGEN) && !(e.mvflags & G_EXTINCT))
         e.mvflags |= G_EXTINCT;
-    return result ? 1 : 0;
+    return result?1:0;
 }
 const MM_NOCOUNTBIRTH = 0x00000004;
 
@@ -3374,7 +3374,7 @@ export async function newcham_wizard_aware(mtmp, mdat, ncflags = NO_NC_FLAGS) {
         if (!((mtmp.misc_worn_check | 0) & W_ARMG_MK))
             await (await import('./trap.js')).mselftouch(
                 mtmp, 'No longer petrify-resistant, ', !game.context?.mon_moving);
-        if (mtmp.mhp <= 0) return 1;
+        if(mtmp.mhp<=0)return 1;
         hooks.maybe_set_terrain_effects(mtmp);
         check_gear_next_turn(mtmp);
         // C ref: mon.c:5495-5517 — former giants can't keep carrying boulders.
@@ -3512,21 +3512,21 @@ function is_bat(ptr) {
 // member and the leader's own inventory draws, drops the list, then runs the
 // leader's tail.
 export function makemon(mdat = null, x = 0, y = 0, mmflags = 0) {
-    const steps = makemon_steps(mdat, x, y, mmflags);
+    const steps=makemon_steps(mdat,x,y,mmflags);
     let r;
-    do r = steps.next(); while (!r.done);
+    do r=steps.next();while(!r.done);
     return r.value;
 }
-export async function makemon_announced(mdat, x, y, mmflags = 0) {
-    const steps = makemon_steps(mdat, x, y, mmflags);
+export async function makemon_announced(mdat,x,y,mmflags=0){
+    const steps=makemon_steps(mdat,x,y,mmflags);
     for (;;) {
-        const { value: monster, done } = steps.next();
-        if (done) delete monster?._grpMembers;
-        if (monster) await makemon_appears_msg(monster, monster.mx, monster.my, mmflags);
-        if (done) return monster;
+        const{value:monster,done}=steps.next();
+        if(done)delete monster?._grpMembers;
+        if(monster)await makemon_appears_msg(monster,monster.mx,monster.my,mmflags);
+        if(done)return monster;
     }
 }
-function* makemon_steps(mdat, x, y, mmflags) {
+function*makemon_steps(mdat,x,y,mmflags){
     let ptr = mdat;
     let allow_minvent = (mmflags & NO_MINVENT) === 0;
 
@@ -3936,9 +3936,9 @@ function* makemon_steps(mdat, x, y, mmflags) {
     const anymon = (mdat == null);
     if (anymon && !(mmflags & MM_NOGRP)) {
         if ((ptr.geno & G_SGROUP) && rn2(2)) {
-            yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, 3, mmflags);
+            yield*m_initgrp(mtmp,mtmp.mx,mtmp.my,3,mmflags);
         } else if (ptr.geno & G_LGROUP) {
-            yield* m_initgrp(mtmp, mtmp.mx, mtmp.my, rn2(3) ? 10 : 3, mmflags);
+            yield*m_initgrp(mtmp,mtmp.mx,mtmp.my,rn2(3)?10:3,mmflags);
         }
     }
     {
@@ -4153,14 +4153,14 @@ function makemon_rnd_goodpos(ptr, gpflags) {
 // A random candidate without a species can move. Otherwise use the speed
 // field, including overrides on a module species.
 function mon_mmove(ptr) {
-    return !ptr || ptr.mmove !== 0;
+    return!ptr||ptr.mmove!==0;
 }
 
 // C ref: makemon.c m_initgrp(mtmp, x, y, n, mmflags) — make a group like mtmp.
 // cnt = rnd(n) / (ulevel<3?4 : ulevel<5?2 : 1); at least 1.  Each non-peaceful
 // member is placed via enexto and created by makemon(..., MM_NOGRP); outside
 // level creation each member is yielded for its arrival tail (makemon_steps).
-function* m_initgrp(mtmp, x, y, n, mmflags) {
+function*m_initgrp(mtmp,x,y,n,mmflags){
     let cnt = rnd(n);                                  // makemon.c:85
     const ul = game.u?.ulevel || 1;
     cnt = Math.trunc(cnt / (ul < 3 ? 4 : ul < 5 ? 2 : 1));
@@ -4260,7 +4260,7 @@ export function makemon_rnd_spawn() {
     // (select_newcham_form -> rn2(3) + pick_animal for a chameleon).  It also
     // skipped the long-worm tail and the cleric/Angel minion rolls.  It prints
     // its arrival lines (makemon.c:1474) too.
-    return makemon_announced(null, 0, 0);
+    return makemon_announced(null,0,0);
 }
 
 
@@ -4296,7 +4296,7 @@ export async function create_critters(cnt, mptr, neverask) {
             const c = hooks.enexto_gpflags(x, y, monster_by_pmidx(name_to_pmidx('giant eel')), 0);
             if (c) { x = c.x; y = c.y; }
         }
-        const mon = await makemon_announced(mptr, x, y); // makemon.c:1474
+        const mon=await makemon_announced(mptr,x,y); // makemon.c:1474
         if (!mon) continue; /* try again [should probably stop instead] */
         if ((canseemon_shared(mon) && (M_AP_TYPE(mon) === M_AP_NOTHING
                                        || M_AP_TYPE(mon) === M_AP_MONSTER))
@@ -4384,7 +4384,7 @@ async function makemon_appears_line(mtmp, x, y, mmflags = 0) {
 // growing abuse the result is identical to C's, and calling adj_erinys(0) at
 // game start restores the table exactly.
 let erinys_pristine = null;
-undo_rebuild(() => adj_erinys(game.u.ualign.abuse ?? 0)); /* unsigned in C: may pass 2^31 */
+undo_rebuild(()=>adj_erinys(game.u.ualign.abuse??0)); /* unsigned in C: may pass 2^31 */
 
 function erinys_pm() {
     const idx = name_to_pmidx('erinys');
@@ -4416,7 +4416,7 @@ export function adj_erinys(abuse) {
     if (abuse > 50) atk[2] = [AT_MAGC, AD_SPEL, 3, 4];    /* third (spellcasting) attack */
     MFLAGS1[idx] = f1;
     MATTK[idx] = atk;
-    pm.mlevel = Math.min(7 + abuse, 49); /* mon.c:5970: 50+ is special */
+    pm.mlevel=Math.min(7+abuse,49); /* mon.c:5970: 50+ is special */
     pm.difficulty = Math.min(10 + Math.trunc(abuse / 3), 25);
 }
 
@@ -4687,7 +4687,7 @@ export async function clone_mon(mon, x, y) {
             if (!m2.mextra) m2.mextra = newmextra();
             m2.mextra.edog = { ...(mon.mextra?.edog || mon.edog || {}) };
             m2.edog = m2.mextra.edog;
-            m2.edog.ogoal = { ...m2.edog.ogoal };
+            m2.edog.ogoal={...m2.edog.ogoal};
         }
     }
     set_malign(m2);
@@ -4737,7 +4737,7 @@ export async function bagotricks(bag, tipping, seencount) {
         do {
             // makemon() announces the new monster ("A newt suddenly appears
             // next to you!") and each member of its group, makemon.c:1472.
-            const mtmp = await makemon_announced(null, game.u.ux, game.u.uy);
+            const mtmp=await makemon_announced(null,game.u.ux,game.u.uy);
             if (mtmp) {
                 ++moncount;
                 if ((await bagotricks_canseemon(mtmp)
@@ -4810,4 +4810,4 @@ export async function summon_furies(limit) {
 export function m_initweap(mtmp) { return m_initweap_full(mtmp); }
 export function m_initinv(mtmp) { return m_initinv_full(mtmp); }
 export function peace_minded(ptr) { return peace_minded_bigrm(ptr); }
-export { MONS };
+export{MONS};

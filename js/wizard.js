@@ -49,7 +49,7 @@ export async function amulet() {
     if (amu && !rn2(15)) {
         // C ref: wizard.c:74 walks gf.ftrap, newest first (level.traps is
         // append-ordered), and stops at the first magic portal.
-        for (const ttmp of (game.level?.traps || []).toReversed()) {
+        for(const ttmp of(game.level?.traps||[]).toReversed()){
             if (ttmp.ttyp === MAGIC_PORTAL) {
                 const du = distu(ttmp.tx, ttmp.ty);
                 const { xname, otense } = await import('./invent.js');
@@ -172,7 +172,7 @@ export async function nasty(summoner) {
                     M.set_malign(mtmp);
                 } else {
                     // Random substitute for a genocided selection.
-                    mtmp = await M.makemon_announced(null, bypos.x, bypos.y, mmflags);
+                    mtmp=await M.makemon_announced(null,bypos.x,bypos.y,mmflags);
                     if (mtmp) {
                         m_cls = mdata(mtmp)?.mcls | 0;
                         if ((difcap > 0 && (mdata(mtmp)?.difficulty | 0) >= difcap

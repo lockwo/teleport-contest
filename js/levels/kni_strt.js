@@ -36,7 +36,7 @@ function quest_create_named_weapon(otyp, spe, carryingMon) {
     bigrm_get_location_dry();               // get_location_coord(DRY) draw
     const otmp = mksobj(otyp, true, false);
     if (spe != null) otmp.spe = spe;
-    mpickobj(carryingMon, otmp); // naming it below does not depend on where it is
+    mpickobj(carryingMon,otmp); // naming it below does not depend on where it is
     return otmp;
 }
 

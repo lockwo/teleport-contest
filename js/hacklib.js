@@ -117,7 +117,7 @@ export function depth(uz) {
 // C's atoi(): "1111444444444" is -952085220 (a level teleport to heaven, not to
 // level 50).  parseInt() also skips Unicode spaces such as U+00A0, a byte that a
 // typed meta key can leave in a getlin() buffer.
-export const atoi = c_atoi;
+export const atoi=c_atoi;
 
 // C ref: hacklib.c mungspaces() — remove excess whitespace: tabs become
 // spaces, runs of spaces collapse to one, leading and trailing space are

@@ -99,7 +99,7 @@ export async function makemaz_knox() {
         }
         // An "ordinary" region without arrival_room is no room: lspo_region()
         // only lights it (sp_lev.c:5681 room_not_needed).
-        splev_region_lit(21, 8, 35, 11, true);
+        splev_region_lit(21,8,35,11,true);
         // selection.area(21,08,35,11):iterate() is nhlsel.c l_selection_iterate():
         // y outer, x inner (unlike selvar.c's internal column-major iterate).
         for (let y = 8; y <= 11; y++)
@@ -113,9 +113,9 @@ export async function makemaz_knox() {
         splev_region_lit(19, 13, 21, 13, true);
         splev_region_lit(46, 13, 48, 13, true);
         // knox.lua:83-88: no random monsters in the treasury or its towers.
-        for (const region of [[21, 8, 35, 11], [19, 6, 21, 6], [19, 13, 21, 13],
-                              [46, 6, 48, 6], [46, 13, 48, 13]])
-            lspo_exclusion({ type: 'monster-generation', region });
+        for(const region of[[21,8,35,11],[19,6,21,6],[19,13,21,13],
+                              [46,6,48,6],[46,13,48,13]])
+            lspo_exclusion({type:'monster-generation',region});
         vly_region(3, 10, 7, 13, 1, ZOO, FILL_NORMAL, true);
         vly_region(6, 15, 9, 16, 0, OROOM, 0, false);
         splev_region_lit(5, 14, 5, 17, false);

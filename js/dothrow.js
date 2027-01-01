@@ -1552,7 +1552,7 @@ export async function hurtle_step(arg, x, y) {
     const { check_special_room } = await import('./shkroom.js');
     await check_special_room(false);
 
-    if (!await (await import('./trap.js')).supported_pool(x, y))
+    if(!await(await import('./trap.js')).supported_pool(x,y))
         if (is_pool_at(x, y) && !u.uinwater) {
             const { Is_waterlevel } = await import('./const.js');
             if (IS_WATERWALL(typ_at(x, y))

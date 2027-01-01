@@ -125,7 +125,7 @@ export function find_drawbridge(x, y) {
 
 // C ref: dbridge.c:210 get_wall_for_db(&x, &y) — the portcullis square of the
 // drawbridge at <x,y>.
-export { get_wall_for_db };
+export{get_wall_for_db};
 function get_wall_for_db(x, y) {
     switch ((levl(x, y)?.drawbridgemask | 0) & DB_DIR) {
     case DB_NORTH: y--; break;
@@ -497,15 +497,15 @@ async function do_entity(etmp) {
         }
     }
     if (relocates && !e_at(newx, newy)) { /* if e_at() entity = worm tail */
-        const tail = etmp.edata?.name === 'long worm tail';
+        const tail=etmp.edata?.name==='long worm tail';
         if (!is_u(etmp)) {
-            if (tail) {
+            if(tail){
                 /* a tail segment can't be moved on its own (emon is the
                    worm's head, elsewhere); it stays put and the survival
                    check below decides what happens to the worm */
-            } else if (etmp.emon.wormno) {
+            }else if(etmp.emon.wormno){
                 /* rloc_to() moves a worm's head and brings the tail */
-                await (await import('./teleport.js')).rloc_to(etmp.emon, newx, newy);
+                await(await import('./teleport.js')).rloc_to(etmp.emon,newx,newy);
             } else {
                 // C: remove_monster(ex,ey); place_monster(emon,newx,newy).
                 etmp.emon.mx = newx;
@@ -516,7 +516,7 @@ async function do_entity(etmp) {
             game.u.ux = newx;
             game.u.uy = newy;
         }
-        if (!tail) {
+        if(!tail){
             etmp.ex = newx;
             etmp.ey = newy;
         }

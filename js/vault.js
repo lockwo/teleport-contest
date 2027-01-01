@@ -22,7 +22,7 @@ import { Deaf_hero, See_invisible_hero } from './youprop.js';
 import { game } from './gstate.js';
 import { rn2, rn1 } from './rng.js';
 import {
-    MON_OFF_MAP_BITS, MON_PARKED,
+    MON_OFF_MAP_BITS,MON_PARKED,
     COLNO, ROWNO, STONE, VWALL, HWALL, TLCORNER, TRCORNER, BLCORNER, BRCORNER,
     CROSSWALL, TUWALL, TDWALL, TLWALL, TRWALL, SDOOR, SCORR, DOOR, CORR, ROOM,
     POOL, DRAWBRIDGE_UP, D_NODOOR, FAINTED,
@@ -39,10 +39,10 @@ import { noit_Monnam, noit_mon_nam, Some_Monnam } from './do_name.js';
 import { m_carrying, m_canseeu, mon_wield_item } from './monmove.js';
 import { rloc, rloc_to, RLOC_MSG, RLOC_ERR, RLOC_NOMSG, enexto_gpflags } from './teleport.js';
 import { makemon, set_malign, monster_by_pmidx, pmname_of_pmidx, add_to_minv  } from './makemon.js';
-import { makemon_appears_msg } from './makemon.js';
+import{makemon_appears_msg}from'./makemon.js';
 import { place_object, remove_object, objects, weight, COIN_CLASS, GEM_CLASS, BOULDER, ROCK } from './mkobj.js';
 import { stackobj, xname, currency, freeinv, youmonst_data, obj_extract_self, obfree } from './invent.js';
-import { simpleonames } from './objnam.js';
+import{simpleonames}from'./objnam.js';
 import { makeplural } from './plural.js';
 import { money_cnt_invent, hidden_gold as shk_hidden_gold } from './shk.js';
 import { in_rooms } from './shkroom.js';
@@ -90,7 +90,7 @@ import { an } from './hacklib.js';
 // named even when the hero cannot spot it.  The shim used to be mon_nam(),
 // which was indistinguishable only while x_monnam() ignored canspotmon().
 import { noit_mhis, mhe } from './do_name.js';
-import { x_monnam, ARTICLE_A } from './do_name.js';
+import{x_monnam,ARTICLE_A}from'./do_name.js';
 import { mungspaces } from './hacklib.js';
 // C ref: hack.h um_dist(x,y,n) — further than n from the hero on EITHER axis.
 const um_dist = (x, y, n) => Math.abs(x - (game.u?.ux ?? 0)) > n
@@ -148,7 +148,7 @@ function sobj_at(otyp, x, y) {
 // coordinate write plus list membership.
 function place_monster(mon, x, y) {
     mon.mx = x; mon.my = y;
-    mon.mstate &= ~MON_OFF_MAP_BITS;
+    mon.mstate&=~MON_OFF_MAP_BITS;
     const list = game.level?.monsters;
     if (list && !list.includes(mon)) list.push(mon);
 }
@@ -401,7 +401,7 @@ export async function clear_fcorr(grd, forceshow) {
         if (lev.typ === CORR && cansee(fcx, fcy)) sawcorridor = true;
         lev.typ = fc.ftyp;
         lev.flags = fc.flags;
-        lev.wall_info = fc.flags;   /* the name a wall reads that word by */
+        lev.wall_info=fc.flags;   /* the name a wall reads that word by */
         if (IS_STWALL(lev.typ)) {
             // Destroy any trap here when the spot reverts to stone, and undo a
             // scroll/wand/spell of light that lit it.
@@ -443,7 +443,7 @@ export function blackout(x, y) {
 export async function restfakecorr(grd) {
     if (await clear_fcorr(grd, false)) {
         grd.isgd = 0;               /* dmonsfree() should delete this mon */
-        grd.mstate &= ~MON_PARKED;
+        grd.mstate&=~MON_PARKED;
         await mongone(grd);
     }
 }
@@ -455,17 +455,17 @@ export function parkguard(grd) {
     // C's remove_monster() leaves grd->mx,my and the <0,0> grid slot alone, so
     // its m_at(0,0) still tells whether grd was parked before this call; this
     // port's remove_monster() zeroes mx,my, so ask before removing.
-    const unparked = m_at(0, 0) !== grd;
+    const unparked=m_at(0,0)!==grd;
     if (grd.mx) {
         // grd->mx,my still name the old square for C's newsym() below.
         const ox = grd.mx, oy = grd.my;
         remove_monster(ox, oy);
         newsym(ox, oy);
     }
-    if (unparked) {
-        grd.terrain_fallout = false;    /* C: mstate &= ~TERRAIN_FALLOUT_MASK */
-        grd.mstate |= MON_PARKED;
-        place_monster(grd, 0, 0);
+    if(unparked){
+        grd.terrain_fallout=false;    /* C: mstate &= ~TERRAIN_FALLOUT_MASK */
+        grd.mstate|=MON_PARKED;
+        place_monster(grd,0,0);
     }
     // place_monster() just set grd->mx,my to 0,0, so this sets ogx,ogy to 0,0
     // too — C flags the oddity in a comment and keeps the behaviour.
@@ -577,7 +577,7 @@ export async function uleftvault(grd) {
 // C ref: vault.c find_guard_dest(guard, rx, ry) — the nearest corridor square
 // (expanding square rings around the hero) the guard can escort to.  `out` is
 // C's <*rx,*ry> pair.  No RNG on the success path.
-async function find_guard_dest(guard, out) {
+async function find_guard_dest(guard,out){
     const u = game.u;
     for (let dd = 2; (dd < ROWNO || dd < COLNO); dd++) {
         let incr_radius = false;
@@ -603,7 +603,7 @@ async function find_guard_dest(guard, out) {
         }
     }
     await impossible('Not a single corridor on this level?');
-    await (await import('./zap.js')).tele();
+    await(await import('./zap.js')).tele();
     return false;
 }
 
@@ -633,7 +633,7 @@ export async function invault() {
     const rc = { x: 0, y: 0 };
 
     /* first find the goal for the guard */
-    if (!await find_guard_dest(null, rc)) return;
+    if(!await find_guard_dest(null,rc))return;
     gdx = rc.x; gdy = rc.y;
     vaultroom -= ROOMOFFSET;
 
@@ -675,7 +675,7 @@ export async function invault() {
     newegd(guard);
     // makemon()'s tail (makemon.c:1503): with the hero occupied, dochugw()
     // stops a hallucinating hero before the guard is announced.
-    await makemon_appears_msg(guard, x, y, MM_EGD | MM_NOMSG);
+    await makemon_appears_msg(guard,x,y,MM_EGD|MM_NOMSG);
     guard.isgd = 1;
     guard.mpeaceful = 1;
     set_malign(guard);
@@ -695,7 +695,7 @@ export async function invault() {
     // push one to follow him out of the vault.
     let otmp = sobj_at(BOULDER, guard.mx, guard.my);
     if (otmp) {
-        const bname = simpleonames(otmp);
+        const bname=simpleonames(otmp);
         let bcnt = 0;
         do {
             ++bcnt;
@@ -850,7 +850,7 @@ export async function invault() {
         xy_set_wall_state(x, y);
     }
     egrd.fakecorr[0].ftyp = typ;
-    egrd.fakecorr[0].flags = levl_at(x, y).wall_info;   /* C: .flags, the word a wall's wall_info names */
+    egrd.fakecorr[0].flags=levl_at(x,y).wall_info;   /* C: .flags, the word a wall's wall_info names */
     /* the guard's entry point, where the confrontation takes place */
     await (await import('./timeout.js')).spot_stop_timers(x, y, MELT_ICE_AWAY);
     levl_at(x, y).typ = DOOR;
@@ -1066,7 +1066,7 @@ export async function gd_letknow(grd) {
         await You_hear(`${m_carrying(grd, TIN_WHISTLE)
             ? "the shrill sound of a guard's whistle" : 'angry shouting'}.`);
     } else {
-        const nm = x_monnam(grd, ARTICLE_A, 'angry', 0, false);  /* "an angry guard" */
+        const nm=x_monnam(grd,ARTICLE_A,'angry',0,false);  /* "an angry guard" */
         await You(um_dist(grd.mx, grd.my, 2)
             ? `see ${nm} approaching.`
             : `are confronted by ${nm}.`);
@@ -1142,7 +1142,7 @@ export async function gd_move(grd) {
                 await (await import('./mon.js')).mnexto(grd, RLOC_NOMSG);
                 levl_at(m, n).typ = egrd.fakecorr[0].ftyp;
                 levl_at(m, n).flags = egrd.fakecorr[0].flags;
-                levl_at(m, n).wall_info = egrd.fakecorr[0].flags;
+                levl_at(m,n).wall_info=egrd.fakecorr[0].flags;
                 recalc_block_point(m, n);
                 del_engr_at(m, n);
                 newsym(m, n);
@@ -1160,7 +1160,7 @@ export async function gd_move(grd) {
                 await rloc(grd, RLOC_MSG);
                 levl_at(m, n).typ = egrd.fakecorr[0].ftyp;
                 levl_at(m, n).flags = egrd.fakecorr[0].flags;
-                levl_at(m, n).wall_info = egrd.fakecorr[0].flags;
+                levl_at(m,n).wall_info=egrd.fakecorr[0].flags;
                 recalc_block_point(m, n);   /* guard corridor goes away */
                 del_engr_at(m, n);
                 newsym(m, n);
@@ -1169,7 +1169,7 @@ export async function gd_move(grd) {
                 return -1;
             } else {
                 /* vault.c:1003 (c94fd5225): not heard from too far away */
-                if (distu(grd.mx, grd.my) <= 10 * 10)
+                if(distu(grd.mx,grd.my)<=10*10)
                     if (!Deaf()) await verbalize('Well, begone.');
                 egrd.gddone = 1;
                 return await gd_move_cleanup(grd, semi_dead, false);
@@ -1337,7 +1337,7 @@ export async function gd_move(grd) {
         } else if (!egrd.gddone) {
             /* We're stuck, so try to find a new destination. */
             const rc = { x: egrd.gdx, y: egrd.gdy };
-            const found = await find_guard_dest(grd, rc);
+            const found=await find_guard_dest(grd,rc);
             egrd.gdx = rc.x;
             egrd.gdy = rc.y;
             if (!found || (egrd.gdx === ggx && egrd.gdy === ggy)) {

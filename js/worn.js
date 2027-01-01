@@ -112,7 +112,7 @@ const ARMOR_TABLE = [
 ];
 const A_AC = new Map(), ARMCAT = new Map(), ARM_DELAY = new Map();
 // extensions.js gives a module's object type its prototype's row in each of these.
-export const ARMOR_ROWS = [A_AC, ARMCAT, ARM_DELAY];
+export const ARMOR_ROWS=[A_AC,ARMCAT,ARM_DELAY];
 for (const [otyp, aac, cat, dly] of ARMOR_TABLE) {
     A_AC.set(otyp, aac); ARMCAT.set(otyp, cat); ARM_DELAY.set(otyp, dly);
 }
@@ -257,8 +257,8 @@ const BIMANUAL = new Set([
 ]);
 function bimanual(o) {
     const cls = o?.oclass ?? objects[o?.otyp]?.oclass;
-    const prototype = objects[o?.otyp]?.mod_like;
-    if (prototype) return BIMANUAL.has(prototype);
+    const prototype=objects[o?.otyp]?.mod_like;
+    if(prototype)return BIMANUAL.has(prototype);
     return (cls === WEAPON_CLASS || cls === TOOL_CLASS) && BIMANUAL.has(o?.otyp);
 }
 
@@ -575,7 +575,7 @@ export function m_dowear(mon, creation) {
 
 // C ref: worn.c setworn(). Merged scales share the suit bit but occupy
 // uskin, outside worn[], and confer no worn properties.
-export const is_embedded_skin = (mask) => (mask & W_ARM) && (mask & I_SPECIAL);
+export const is_embedded_skin=(mask)=>(mask&W_ARM)&&(mask&I_SPECIAL);
 
 // C ref: worn.c:14 worn[] — every hero worn/wielded slot, in C's exact order,
 // with the slot mask and the "for failing sanity check's feedback" name.  C
@@ -601,7 +601,7 @@ const worn_table = [
     { w_mask: W_BALL,    key: 'uball',     on: 'u',    w_what: 'chained ball' },
     { w_mask: W_CHAIN,   key: 'uchain',    on: 'u',    w_what: 'attached chain' },
 ];
-export { bimanual, worn_table };
+export{bimanual,worn_table};
 function worn_slot_owner(row) { return row.on === 'u' ? game.u : game; }
 function worn_slot_read(row) { return worn_slot_owner(row)?.[row.key] ?? null; }
 function worn_slot_write(row, val) {

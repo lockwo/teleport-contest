@@ -161,7 +161,7 @@ function regionLit(cx1, cy1, cx2, cy2, lit) {
 function engrave(cx, cy, type, text) {
     const { x, y } = A(cx, cy);
     const ep = make_engr_at(x, y, text, text, game.moves ?? 1, type);
-    if (ep) ep.engr_time = 0;
+    if(ep)ep.engr_time=0;
     if (ep) ep.nowipeout = true;
 }
 
@@ -316,7 +316,7 @@ function createMonster(cx, cy, name, opts = {}) {
     // align is NOT taken) does it fall through to the random rn2(3).
     if (rn2(100) >= 80) rn2(3);
     const { x, y } = A(cx, cy);
-    const mtmp = makemon(data, x, y, MM_NOCOUNTBIRTH); // tut-1.lua: countbirth = false (sp_lev.c:3344)
+    const mtmp=makemon(data,x,y,MM_NOCOUNTBIRTH); // tut-1.lua: countbirth = false (sp_lev.c:3344)
     if (!mtmp) return;
     mtmp.female = female;                  // sp_lev.c:2125 create_monster
     if (opts.peaceful !== undefined) {
@@ -349,7 +349,7 @@ function runTutProgram() {
     {
         const p = A(9, 3);
         const rgn = { lx: p.x, ly: p.y, hx: p.x, hy: p.y, nlx: 0, nly: 0, nhx: 0, nhy: 0 };
-        Object.assign(rgn, { nlx: -1, nly: -1, nhx: -1, nhy: -1 }); // no exclude (sp_lev.c:5450)
+        Object.assign(rgn,{nlx:-1,nly:-1,nhx:-1,nhy:-1}); // no exclude (sp_lev.c:5450)
         game.updest = { ...rgn };
         game.dndest = { ...rgn };
     }
@@ -520,7 +520,7 @@ function runTutProgram() {
     createTrap(66, 2, MAGIC_PORTAL, { seen: true });    // rnd(4)
 
     engrave(69, 12, BURN, "Can't get through?  You're carrying too much.");
-    engrave(70, 13, BURN, `Drop multiple items with '${tutKey('droptype')}'`);
+    engrave(70,13,BURN,`Drop multiple items with '${tutKey('droptype')}'`);
     createObject(71, 16, 'boulder', {});                 // next_ident
     createObject(72, 16, 'boulder', {});                 // next_ident
     createObject(73, 16, 'boulder', {});                 // next_ident
@@ -648,7 +648,7 @@ function tutSolidfillLit(lvl, lit) {
         }
 }
 
-function buildTutorialLevel(lvl) {
+function buildTutorialLevel(lvl){
     ORG_X = ORG_Y = OFF;
     // splev_initlev solidfill: linit->lit = rn2(2) (BOOL_RANDOM), then
     // lvlfill_solid() lights (or not) every square x 2..78, y 0..20.

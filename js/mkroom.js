@@ -2,10 +2,10 @@
 // C ref: mkroom.c - somex, somey, somexy, somexyspace, inside_room.
 
 import { game } from './gstate.js';
-import { hooks } from './gstate.js';
+import{hooks}from'./gstate.js';
 import { rn1, rnd } from './rng.js';
 import {
-    MON_PARKED, MON_MIGRATING,
+    MON_PARKED,MON_MIGRATING,
     ROOM, CORR, ICE, SDOOR, ROOMOFFSET,
     IS_DOOR, IS_FURNITURE, IS_POOL, IS_WALL,
     isok, LAVAPOOL, LAVAWALL, POOL, MOAT, WATER,
@@ -290,7 +290,7 @@ export function restore_doorindex(level) {
 // engraving chains keep their saved order: rest_stairs(), getlev()'s trap loop
 // and rest_engravings() reverse once after reading (restore.c:1021, 1217,
 // engrave.c:1641).
-export function restore_level_chains(level) {
+export function restore_level_chains(level){
     let damage = null;
     for (let node = level?.damagelist, next; node; node = next) {
         next = node.next;
@@ -298,12 +298,12 @@ export function restore_level_chains(level) {
         damage = node;
     }
     if (level) level.damagelist = damage;
-    for (const m of level.monsters) {
-        if (m.isgd && !m.mx && !(m.mstate & (MON_PARKED | MON_MIGRATING))) {
-            m.terrain_fallout = false;
-            m.mstate |= MON_PARKED;
+    for(const m of level.monsters){
+        if(m.isgd&&!m.mx&&!(m.mstate&(MON_PARKED|MON_MIGRATING))){
+            m.terrain_fallout=false;
+            m.mstate|=MON_PARKED;
         }
-        level.pending_terrain_effects |= m.terrain_fallout;
-        if (m.mundetected) hooks.restore_monster_cover(m, level);
+        level.pending_terrain_effects|=m.terrain_fallout;
+        if(m.mundetected)hooks.restore_monster_cover(m,level);
     }
 }

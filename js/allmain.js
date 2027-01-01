@@ -8,7 +8,7 @@ import { Half_physical_damage_hero, Hunger_hero, Wounded_legs_hero, Levitation_h
 import { ROLE_PM_BASE, FAST, COLNO } from './const.js';
 import { NetHackPanic, NetHackGameOver } from './panic.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
+import{undo_vars}from'./undo.js';
 import { rn2, rnd, rn1 } from './rng.js';
 import { nhgetch } from './input.js';
 import { NO_COLOR, DEC_TO_UNICODE } from './terminal.js';
@@ -22,7 +22,7 @@ import { init_objects } from './o_init.js';
 import { init_dungeons } from './dungeon.js';
 import { name_to_pmidx, monster_by_pmidx } from './makemon.js';
 import { movemon, mcalcdistress, mcalcmove, base_mmove, fmonOrder } from './mon.js';
-import { terrain_effects } from './mon.js';
+import{terrain_effects}from'./mon.js';
 import { run_regions, clear_regions } from './region.js';
 import { makemon_rnd_spawn, makemon_appears_msg, flush_group_newsyms } from './makemon.js';
 import { objects } from './mkobj.js';
@@ -31,7 +31,7 @@ import { mflags1_of, M1_CARNIVORE, M1_HERBIVORE, M1_METALLIVORE }
 import { dosounds } from './sounds.js';
 import { age_spells } from './spell.js';
 import { newuhs } from './eat.js';
-import { reset_eat } from './eat.js';
+import{reset_eat}from'./eat.js';
 import { adj_erinys } from './makemon.js';
 import { find_ac, u_init_skills_discoveries, moveloop_preamble_startup,
          race_attrmin, race_attrmax, u_init_inventory_attrs } from './u_init.js';
@@ -48,21 +48,21 @@ import { near_capacity, reroll_menu, setnotworn, freeinv, clear_splitobjs, worn_
 import { menuHeadStyle } from './menuattr.js';
 import { exercise, acurr_eff, change_luck } from './attrib.js';
 import { settrack } from './track.js';
-import { initrack } from './track.js';
+import{initrack}from'./track.js';
 import { nh_timeout, do_storms } from './timeout.js';
 import { find_level } from './dungeon.js';
 import { livelog_printf, LL_ACHIEVE, LL_DEBUG } from './livelog.js';
 import { check_special_room } from './shkroom.js';
 import { runtime_info_init } from './mdlib.js';
 import { map_menu_cmd, mapped_menu_cmds, default_menu_cmds } from './options.js';
-import { rcfile_mention_decor } from './options.js';
-import { goto_level, save_currentstate } from './do.js';
-import { post_command_goto, runmode_delay_output, stop_occupation } from './hack.js';
+import{rcfile_mention_decor}from'./options.js';
+import{goto_level,save_currentstate}from'./do.js';
+import{post_command_goto,runmode_delay_output,stop_occupation}from'./hack.js';
 
 // C ref: allmain.c mvl_change is process-local, not part of saved context.
 let mvl_change = 0;
 register_process_static(() => { mvl_change = 0; });
-undo_vars(() => [mvl_change], (v) => [mvl_change] = v, 'mvl_change');
+undo_vars(()=>[mvl_change],(v)=>[mvl_change]=v,'mvl_change');
 
 const PM_KNIGHT = 4;
 const PM_WIZARD = 12;
@@ -293,7 +293,7 @@ async function newgame_real() {
     // undefined and every female hero got the male rank ("Plunderer" for an orc
     // Barbarian where C says "Plunderess").
     g.flags = g.flags || {};
-    g.flags.mention_decor = false;
+    g.flags.mention_decor=false;
     if (g.flags.female === undefined) g.flags.female = (game.initgend === 1);
 
     // Wire up urole/urace/ualign and level for the status line.
@@ -354,7 +354,7 @@ async function newgame_real() {
 
     // allmain.c:817-823: reroll attributes and inventory before initializing skills.
     while (g.u.uroleplay?.reroll && await reroll_menu()) {
-        g.u.uroleplay.numrerolls = (g.u.uroleplay.numrerolls | 0) + 1;
+        g.u.uroleplay.numrerolls=(g.u.uroleplay.numrerolls|0)+1;
         u_init_inventory_attrs();
         await bot();
     }
@@ -373,7 +373,7 @@ async function newgame_real() {
         await com_pager_legacy();
     }
 
-    g.program_state.something_worth_saving = 1;
+    g.program_state.something_worth_saving=1;
     await save_currentstate();
 
     // C ref: allmain.c:914 and pline.c:239-274. The greeting's pline owns
@@ -418,20 +418,6 @@ async function newgame_real() {
     // moveloop_core()'s first real command read).
     await moveloop_preamble_startup();
 
-    // C ref: allmain.c moveloop_preamble():74 — `reset_justpicked(gi.invent);
-    // (void) pickup(1);` (autopickup at the initial location).  It sits between
-    // the rnd(9000) and rnd(30) rolls in C but draws nothing itself on the
-    // start square, so it goes after moveloop_preamble_startup() alongside the
-    // other RNG-free tail of that routine.  Not calling it at all was invisible
-    // while every recorded rc had mention_decor off AND nothing under the start
-    // square; with 'mention_decor' this is what prints the "There is a
-    // staircase up out of the dungeon here." that pages the moon-phase line.
-    {
-        const { pickup, reset_justpicked } = await import('./pickup.js');
-        const { inventoryArray } = await import('./invent.js');
-        reset_justpicked(inventoryArray());
-        await pickup(1);
-    }
     initrack(); // moveloop_preamble(): forget the tracks that a bones level brought
 
     // C ref: allmain.c moveloop_preamble():91-110 — everything after the
@@ -510,7 +496,7 @@ async function maybe_do_tutorial(preambleShownMore) {
         // on or off, is obeyed without asking.  "OPTIONS=!tutorial" => no
         // prompt and no tutorial; "OPTIONS=tutorial" => no prompt, straight to
         // the deferred "Entering the tutorial." goto.
-        if (g.flags.tutorial)
+        if(g.flags.tutorial)
             await do_tutorial_goto();
     } else {
         // Showing the menu flushes the pending top-line message.  If the moon
@@ -532,11 +518,11 @@ async function maybe_do_tutorial(preambleShownMore) {
         // tut-1, places the hero and pages this message over the old map.
         await pline('Entering the tutorial.');
         g._in_tutorial = true;
-        g.iflags.nofollowers = true;
+        g.iflags.nofollowers=true;
         try {
             await goto_level(find_level('tut-1').dlevel);
         } finally {
-            g.iflags.nofollowers = false;
+            g.iflags.nofollowers=false;
         }
         // C's docrt() after deferred_goto() pages the engraving. After an ESC'd --More--
         // (WIN_STOP) the message is silently dropped.
@@ -546,7 +532,7 @@ async function maybe_do_tutorial(preambleShownMore) {
         // C recomputes armor class on the next moveloop turn, after the arrival
         // messages, even though the worn items have already been set aside.
         find_ac();
-    } else if (find_level('tut-1')) {
+    }else if(find_level('tut-1')){
         /* no tutorial, so okay to process mention_decor now */
         await rcfile_mention_decor(); // allmain.c:588
     }
@@ -906,7 +892,7 @@ export async function moveloop_turn() {
         // C ref: allmain.c:208 — check before each monster movement round.
         await encumber_msg();
         g.context.mon_moving = true;
-        if (g.level.pending_terrain_effects) await terrain_effects();
+        if(g.level.pending_terrain_effects)await terrain_effects();
         let monscanmove;
         do {
             monscanmove = await movemon();
@@ -1385,7 +1371,7 @@ async function interrupt_multi(msg) {
     // C: `gm.multi > 0 && !context.travel && !context.run`; run_leftover8 is
     // the run == 8 left behind by a finished travel (hack.js travel_walk).
     if ((g.multi ?? 0) > 0 && !g.context?.travel && !g.context?.run
-        && !g.context?.run_leftover8) {
+        &&!g.context?.run_leftover8){
         const { nomul } = await import('./hack.js');
         nomul(0);
         if (g.flags?.verbose !== false && msg && g._prevmsg !== msg)
@@ -1783,21 +1769,21 @@ export async function end_turn_callbacks() {
            hero's action and BEFORE movemon() runs: "You see a newt." pages
            (--More--) over the map as the action left it, not after the pets and
            monsters of the following turn have moved. */
-        if (g._noticeQueue?.length) await hooks.flushNotices();
     }
+    if (g._noticeQueue?.length) await hooks.flushNotices();
     // C ref: allmain.c:549-557 — "when running in non-tport mode, this gets
     // done through domove()": otherwise every 7th step of a multi-turn action
     // (gm.multi % 7, or svm.moves % 7 while traveling) flushes the map, and a
     // running hero with the 'time' option gets the whole status line marked
     // dirty, so the next bot() publishes T: mid-run (a teleport-mode travel's
     // --More-- shows it).  flags.runmode is stored by name here (hack.js).
-    if (g.flags?.time && g.flags.runmode === 'teleport' && svc_context_run() && g.multi
-        && !(g.context.travel ? (g.moves | 0) % 7 : g.multi % 7))
+    if(g.flags?.time&&g.flags.runmode==='teleport'&&svc_context_run()&&g.multi
+        &&!(g.context.travel?(g.moves|0)%7:g.multi%7))
         g.botl = true;
-    if (g._tutorial_active)
+    if(g._tutorial_active)
         await (await import('./nhlua.js')).tutorial_turn();
-    if (!g.program_state?.gameover && g.extensions?.listeners.has('end_turn')) {
-        await (await import('./extensions.js')).extensionEvent('end_turn', { timeSpent: !!g.context.move });
+    if(!g.program_state?.gameover&&g.extensions?.listeners.has('end_turn')){
+        await(await import('./extensions.js')).extensionEvent('end_turn',{timeSpent:!!g.context.move});
         await flush_screen(1);
     }
 }
@@ -1927,11 +1913,11 @@ async function moveloop_core_body() {
     // over the PREVIOUS frame's pet position).
     if (!((g.multi ?? 0) > 0 && !g.context?.run)
         && (g.multi ?? 0) >= 0
-        && !g._cmdq_canned?.length // a queued command skips parse()
+        &&!g._cmdq_canned?.length // a queued command skips parse()
         && !(await import('./hack.js')).occupation_active())
         // rhack() flushes again as parse() does, and a reflection's
         // hallucinated image is rolled once per C flush.
-        await flush_screen(1, false);
+        await flush_screen(1,false);
 
     // C ref: allmain.c moveloop_core():513 — `u.umoved = FALSE;` is set BEFORE
     // rhack() dispatches the command, so any command that does not relocate the
@@ -1942,10 +1928,10 @@ async function moveloop_core_body() {
     // an extra rn2(NORMAL_SPEED) that C does not (seed0103 divergence @ #2533).
     if (g.u) g.u.umoved = false;
 
-    const helpless = g.multi < 0;
+    const helpless=g.multi<0;
     // Runs the active occupation for one turn (C's go.occupation, one flag per
     // activity here).  True when there was none, so a command can be read.
-    const run_occupation = async () => {
+    const run_occupation=async()=>{
         // C ref: allmain.c moveloop_core():485 — `if (gm.multi >= 0 && go.occupation)
         // { (*go.occupation)(); ...; return; }`.  When an occupation (e.g. #force's
         // forcelock) is active, the move loop RUNS THE OCCUPATION instead of reading
@@ -1961,7 +1947,7 @@ async function moveloop_core_body() {
             g.context.move = 1;
             g._pendingTurn = true;
             if (!busy) g._force_box = null;
-            if (!busy && g.xlock) g.xlock.usedtime = 0; // lock.c forcelock()
+            if(!busy&&g.xlock)g.xlock.usedtime=0; // lock.c forcelock()
             return;
         }
 
@@ -1979,7 +1965,7 @@ async function moveloop_core_body() {
             g.context.move = 1;
             g._pendingTurn = true;
             if (!busy) g._picklock_box = null;
-            if (!busy && g.xlock) g.xlock.usedtime = 0; // lock.c picklock()
+            if(!busy&&g.xlock)g.xlock.usedtime=0; // lock.c picklock()
             return;
         }
 
@@ -2154,8 +2140,8 @@ async function moveloop_core_body() {
         }
         return true;
     };
-    if (!await run_occupation()) {
-        if (helpless) return;
+    if(!await run_occupation()){
+        if(helpless)return;
         // C ref: allmain.c:501-508: an adjacent hostile interrupts any occupation
         // ("You stop eating ..." appends to the monster turn's message).
         if (monster_nearby()) {
@@ -2209,13 +2195,13 @@ async function moveloop_core_body() {
     // (i.e. after its own nhgetch returns), so a free-action message such as
     // dolook's "You see no objects here." survives onto the captured screen.
     g._end_turn_cb_ran = false;
-    if (g._cmdq_canned?.length) cmd_key = 0; // rhack() pops a queued command before the counted one
+    if(g._cmdq_canned?.length)cmd_key=0; // rhack() pops a queued command before the counted one
     if (countedWalk) await domove(g.u.dx, g.u.dy, false);
     else await rhack(cmd_key);
 
     // History navigation and a cancelled # prompt aren't moves. In particular
     // they must not run a deferred transfer or ask for input from end_turn.
-    if (g.historyRequest) return;
+    if(g.historyRequest)return;
 
     // C ref: allmain.c:541 — `if (gv.vision_full_recalc) vision_recalc(0);`
     // right after rhack()/deferred_goto(), before the next iteration's redraw.
@@ -2228,7 +2214,7 @@ async function moveloop_core_body() {
     // tutorial registers one (nhlib.lua tutorial_turn()).
     // A run can process the next pass's monster phase inline, then hand back
     // its (helpless) command half with move set and no input to read.
-    if (g.multi < 0 && g.context.move)
+    if(g.multi<0&&g.context.move)
         g._end_turn_cb_ran = false;
     if (!g._end_turn_cb_ran) await end_turn_callbacks();
     g._end_turn_cb_ran = false;

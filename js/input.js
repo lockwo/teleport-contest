@@ -19,11 +19,11 @@ export function pushKeys(keys) {
 // In browser mode, waits for a real keypress.
 // `phase` is the Phase II observation phase: 'command' only for rhack()'s
 // top-level command read (cmd.c parse()).
-export async function nhgetch(phase = 'prompt') {
+export async function nhgetch(phase='prompt'){
     // C ref: vision.c vision_recalc() tail notice_all_mons(): announcements
     // queued by the synchronous vision code print before the hero is asked for input.
     if (game._noticeQueue?.length) await hooks.flushNotices(true);
-    game.input_phase = phase; // set after the flush, whose own --More-- reads are prompts
+    game.input_phase=phase; // set after the flush, whose own --More-- reads are prompts
     // C ref: win/tty/wintty.c tty_nhgetch() — `wins[WIN_MESSAGE]->flags &=
     // ~WIN_STOP;` unconditionally, before reading anything.  WIN_STOP (set by
     // topl_more_ext when a --More-- is dismissed with ESC, suppressing further
@@ -52,9 +52,9 @@ export async function nhgetch(phase = 'prompt') {
     game._yn_need_more = false;
     // C ref: getline.c xwaitforspace() `c == x`: an earlier ESC left dismiss_more == 1 (^A), so a
     // menu accepts ^A after a digit. It only drops the menu's pending count, as ESC does there.
-    const counted = game._menuCount;
-    game._menuCount = k > 48 - !!counted && k <= 57 && game.nhDisplay.cursorRow > 0 && !/text|enlight|undefined/.test(game._modal_screen);
-    if (k === 1 && counted && game._dismissMore === 1) return 27;
+    const counted=game._menuCount;
+    game._menuCount=k>48-!!counted&&k<=57&&game.nhDisplay.cursorRow>0&&!/text|enlight|undefined/.test(game._modal_screen);
+    if(k===1&&counted&&game._dismissMore===1)return 27;
     return k === 0 ? 27 : k === 13 ? 10 : k;
 }
 

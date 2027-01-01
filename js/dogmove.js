@@ -27,7 +27,7 @@ import { canseemon_shared, Deaf_hero, newsym, display_nhwindow_message, vobj_at,
 import { couldsee as visCouldsee, clear_path, cansee, view_from } from './vision.js';
 import { Monnam, x_monnam, canspotmon } from './uhitm.js';
 import { noit_Monnam, y_monnam } from './do_name.js';
-import { noit_or_your_Monnam } from './do_name.js';
+import{noit_or_your_Monnam}from'./do_name.js';
 import { splitobj, floor_object_name, obj_doname, distant_name_pub, sobj_at, stackobj, report_merge_discovery } from './invent.js';
 import { dist2, mfndpos, m_avoid_kicked_loc,
     mon_allowflags, set_apparxy, onscary, mon_wield_item, should_displace, undesirable_disp,
@@ -574,7 +574,7 @@ function heroInvent() {
 // is append-ordered.
 function nearMagicPortal() {
     const u = game.u;
-    for (const t of game.level.traps.toReversed()) {
+    for(const t of game.level.traps.toReversed()){
         if (t.ttyp === MAGIC_PORTAL) {
             // distu(t.tx,t.ty) <= 2 (the first magic portal found ends the scan).
             return dist2(t.tx, t.ty, u.ux, u.uy) <= 2;
@@ -994,12 +994,12 @@ export async function mdrop_obj(mtmp, obj, verbosely) {
     // (dog_goal's dogfood() obj_resists rn2(100)) see one object, as in C.
     const { flooreffects } = await import('./do.js');
     // Extrinsics only need the type if the floor destroys the object.
-    const { otyp } = obj;
+    const{otyp}=obj;
     if (!await flooreffects(obj, omx, omy, 'fall')) {
         place_object(obj, omx, omy);
         stackobj(obj);
-    } else if (unwornmask) {
-        obj = { otyp };
+    }else if(unwornmask){
+        obj={otyp};
     }
     // C ref: steal.c:846 — do this last, after placing obj on the floor;
     // removing a steed's saddle throws the rider.
@@ -1150,11 +1150,11 @@ function dog_goal(mtmp, edog, after, udist, whappr, g) {
         const cp = gettrack(omx, omy);
         if (cp) {
             g.gx = cp.x; g.gy = cp.y;
-            if (edog) edog.ogoal.x = 0;
+            if(edog)edog.ogoal.x=0;
         } else if (edog && edog.ogoal && edog.ogoal.x
                    && (edog.ogoal.x !== omx || edog.ogoal.y !== omy)) {
             g.gx = edog.ogoal.x; g.gy = edog.ogoal.y;
-            edog.ogoal.x = 0;
+            edog.ogoal.x=0;
         } else {
             let fardist = FARAWAY * FARAWAY;
             g.gx = g.gy = FARAWAY;
@@ -1168,7 +1168,7 @@ function dog_goal(mtmp, edog, after, udist, whappr, g) {
             }
         }
     } else if (edog) {
-        edog.ogoal.x = 0;
+        edog.ogoal.x=0;
     }
     return appr;
 }
@@ -1298,7 +1298,7 @@ export function can_carry(mtmp, obj) {
     const maxload = max_mon_load(mtmp);
     // C ref: mon.c:2007 — notake(mdat) == (mflags1 & M1_NOTAKE).
     if ((mflags1_of(mtmp.data) & M1_NOTAKE) !== 0) return 0;
-    if (OBJECTS[obj.otyp]?.fixed) return 0;
+    if(OBJECTS[obj.otyp]?.fixed)return 0;
     // C ref: mon.c:2010 can_touch_safely(): a cockatrice corpse without gloves
     // or stoning resistance, a Rider corpse, a silver item for a silver-hater
     // (except the Bell of Opening for a covetous monster), and artifact touch
@@ -1967,7 +1967,7 @@ export async function dog_eat(mtmp, edog, obj, x, y, devour = false) {
             if (tunnels(mtmp.data))
                 await emit_pet_msg(`${noit_Monnam(mtmp)} digs in.`, { x: mtmp.mx, y: mtmp.my });
             else
-                await emit_pet_msg(`${(devour ? noit_or_your_Monnam : noit_Monnam)(mtmp)} ${devour ? 'devours' : 'eats'} ${what}.`, { x: mtmp.mx, y: mtmp.my });
+                await emit_pet_msg(`${(devour?noit_or_your_Monnam:noit_Monnam)(mtmp)} ${devour?'devours':'eats'} ${what}.`,{x:mtmp.mx,y:mtmp.my});
         } else if (seeobj) {
             const what = pet_doname(obj, true);
             await emit_pet_msg(`It ${devour ? 'devours' : 'eats'} ${what}.`);

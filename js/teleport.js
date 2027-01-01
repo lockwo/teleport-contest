@@ -9,7 +9,7 @@
 //
 // Hero placement is shared by jumping, teleport commands, scrolls, and traps.
 
-import { place_worm_tail_randomly, remove_worm } from './worm.js';
+import{place_worm_tail_randomly,remove_worm}from'./worm.js';
 import { acurr_eff, exercise } from './attrib.js';
 import { create_nhwindow, start_menu, add_menu, end_menu, select_menu, destroy_nhwindow, nul_glyphinfo } from './windows.js';
 import { NO_COLOR } from './terminal.js';
@@ -33,7 +33,7 @@ import { Monnam, canspotmon, mon_nam } from './uhitm.js';
 import { sensemon } from './mon.js';
 import { canseemon_shared as canseemon_tele } from './display.js';
 import {
-    mon_offmap as mon_offmap_, MON_OFF_MAP_BITS,
+    mon_offmap as mon_offmap_,MON_OFF_MAP_BITS,
     COLNO, ROWNO, DOOR, POOL, DRAWBRIDGE_UP, LAVAPOOL, LAVAWALL,
     D_CLOSED, D_LOCKED, STRAT_APPEARMSG, BOLT_LIM, TEMPLE, engulfing_u,
     MM_IGNOREWATER, MM_IGNORELAVA, IS_WATERWALL, Is_waterlevel, A_INT, A_CHA, LR_MONGEN,
@@ -240,7 +240,7 @@ export async function rloc_to_core(mtmp, x, y, rlocflags) {
     }
 
     mtmp.mtrack = [];                       // mon_track_clear(mtmp)
-    mtmp.mx = x; mtmp.my = y; mtmp.mstate &= ~MON_OFF_MAP_BITS;
+    mtmp.mx=x;mtmp.my=y;mtmp.mstate&=~MON_OFF_MAP_BITS;
     // This port's level.monsters array doubles as the map: a monster taken off
     // it by mon_leaving_level() (mnearto's displaced occupant) must be back on
     // it before newsym() so the square shows it.
@@ -364,19 +364,19 @@ export async function rloc_to(mtmp, x, y) {
 // "insurance" (shknam.c shkinit): during mklev rloc_to_core() prints nothing,
 // so the relocation is synchronous: up to 50 rnd(COLNO-1)/rn2(ROWNO) tries.
 export function rloc_mklev(mtmp) {
-    const spot = random_rloc_spot(mtmp);
-    if (!spot) return false;
-    const { x, y } = spot;
+    const spot=random_rloc_spot(mtmp);
+    if(!spot)return false;
+    const{x,y}=spot;
     const oldx = mtmp.mx, oldy = mtmp.my;
     // rloc_to_core(): a worm takes its tail along.
-    if (mtmp.wormno) remove_worm(mtmp);
+    if(mtmp.wormno)remove_worm(mtmp);
     mtmp.mx = 0; mtmp.my = 0;
     if (oldx) newsym(oldx, oldy);
     mtmp.mtrack = [];
     mtmp.mx = x; mtmp.my = y;
     update_monster_region(mtmp);
-    if (mtmp.wormno)
-        place_worm_tail_randomly(mtmp, x, y, goodpos);
+    if(mtmp.wormno)
+        place_worm_tail_randomly(mtmp,x,y,goodpos);
     newsym(x, y);
     set_apparxy(mtmp);
     return true;
@@ -420,16 +420,16 @@ export async function rloc(mtmp, rlocflags) {
         }
     }
     if (!found) {
-        const spot = random_rloc_spot(mtmp);
-        if (!spot) return false; /* level full of monsters or faulty */
-        ({ x, y } = spot);
+        const spot=random_rloc_spot(mtmp);
+        if(!spot)return false; /* level full of monsters or faulty */
+        ({x,y}=spot);
     }
     await rloc_to_core(mtmp, x, y, rlocflags);
     return true;
 }
 
 // The rest of rloc(): 50 random tries, then every free spot.
-function random_rloc_spot(mtmp) {
+function random_rloc_spot(mtmp){
     let x = 0, y = 0, found = false;
     for (let trycount = 0; !found && trycount < 50; ++trycount) {
         x = rnd(COLNO - 1);        /* 1..COLNO-1 */
@@ -461,7 +461,7 @@ function random_rloc_spot(mtmp) {
             x = bx; y = by;
         }
     }
-    return { x, y };
+    return{x,y};
 }
 
 // C ref: teleport.c:2263 u_teleport_mon(): a hero-induced teleport does not

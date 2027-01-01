@@ -23,7 +23,7 @@ import {
 } from './mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { game, hooks } from './gstate.js';
-import { undo_roots } from './undo.js';
+import{undo_roots}from'./undo.js';
 import { exercise } from './attrib.js';
 import { menuHeadAttr } from './menuattr.js';
 import { A_WIS } from './const.js';
@@ -137,7 +137,7 @@ function seedAppearance() {
         DECLARED_MATERIAL = objects.map((o) => o?.material ?? 0);
     }
     for (let i = 0; i < objects.length; i++) {
-        if (i >= NATIVE_OBJECT_COUNT) break; // module rows keep their own values
+        if(i>=NATIVE_OBJECT_COUNT)break; // module rows keep their own values
         const o = objects[i];
         if (!o) continue;
         o.oc_descr_idx = o.oc_name_idx = i;
@@ -213,14 +213,14 @@ function computeBases() {
     const bases = new Array(MAXOCLASSES + 2).fill(0);
     let first = MAXOCLASSES;
     // o_init.c:170 stops at NUM_OBJECTS. Module rows are in no class run.
-    while (first < NATIVE_OBJECT_COUNT) {
+    while(first<NATIVE_OBJECT_COUNT){
         const oclass = objects[first]?.oclass;
         let last = first + 1;
         while (last < objects.length && objects[last]?.oclass === oclass) last++;
         if (oclass != null) bases[oclass] = first;
         first = last;
     }
-    bases[MAXOCLASSES] = bases[MAXOCLASSES + 1] = NATIVE_OBJECT_COUNT;
+    bases[MAXOCLASSES]=bases[MAXOCLASSES+1]=NATIVE_OBJECT_COUNT;
     for (let last = MAXOCLASSES - 1; last >= 0; --last)
         if (!bases[last]) bases[last] = bases[last + 1];
     return bases;
@@ -1511,7 +1511,7 @@ export async function doclassdisco() {
         }
         break;
     }
-    if (c === 'a' && ct) tmpwin.lines[0].attr = disco_menu_heading_attr(); // both lists begin with their title
+    if(c==='a'&&ct)tmpwin.lines[0].attr=disco_menu_heading_attr(); // both lists begin with their title
     if (ct)
         await display_nhwindow(tmpwin, true);
     await destroy_nhwindow(tmpwin);
@@ -1645,7 +1645,7 @@ async function display_nhwindow(win, _blocking) {
     const perPage = rows - 1;
     const { tty_putstr_text } = await import('./pager.js');
     const lines = [];
-    for (const s of win.lines) tty_putstr_text(lines, s);
+    for(const s of win.lines)tty_putstr_text(lines,s);
     const pages = [];
     for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
     if (!pages.length) pages.push([]);
@@ -1708,4 +1708,4 @@ function def_char_to_objclass(sym) {
 void DISCO_BYCLASS; void DISCO_SORTLOOT; void DISCO_ALPHABYCLASS;
 void DISCO_ALPHABETIZED; void FOOD_CLASS; void ROCK_CLASS; void BALL_CLASS;
 void CHAIN_CLASS; void NHW_TEXT; void MENU_FULL;
-export { getBases, OBJ_DESCR };
+export{getBases,OBJ_DESCR};

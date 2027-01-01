@@ -1145,7 +1145,7 @@ export async function learn_step() {
     const sb = g.context?.spbook;
     const book = sb?.book;
     /* the book can be destroyed mid-study (burned by a fire explosion) */
-    if (!book && sb) sb.delay = sb.o_id = 0;
+    if(!book&&sb)sb.delay=sb.o_id=0;
     if (!book) return 0;
     const u = g.u;
 
@@ -1411,7 +1411,7 @@ export async function deadbook(book2) {
             const { sobj_at } = await import('./invent.js');
             const { revive } = await import('./zap.js');
             /* each undead's arrival is announced, as it is made */
-            const { makemon_announced: makemon } = await import('./makemon.js');
+            const{makemon_announced:makemon}=await import('./makemon.js');
             await mkundead({ x: u.ux, y: u.uy }, true, NO_MINVENT, {
                 level_difficulty: level_difficulty,
                 morguemon, enexto: (x, y, mdat) => enexto_gpflags(x, y, mdat, 0), sobj_at, revive, makemon,
@@ -1747,7 +1747,7 @@ export async function cast_chain_lightning() {
             /* damage any monster that was hit */
             const mon = m_at(zap.x, zap.y);
 
-            if (mon && await (await import('./extensions.js')).extensionAttack(mon,'magic:lightning',false)) {
+            if(mon&&await(await import('./extensions.js')).extensionAttack(mon,'magic:lightning',false)){
                 game.notonhead = (mon.mx !== (game.bhitpos?.x ?? mon.mx)
                                   || mon.my !== (game.bhitpos?.y ?? mon.my));
                 const dmg = await sp_zhitm(mon, BZ_U_SPELL(AD_ELEC - 1), 2);

@@ -488,7 +488,7 @@ function useup_worn(otmp) {
    u.formprops record, so a different record means a different form. */
 async function break_armor() {
     const uptr = game.u.data;
-    const form = game.u.formprops;
+    const form=game.u.formprops;
     const W = await import('./do_wear.js');
     const { yname, Blindf_off } = await import('./invent.js');
     const { vtense } = await import('./dothrow.js');
@@ -584,7 +584,7 @@ async function break_armor() {
            levitation is keeping the hero up; landing in water or lava
            reverts the form, and every test below asks about 'uptr', the
            form the hero no longer has.  Stop at sub-block boundaries. */
-        if (game.u.formprops !== form)
+        if(game.u.formprops!==form)
             return;
         if ((otmp = game.uarms) != null) {
             await pline('You can no longer hold your shield!');
@@ -598,7 +598,7 @@ async function break_armor() {
             await dropp(otmp);
         }
     }
-    if (game.u.formprops !== form)
+    if(game.u.formprops!==form)
         return; /* as above */
     if (nohands(uptr) || uptr?.verysmall || slithy(uptr) || uptr?.mlet === 'C') {
         if ((otmp = game.uarmf) != null) {
@@ -609,7 +609,7 @@ async function break_armor() {
             await dropp(otmp);
         }
     }
-    if (game.u.formprops !== form)
+    if(game.u.formprops!==form)
         return; /* as above; Boots_off() -> spoteffects() is another
                    re-entrant boundary */
     /* not armor, but eyewear shouldn't stay worn without a head to wear
@@ -991,7 +991,7 @@ export async function polymon(mntmp) {
     uasmon_light(old_light);
     /* callbacks below can re-enter code which changes the form again;
        stop configuring it once that happens */
-    const form = u.formprops;
+    const form=u.formprops;
 
     const newMaxStr = uasmon_maxStr();
     if (strongmonst_flag(mdatNew)) {
@@ -1063,7 +1063,7 @@ export async function polymon(mntmp) {
     await drop_weapon(1);
     /* break_armor() -> Boots_off() -> spoteffects() and drop_weapon()
        releasing an invoked levitation artifact can revert the form */
-    if (u.formprops !== form)
+    if(u.formprops!==form)
         return 1;
     find_ac(); /* (repeated below) */
     /* if hiding under something and can't hide anymore, unhide now;
@@ -1111,7 +1111,7 @@ export async function polymon(mntmp) {
             await expels(u.ustuck, u.ustuck.data, expels_mesg);
             was_expelled = true;
             /* expels() ends in spoteffects(), which can revert the hero */
-            if (u.formprops !== form)
+            if(u.formprops!==form)
                 return 1;
         }
     } else if (u.ustuck && !sticking && (sticks(newdat) || unsolid_new)) {
@@ -1140,7 +1140,7 @@ export async function polymon(mntmp) {
     }
     /* dismount_steed() -> teleds() -> spoteffects(), and instapetrify()
        above can call polymon() directly */
-    if (u.formprops !== form)
+    if(u.formprops!==form)
         return 1;
 
     find_ac();
@@ -1152,7 +1152,7 @@ export async function polymon(mntmp) {
         && !was_expelled) {
         const { spoteffects } = await import('./trap.js');
         await spoteffects(true);
-        if (u.formprops !== form)
+        if(u.formprops!==form)
             return 1;
     }
     if (fromform('Passes_walls') && u.utrap
@@ -1206,7 +1206,7 @@ export async function polymon(mntmp) {
     await retouch_equipment(2);
     /* a cross-aligned artifact blast here can take u.mh below 1 and
        rehumanize(); stone-to-flesh can call polymon() directly */
-    if (u.formprops !== form)
+    if(u.formprops!==form)
         return 1;
     if (!game.uarmg)
         await selftouch(no_longer_petrify_resistant);
@@ -1247,7 +1247,7 @@ export function change_sex() {
         game.flags.female = !game.flags.female;
     if (u.Upolyd) /* poly'd: also change saved sex */
         u.mfemale = !u.mfemale;
-    game.pl_character = ((u.Upolyd ? u.mfemale : game.flags.female) && game.urole.name.f) || game.urole.name.m;
+    game.pl_character=((u.Upolyd?u.mfemale:game.flags.female)&&game.urole.name.f)||game.urole.name.m;
     if (!u.Upolyd) {
         u.umonnum = u.umonster;
     } else if (u.umonnum === PM_AMOROUS_DEMON) {
@@ -1529,9 +1529,9 @@ function def_char_to_monclass(ch) {
 }
 
 // Native name and polymorph loops exclude extension species.
-import { NUMMONS as _NUMMONS } from './disprng.js';
+import{NUMMONS as _NUMMONS}from'./disprng.js';
 const LOW_PM_IDX = 0, NON_PM = -1;
-let _SPECIAL_PM = -1;
+let _SPECIAL_PM=-1;
 function NUMMONS() {
     return _NUMMONS;
 }
@@ -1940,7 +1940,7 @@ export async function you_unwere(purify) {
 }
 
 // C ref: polyself.c:215. Install the form's light before armor and weapon changes.
-function uasmon_light(old_light) {
+function uasmon_light(old_light){
     const u = game.u;
     let new_light = emits_light(u.data);
     if (old_light !== new_light) {

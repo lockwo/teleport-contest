@@ -43,7 +43,7 @@ export class Selection {
     constructor() {
         this.wid = COLNO;
         this.hei = ROWNO;
-        this.map = new Int8Array(COLNO * ROWNO).fill(1);
+        this.map=new Int8Array(COLNO*ROWNO).fill(1);
         this.bounds = { lx: COLNO, ly: ROWNO, hx: 0, hy: 0 };
         this.bounds_dirty = false;
     }
@@ -59,7 +59,7 @@ export function selection_clone(sel) {
     t.hei = sel.hei;
     t.bounds = { ...sel.bounds };
     t.bounds_dirty = sel.bounds_dirty;
-    t.map = sel.map.slice();
+    t.map=sel.map.slice();
     return t;
 }
 
@@ -88,15 +88,15 @@ export function selection_getpoint(x, y, sel) {
 export function selection_setpoint(x, y, sel, c) {
     if (!sel || !sel.map) return;
     if (x < 0 || y < 0 || x >= sel.wid || y >= sel.hei) return;
-    if (c) {
+    if(c){
         if (sel.bounds.lx > x) sel.bounds.lx = x;
         if (sel.bounds.ly > y) sel.bounds.ly = y;
         if (sel.bounds.hx < x) sel.bounds.hx = x;
         if (sel.bounds.hy < y) sel.bounds.hy = y;
-    } else if (selection_getpoint(x, y, sel)) {
+    }else if(selection_getpoint(x,y,sel)){
         sel.bounds_dirty = true;
     }
-    sel.map[sel.wid * y + x] = c + 1;
+    sel.map[sel.wid*y+x]=c+1;
 }
 
 // C ref: selvar.c selection_recalc_bounds().  Note the C quirk faithfully kept

@@ -24,28 +24,28 @@
 import { game, hooks } from './gstate.js';
 import { nhgetch } from './input.js';
 import { vision_recalc } from './vision.js';
-import { pline, topl_more, render_map_to_grid, reglyph_darkroom, tty_preference_update,
-         blank_status_rows, status_sweep, freeze_botl, symOverrideChar, flush_screen } from './display.js';
+import{pline,topl_more,render_map_to_grid,reglyph_darkroom,tty_preference_update,
+         blank_status_rows,status_sweep,freeze_botl,symOverrideChar,flush_screen}from'./display.js';
 import { NO_COLOR, ATR_INVERSE } from './terminal.js';
 import { menuHeadAttr, menuHeadColor, menuHeadStyle } from './menuattr.js';
 import { menu_ctx } from './windows.js';
 import { paintMenuLine } from './invent.js';
-import { reassign, select_command_menu, dismiss_invent_screen } from './invent.js';
+import{reassign,select_command_menu,dismiss_invent_screen}from'./invent.js';
 import { display_file } from './pager.js';
 import { MENU_TRADITIONAL, MENU_COMBINATION } from './const.js';
-import { Is_rogue_level } from './const.js';
+import{Is_rogue_level}from'./const.js';
 import { OPTMENUHELP } from './pager_data.js';
 import { color_attr_to_str } from './coloratt.js';
-import { attr2attrname } from './coloratt.js';
+import{attr2attrname}from'./coloratt.js';
 import * as OPTS from './options.js';
 import { OPT_MENU_DRIVER, handler_number_pad,
          handler_autounlock, autounlock_val, handler_autopickup_exception,
          handler_menu_colors, handler_statuslines, paranoid_confirmation_val, scores_val } from './options.js';
 import { count_status_hilites, count_cond } from './botl.js';
-import { classify_terrain, status_version_str } from './botl.js';
+import{classify_terrain,status_version_str}from'./botl.js';
 import { mungspaces } from './hacklib.js';
 import { get_sortdisco } from './o_init.js';
-import { vanqorders } from './insight.js';
+import{vanqorders}from'./insight.js';
 
 // C ref: dat/symbols "Handling:" lines per symset `start:` block — game.symset
 // (jsmain.js) stores only the selected symset NAME (no handling struct, unlike
@@ -84,14 +84,14 @@ async function runSymbolSetHandler(rogue = false) {
     const { PICK_ONE } = await import('./const.js');
     const sets = SYMBOL_SETS.filter(set => rogue ? !set.primary : !set.rogue);
     const key = rogue ? 'roguesymset' : 'symset';
-    const name = game[key] ?? '';
+    const name=game[key]??'';
     const width = Math.max('Default Symbols'.length, ...sets.map(set => set.name.length)) + 2;
     const entries = [
         { text: `Select ${rogue ? 'rogue level ' : ''}symbol set:`, ...menuHeadStyle() },
         { text: '' },
         { text: 'Default Symbols', item: { value: '', selected: !name } },
         ...sets.map(set => ({
-            text: (game.iflags?.menu_tab_sep ? set.name : set.name.padEnd(width)) + ' ' + (set.desc || ''),
+            text:(game.iflags?.menu_tab_sep?set.name:set.name.padEnd(width))+' '+(set.desc||''),
             item: { value: set.name, selected: set.name.toLowerCase() === name.toLowerCase() },
         })),
     ];
@@ -106,14 +106,14 @@ async function runSymbolSetHandler(rogue = false) {
         || picks[0];
     // symbols.c init_primary_symbols() retains get_othersym(SYM_BOULDER).
     // Blank is the one named set that defines its own boulder character.
-    if (!rogue && name.toLowerCase() === 'blank') (game.symoverride ??= {}).S_boulder ??= ' ';
+    if(!rogue&&name.toLowerCase()==='blank')(game.symoverride??={}).S_boulder??=' ';
     game[key] = pick?.item.value ?? name;
     // C ref: symbols.c load_symset()/assign_graphics() -> reset_glyphmap(gm_symchange)
     delete game._glyphmapUseColor;
     // do_symset() installs a named primary set even while on the Rogue level.
-    if (Is_rogue_level() && (rogue || game[key])) game._rogueSet = rogue;
+    if(Is_rogue_level()&&(rogue||game[key]))game._rogueSet=rogue;
     reglyph_darkroom();
-    game._optNeedRedraw = true; // options.c handler_symset()
+    game._optNeedRedraw=true; // options.c handler_symset()
 }
 
 const COLS = 80;
@@ -272,8 +272,8 @@ function rawBoolValue(name) {
     case 'autodescribe': return game.iflags?.autodescribe;
     case 'price_quotes': return game.iflags?.pricequotes;
     case 'query_menu': return game.iflags?.query_menu;
-    case 'perm_invent':
-    case 'undo': return game.iflags?.[name];
+    case'perm_invent':
+    case'undo':return game.iflags?.[name];
     case 'mon_movement': return game.a11y?.mon_movement;
     default:
         if (WIZ_IFLAGS_FIELD[name]) {
@@ -304,10 +304,10 @@ function boolStr(name, dflt) {
 // C ref: options.c optfn_symset()/optfn_roguesymset() get_val.
 function symsetStr(rogue = false) {
     const key = rogue ? 'roguesymset' : 'symset';
-    const name = game[key] ?? '';
+    const name=game[key]??'';
     let s = name || 'default';
     if (name) {
-        if (rogue === !!Is_rogue_level()) s += ', active';
+        if(rogue===!!Is_rogue_level())s+=', active';
         const h = SYMSET_HANDLING[name.toLowerCase()];
         if (!rogue && h) s += `, handler=${h}`;
     }
@@ -524,7 +524,7 @@ const WIZ_ONLY_BOOLS = [
     ['monpolycontrol', 'null'],
     ['montelecontrol', 'null'],
     ['sanity_check', 'showdamage'],
-    ['travel_debug', 'undo'],
+    ['travel_debug','undo'],
     ['wizmgender', null],
     ['wizweight', null],
 ];
@@ -584,17 +584,17 @@ const OPT_VALUE = {
     // optfn_pettype(): gp.preferred_pet 'c'/'d'/'h'/'n', else "random".
     pettype: () => ({ c: 'cat', d: 'dog', h: 'horse', n: 'none' })[game.preferred_pet] || 'random',
     fruit: () => fruitStr(),
-    perminv_mode: () => {
-        const mode = game.iflags?.perminv_mode | 0;
-        const text = OPTS.PERMINV_MODE_DESCR[mode] || OPTS.PERMINV_MODE_DESCR[0]; // a save may hold 5 or 6
-        if (!mode || game.iflags.perm_invent) return text;
+    perminv_mode:()=>{
+        const mode=game.iflags?.perminv_mode|0;
+        const text=OPTS.PERMINV_MODE_DESCR[mode]||OPTS.PERMINV_MODE_DESCR[0]; // a save may hold 5 or 6
+        if(!mode||game.iflags.perm_invent)return text;
         // squeeze out enough for it to barely fit
-        return text.replace(' currently', '').replace(' inventory', ' invent') + " ('perm_invent' is Off)";
+        return text.replace(' currently','').replace(' inventory',' invent')+" ('perm_invent' is Off)";
     },
-    versinfo: () => {
-        const bits = game.flags.versinfo;
-        const names = [bits & 2 && 'name', bits & 4 && 'branch', bits & 1 && 'number'].filter(Boolean);
-        return `${bits}: ${names.join('+')} (${status_version_str(false)})`;
+    versinfo:()=>{
+        const bits=game.flags.versinfo;
+        const names=[bits&2&&'name',bits&4&&'branch',bits&1&&'number'].filter(Boolean);
+        return`${bits}: ${names.join('+')} (${status_version_str(false)})`;
     },
     number_pad: () => numberPadStr(),
     autounlock: autounlock_val,
@@ -621,7 +621,7 @@ const OPT_VALUE = {
     sortloot: () => ({ n: 'none', l: 'loot', f: 'full' }[lowFirst(game.flags?.sortloot, 'l')] || 'loot'),
     // optfn_sortdiscoveries() get_val: get_sortdisco() (o_init.c).
     sortdiscoveries: () => get_sortdisco('', false),
-    sortvanquished: () => vanqorders[game.flags.vanq_sortmode | 0].slice(0, 2).join(': '),
+    sortvanquished:()=>vanqorders[game.flags.vanq_sortmode|0].slice(0,2).join(': '),
     // optfn_statushilites() get_val.
     statushilites: () => {
         const d = game.iflags?.hilite_delta | 0;
@@ -633,7 +633,7 @@ const OPT_VALUE = {
     // optfn_menu_headings()/optfn_menu_objsyms() get_val: color_attr_to_str(&iflags.menu_headings) / objsymvals[iflags.menuobjsyms].nam.
     menu_headings: () => color_attr_to_str(game.iflags?.menu_headings || { attr: 7, color: 8 }).replace(/ /g, '-'),
     menu_objsyms: () => ['none', 'headers', 'entries', 'both', 'conditional', 'one-or-other'][game.iflags?.menuobjsyms ?? 4],
-    petattr: () => attr2attrname(game.iflags.wc2_petattr),
+    petattr:()=>attr2attrname(game.iflags.wc2_petattr),
     // optfn_paranoid_confirmation() get_val: flags.paranoia_bits (default PRAY|SWIM|TRAP).
     paranoid_confirmation: () => paranoid_confirmation_val(game.flags?.paranoia_bits ?? 0x0c20,
                                                             !!(game.flags?.debug || game.wizard)),
@@ -655,11 +655,11 @@ const OPT_VALUE = {
     packorder: () => (game.flags?.inv_order || DEF_INV_ORDER_OC)
         .map((oc) => OC_SYMS[oc] || '').join(''),
     // optfn_boulder() get_val: the override symbol, else the ROCK class symbol.
-    boulder: () => game.symoverride?.S_boulder ?? symOverrideChar('S_rock', true) ?? '`',
+    boulder:()=>game.symoverride?.S_boulder??symOverrideChar('S_rock',true)??'`',
     // The "Other settings:" rows all read "(N currently set)".
-    autocompletions: () => currentlySet(OPTS.count_autocompletions()),
+    autocompletions:()=>currentlySet(OPTS.count_autocompletions()),
     'autopickup exceptions': () => currentlySet((game.apelist || []).length),
-    'bind keys': () => currentlySet(hooks.count_bind_keys()),
+    'bind keys':()=>currentlySet(hooks.count_bind_keys()),
     'menu colors': () => currentlySet((game.menucolors || []).length),
     'message types': () => currentlySet((game.msgtypes || []).length),
     'status condition fields': () => currentlySet(count_cond()),
@@ -723,7 +723,7 @@ function buildFullEntries(skiphelp = false) {
             if (e.t === 'x' && e.inv) inBooleans = /^ Booleans/.test(e.text);
             const src = e.t === 'a' ? e.body : e.text;
             const m = e.t === 'a' || (e.t === 'x' && !e.inv)
-                ? /^ *(\S.*?) +(\[.*)$/.exec(src || '') : null;
+                ?/^ *(\S.*?) +(\[.*)$/.exec(src||''):null;
             if (!m) continue;
             const body = `${m[1]} ${m[2]}`;
             if (e.t === 'a') e.body = body;
@@ -847,8 +847,8 @@ function renderPickupMenu(selected, preselected, searchBlankTop, blankStatus, co
     if (!d) return;
     const lines = buildPickupLines(selected, preselected, counts);
     const offx = pickupMenuOffx(lines);
-    game._menuOffx = offx;
-    if (offx) status_sweep(offx - 1, lines.length);
+    game._menuOffx=offx;
+    if(offx)status_sweep(offx-1,lines.length);
     const morestr = '(end) ';
     // Parent dismissal restores the map. A preceding pline/More can have
     // republished status, which the child menu then leaves intact.
@@ -862,12 +862,12 @@ function renderPickupMenu(selected, preselected, searchBlankTop, blankStatus, co
         clearRow(d, offx, r);
         const l = lines[r];
         // set_item_state() repaints a toggled mark in the entry's color
-        const first = (counts.firstPaint ??= lines)[r];
-        first.toggled ||= first.text !== l.text;
+        const first=(counts.firstPaint??=lines)[r];
+        first.toggled||=first.text!==l.text;
         if (l.text)
             paintMenuLine(d, offx + 1, r, {
                 text: l.text, header: l.inv,
-                selRepaint: first.toggled,
+                selRepaint:first.toggled,
                 color: l.inv ? menuHeadColor() : NO_COLOR,
                 attr: l.inv ? menuHeadAttr() : 0,
             }, true);
@@ -1003,7 +1003,7 @@ async function runPickupTypesHandler() {
     game.flags = game.flags || {};
     // tty_display_nhwindow pages the previous message before the class menu.
     // It may be a toggle confirmation or a monster noticed on menu dismissal.
-    const blankStatus = menu_ctx.blankStatus;
+    const blankStatus=menu_ctx.blankStatus;
     if (game._toplin && !game._winStop) {
         await topl_more();
         game._toplin = 0;
@@ -1048,7 +1048,7 @@ async function runPickupTypesHandler() {
         if (!useMenu) return;
     }
     const result = await pickupTypesMenu(blankStatus);
-    game._modal_screen = 'commandmenu';
+    game._modal_screen='commandmenu';
     await dismiss_invent_screen();
     if (result === null) return;          // ESC: leave value unchanged
     if (result === 'all') {
@@ -1081,7 +1081,7 @@ async function runFruitHandler() {
     }
     const { hooked_tty_getlin } = await import('./extcmd-handlers.js');
     const ans = await hooked_tty_getlin('Set fruit to what?', null);
-    if (!ans.trim()) return; // parseoptions() strips it, optn_err
+    if(!ans.trim())return; // parseoptions() strips it, optn_err
     // C ref: optfn_fruit() do_set: string_for_opt(opts, FALSE) yields the empty
     // string for "fruit:" and the option returns optn_err, keeping the old fruit.
     if (ans !== '\x1b' && ans !== '') {
@@ -1135,7 +1135,7 @@ export async function runOptionsHandler(handler, { pageAtEnd = true } = {}) {
     // last one is paged when the options menu is next displayed (the check after handler()).
     OPT_MENU_DRIVER.error = async (message) => {
         const punct = '.!?'.includes(message.at(-1)) ? '' : '.';
-        await pline(message + punct);
+        await pline(message+punct);
     };
     try {
         const res = await handler();
@@ -1150,7 +1150,7 @@ export async function runOptionsHandler(handler, { pageAtEnd = true } = {}) {
     } finally {
         OPT_MENU_DRIVER.getlin = savedGetlin;
         OPT_MENU_DRIVER.error = savedError;
-        menu_ctx.active = false;
+        menu_ctx.active=false;
     }
 }
 
@@ -1163,7 +1163,7 @@ async function runStatuslinesHandler() {
     const accepted = await runOptionsHandler(handler_statuslines, { pageAtEnd: false });
     if (accepted === null) return;
     tty_preference_update('statuslines');
-    if (accepted) game._optNeedRedraw = true;
+    if(accepted)game._optNeedRedraw=true;
 }
 
 // --- doset_simple() "Options" menu rendering ---------------------------------
@@ -1199,7 +1199,7 @@ function buildSimpleFlat() {
             // effect on the 80x24 capture is exactly ONE blank column, never
             // a real tab stop jump) -- so render one literal space here,
             // not '\t', to match the captured screen byte-for-byte.
-            const rogueSymbols = it.name === 'symset' && Is_rogue_level();
+            const rogueSymbols=it.name==='symset'&&Is_rogue_level();
             const optName = rogueSymbols ? 'roguesymset' : it.name;
             const value = rogueSymbols ? symsetStr(true) : it.val();
             let body = game.iflags?.menu_tab_sep
@@ -1269,7 +1269,7 @@ function renderSimpleMenuPage(page, pageIdx, npages) {
         } else if (it.type === 'heading') {
             // options.c doset_simple_menu(): " %-30s ". Column 0 is the menu's
             // own unstyled leading space.
-            const head = ` ${it.name.padEnd(30)} `;
+            const head=` ${it.name.padEnd(30)} `;
             d.putstr(0, r, ' ', NO_COLOR, 0);
             d.putstr(1, r, head, menuHeadColor(), menuHeadAttr());
         } else if (it.type === 'item') {
@@ -1326,7 +1326,7 @@ async function dosetSimpleLoop() {
         // other rows. Only a page change repaints them.
         let blankTop = false;
         for (;;) {
-            if (!blankTop)
+            if(!blankTop)
                 renderSimpleMenuPage(pages[page], page, npages);
             game._modal_screen = 'optmenu';
             let c = await nhgetch();
@@ -1366,7 +1366,7 @@ async function dosetSimpleLoop() {
             // and immediately selects the first matching entry.
             if (ch === ':') {
                 const { hooked_tty_getlin, pmatchi } = await import('./extcmd-handlers.js');
-                const cursor = disp().getCursor();
+                const cursor=disp().getCursor();
                 const reply = await hooked_tty_getlin('Search for:', null);
                 disp().setCursor(...cursor);
                 blankTop = true;
@@ -1399,7 +1399,7 @@ async function dosetSimpleLoop() {
             // simply re-renders with the new value.
             toggleSimpleBool(it.name);
             if (REDRAW_ON_TOGGLE.has(it.name)) {
-                game._optNeedRedraw = true;
+                game._optNeedRedraw=true;
             }
         } else if (it.name === 'pickup_types') {
             await runPickupTypesHandler();
@@ -1420,14 +1420,14 @@ async function dosetSimpleLoop() {
             const { cond_menu } = await import('./botl.js');
             await runOptionsHandler(cond_menu);
         } else if (it.name === 'symset') {
-            await runOptionsHandler(() => runSymbolSetHandler(Is_rogue_level()));
+            await runOptionsHandler(()=>runSymbolSetHandler(Is_rogue_level()));
         } else if (it.name === 'statuslines') {
             await runStatuslinesHandler();
         }
         // C ref: options.c doset_simple(): reset_needed_visuals() after every pick,
         // for the redraw flags the handlers in options.js set (opt_need_redraw).
         // customcolors and customsymbols redraw without opt_need_redraw, so without a flush
-        if (await OPTS.reset_needed_visuals() && !it.name.startsWith('custom'))
+        if(await OPTS.reset_needed_visuals()&&!it.name.startsWith('custom'))
             await flush_screen(1);
         if (game._noticeQueue?.length) await hooks.flushNotices();
         // Rebuild the parent menu with the updated option values.
@@ -1457,19 +1457,19 @@ async function dosetPass(skiphelp) {
     await (await import('./display.js')).page_topline_before_window();
     const entries = buildFullEntries(skiphelp);
     OPTS.clear_option_visual_flags(false);      // doset(): after end_menu()
-    for (const e of entries) {
-        e.text = e.body ?? e.text.slice(1); // the menu adds the leading space
-        if (!e.kind || e.kind === 'bool') e.text = liveOptValue(e.name, e.text).text;
-        if (e.inv) Object.assign(e, menuHeadStyle());
-        if (e.t === 'a') e.item = { sel: e.kind === 'help' ? '?' : null, skipinvert: true };
+    for(const e of entries){
+        e.text=e.body??e.text.slice(1); // the menu adds the leading space
+        if(!e.kind||e.kind==='bool')e.text=liveOptValue(e.name,e.text).text;
+        if(e.inv)Object.assign(e,menuHeadStyle());
+        if(e.t==='a')e.item={sel:e.kind==='help'?'?':null,skipinvert:true};
     }
-    const cancelled = !await select_command_menu(entries);
+    const cancelled=!await select_command_menu(entries);
     await dismissOptionsMenu();
     if (game._noticeQueue?.length) await hooks.flushNotices();
     if (cancelled) return 0;
 
     // Apply picks in menu order (select_menu returns picks in menu order).
-    const picks = entries.filter(e => e.item?.selected);
+    const picks=entries.filter(e=>e.item?.selected);
     let gavehelp = false;
     for (const e of picks) {
         if (e.kind === 'help') {
@@ -1490,11 +1490,11 @@ async function dosetPass(skiphelp) {
                 continue;
             }
             const wasOff = !liveOptValue(e.name, e.body).on;
-            if (game.flags.give_opt_msg_off && !game._statusClsBlank) freeze_botl(); // no pline(), so no bot() shows it
+            if(game.flags.give_opt_msg_off&&!game._statusClsBlank)freeze_botl(); // no pline(), so no bot() shows it
             applyBooleanToggle(e.name, wasOff);
             if (REDRAW_ON_TOGGLE.has(e.name)) game._optNeedRedraw = true;
             if (!game.flags.give_opt_msg_off)
-                await pline(`'${e.name}' option toggled ${wasOff ? 'on' : 'off'}.`);
+                await pline(`'${e.name}' option toggled ${wasOff?'on':'off'}.`);
         } else if (e.name === 'pickup_types') {
             await runPickupTypesHandler();
         } else if (e.name === 'number_pad') {
@@ -1558,18 +1558,18 @@ async function dosetPass(skiphelp) {
 export function applyBooleanToggle(name, turnOn) {
     game.flags = game.flags || {};
     // C ref: options.c:5437 toggling rest_on_space rebinds <space> too.
-    if (name === 'rest_on_space') game._restOnSpaceBound = turnOn;
+    if(name==='rest_on_space')game._restOnSpaceBound=turnOn;
     switch (name) {
     case 'autopickup': game.flags.pickup = turnOn; break;
     // C ref: js/options.js:1421 set_boolean() — the same two names that
     // land under a different field than game.flags[name] when set from an
     // rc line; the interactive menu must write the same place.
     case 'fixinv': game.flags.invlet_constant = turnOn; break;
-    case 'perm_invent':
-        if (turnOn) game.iflags.perminv_mode ||= 1;
+    case'perm_invent':
+        if(turnOn)game.iflags.perminv_mode||=1;
         // falls through
-    case 'undo':
-        game.iflags[name] = turnOn;
+    case'undo':
+        game.iflags[name]=turnOn;
         break;
     case 'altmeta': (game.iflags = game.iflags || {}).altmeta = turnOn; break;
     // C: optlist.h NHOPTB bp column (same storage as options.js set_boolean()).
@@ -1598,11 +1598,11 @@ export function applyBooleanToggle(name, turnOn) {
     case 'showscore':
     case 'showexp':
     case 'showvers':
-    case 'hitpointbar': // its opt_need_redraw comes from REDRAW_ON_TOGGLE
+    case'hitpointbar': // its opt_need_redraw comes from REDRAW_ON_TOGGLE
     case 'time':
         game.flags[name] = turnOn;
         // options.c optfn_boolean: status_initialize(REASSESS_ONLY), then botl.
-        game._engineUpdateAll = true;
+        game._engineUpdateAll=true;
         game.botl = game.botlx = game._statusUpdateAll = true;
         break;
     case 'verbose':    game.flags.verbose = turnOn; break;
@@ -1630,10 +1630,10 @@ export function applyBooleanToggle(name, turnOn) {
         break;
     }
     // C ref: options.c optfn_boolean() "only do processing below if setting with doset()"
-    if (name === 'terrainstatus') classify_terrain();
-    if (name === 'mention_decor') game.iflags.prev_decor = 0; // optfn_boolean(): STONE
-    if (name === 'accessiblemsg' && game.a11y) game.a11y.msg_loc = { x: 0, y: 0 };
-    if (['fixinv', 'price_quotes', 'sortpack', 'implicit_uncursed', 'wizweight'].includes(name)
-        && game.flags.invlet_constant === false)
+    if(name==='terrainstatus')classify_terrain();
+    if(name==='mention_decor')game.iflags.prev_decor=0; // optfn_boolean(): STONE
+    if(name==='accessiblemsg'&&game.a11y)game.a11y.msg_loc={x:0,y:0};
+    if(['fixinv','price_quotes','sortpack','implicit_uncursed','wizweight'].includes(name)
+        &&game.flags.invlet_constant===false)
         reassign();
 }

@@ -15,10 +15,10 @@
 // their placement is load-bearing for the rendered map.
 
 import { game, register_process_static } from './gstate.js';
-import { in_out_region } from './region.js';
+import{in_out_region}from'./region.js';
 import { rn2 } from './rng.js';
 import { newsym, object_glyph, You_feel, m_at } from './display.js';
-import { remember_glyph, remembered_cell, seen_obj_to_glyph } from './display.js';
+import{remember_glyph,remembered_cell,seen_obj_to_glyph}from'./display.js';
 import { Blind } from './vision.js';
 import { place_object, remove_object } from './mkobj.js';
 import { t_at, reset_utrap } from './trap.js';
@@ -111,10 +111,10 @@ function movobj(obj, ox, oy) {
 
 // u.bglyph and u.cglyph hold glyph numbers, not painted cells. A stair's
 // appearance depends on the square, and the symbol set can change in play.
-const memGlyph = (x, y) => at(x, y)?.glyph;
-function setMemGlyph(x, y, glyph) {
+const memGlyph=(x,y)=>at(x,y)?.glyph;
+function setMemGlyph(x,y,glyph){
     const loc = at(x, y);
-    if (loc) remember_glyph(loc, remembered_cell(glyph, x, y), glyph);
+    if(loc)remember_glyph(loc,remembered_cell(glyph,x,y),glyph);
 }
 
 // C ref: ball.c move_bc(before, control, ballx, bally, chainx, chainy).
@@ -150,7 +150,7 @@ export async function move_bc(before, control, ballx, bally, chainx, chainy) {
                     // C: map_object(uchain, 0) — the chain is now the top of
                     // the pile the hero is still feeling.
                     if (u.bc_felt & BC_CHAIN)
-                        setMemGlyph(uchain.ox, uchain.oy, seen_obj_to_glyph(uchain));
+                        setMemGlyph(uchain.ox,uchain.oy,seen_obj_to_glyph(uchain));
                     else setMemGlyph(uball.ox, uball.oy, u.bglyph);
                 }
                 u.bc_felt &= ~BC_BALL;
@@ -164,7 +164,7 @@ export async function move_bc(before, control, ballx, bally, chainx, chainy) {
                     setMemGlyph(uchain.ox, uchain.oy, u.cglyph);
                 } else if (u.bc_order === BCPOS_CHAIN) {
                     if (u.bc_felt & BC_BALL)
-                        setMemGlyph(uball.ox, uball.oy, seen_obj_to_glyph(uball));
+                        setMemGlyph(uball.ox,uball.oy,seen_obj_to_glyph(uball));
                     else setMemGlyph(uchain.ox, uchain.oy, u.cglyph);
                 }
                 u.bc_felt &= ~BC_CHAIN;
@@ -393,7 +393,7 @@ export async function drag_ball(x, y, allow_drag = true) {
                 /* C: u.ux0,u.uy0 is the hero's square before the move */
                 const ox0 = u.ux, oy0 = u.uy;
                 u.ux = uchain.ox; u.uy = uchain.oy;
-                in_out_region(u.ux, u.uy); /* always TRUE here: no region has a callback to veto the move */
+                in_out_region(u.ux,u.uy); /* always TRUE here: no region has a callback to veto the move */
                 newsym(ox0, oy0);
             }
             await nomul0();
@@ -809,7 +809,7 @@ export async function drop_ball(x, y) {
             u.ux = x - u.dx;
             u.uy = y - u.dy;
         }
-        in_out_region(u.ux, u.uy); /* C tests it for both squares; it is always TRUE here */
+        in_out_region(u.ux,u.uy); /* C tests it for both squares; it is always TRUE here */
         game.vision_full_recalc = 1; /* hero has moved, recalc vision later */
 
         if (Blind()) {

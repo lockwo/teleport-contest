@@ -394,8 +394,7 @@ export function can_chant(mtmp = null) {
     let ptr;
     if (!mtmp) {
         if ((u?.uprops?.Strangled || 0) > 0) return false;
-        if (!u?.Upolyd) return true;
-        ptr = monster_by_pmidx(u.umonnum);
+        ptr=u?.data;
     } else {
         ptr = mtmp.data;
     }
@@ -415,8 +414,7 @@ export function can_blow(mtmp = null) {
     if (!mtmp) {
         const p = u?.uprops;
         if (((p?.Strangled | 0) | (p?.HStrangled | 0)) !== 0) return false;
-        if (!u?.Upolyd) return true;
-        ptr = monster_by_pmidx(u.umonnum);
+        ptr=u?.data;
     } else {
         ptr = mtmp.data;
     }

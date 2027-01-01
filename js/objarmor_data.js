@@ -506,7 +506,7 @@ export const OBJ_A_AC = Object.freeze([
 ]);
 
 // Not frozen: extensions.js adds the rows of module object types.
-export const OBJ_ARMCAT = [
+export const OBJ_ARMCAT=[
       0,  // 0 strange object
       0,  // 1 generic strange
       0,  // 2 generic weapon

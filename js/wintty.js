@@ -6,9 +6,9 @@
 // display.js/game_display.js; this file provides the coherent tty window
 // state and behavior that callers can move to incrementally.
 
-import { menuHeadStyle } from './menuattr.js';
+import{menuHeadStyle}from'./menuattr.js';
 import { game } from './gstate.js';
-import { register_process_static } from './gstate.js';
+import{register_process_static}from'./gstate.js';
 import { raw_print } from './rawprint.js';
 import { panic } from './panic.js';
 import { nhgetch } from './input.js';
@@ -178,7 +178,7 @@ export let BASE_WINDOW = WIN_ERR;
 export const wins = Array(MAXWIN).fill(null);
 // wintty.c's static wins[] starts empty in a new process; a game that ended
 // with a menu or text window open must not keep its slot.
-register_process_static(() => wins.fill(null));
+register_process_static(()=>wins.fill(null));
 export let ttyDisplay = null;
 export const defmorestr = '--More--';
 
@@ -465,7 +465,7 @@ export function tty_suspend_nhwindows(str) {
     // C ref: wintty.c:823-824 tty_raw_print("") with the windows still up:
     // the recorder's nomux_raw_emit() takes an empty line then as a flush
     // and leaves the cleared screen and its home cursor alone.
-    if (!str) raw_print(display(), '', 0, true);
+    if(!str)raw_print(display(),'',0,true);
 }
 
 export function tty_resume_nhwindows() {
@@ -483,9 +483,9 @@ export function tty_exit_nhwindows(str) {
     // (FREE_ALL_MEMORY) the recorder's final cursor is where raw output last
     // left it (006-nomux-capture.patch termcap.c nomux_get_cursor()), e.g.
     // under configuration-file errors on a quit at chargen.
-    const last = game._nomux_raw ?? game._nomux_raw_last;
-    game._nomux_raw = null;
-    cmov(last?.col ?? 0, last?.row ?? 0);
+    const last=game._nomux_raw??game._nomux_raw_last;
+    game._nomux_raw=null;
+    cmov(last?.col??0,last?.row??0);
     free_pickinv_cache();
     for (let i = 0; i < MAXWIN; i++) {
         if (i === BASE_WINDOW) continue;
@@ -1046,7 +1046,7 @@ export function tty_end_menu(window, prompt) {
     cw.mlist = reverse(cw.mlist);
     if (prompt) {
         /* adjust_menu_promptstyle(WIN_INVEN, &iflags.menu_headings) */
-        const tty_menu_promptstyle = menuHeadStyle();
+        const tty_menu_promptstyle=menuHeadStyle();
         const arr = menuArray(cw.mlist);
         arr.unshift({ identifier: {}, count: -1, selected: false, itemflags: 0, selector: '',
             gselector: '', attr: ATR_NONE, color: NO_COLOR, str: '', glyphinfo: {}, next: null });

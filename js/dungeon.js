@@ -5,7 +5,7 @@ import { panic } from './panic.js';
 import { makeplural } from './plural.js';
 import { within_bounded_area } from './rect.js';
 import { game, hooks } from './gstate.js';
-import { dungeon_display_name, levelSolved } from './extension-branch.js';
+import{dungeon_display_name,levelSolved}from'./extension-branch.js';
 import { roles, align_gname } from './role.js';
 import { rn2, rn1, rnd } from './rng.js';
 import { Blind } from './vision.js';
@@ -188,10 +188,10 @@ const DUNGEON_FILE = [
     },
 ];
 
-export function nativeSpecialLevel(id) {
-    return DUNGEON_FILE.some(dungeon => dungeon.lvlfill === id || dungeon.levels?.some(({ name, nlevels }) =>
-        id === name || [...Array(nlevels ?? 0).keys()].some(i => id === `${name}-${i + 1}`)
-        || roles.some(role => id === name.replace(/^x-/, `${role.filecode.toLowerCase()}-`))));
+export function nativeSpecialLevel(id){
+    return DUNGEON_FILE.some(dungeon=>dungeon.lvlfill===id||dungeon.levels?.some(({name,nlevels})=>
+        id===name||[...Array(nlevels??0).keys()].some(i=>id===`${name}-${i+1}`)
+        ||roles.some(role=>id===name.replace(/^x-/,`${role.filecode.toLowerCase()}-`))));
 }
 
 const flagstrs2i = {
@@ -252,8 +252,8 @@ export function find_level(s) {
 }
 
 // C ref: dungeon.c:312 also accepts the current role's quest-level suffix.
-export function find_level_substr(s) {
-    return find_level(s) || find_level(`${urole_filecode()}-${s}`);
+export function find_level_substr(s){
+    return find_level(s)||find_level(`${urole_filecode()}-${s}`);
 }
 
 // C ref: dungeon.c In_hell(lev) = dungeons[lev->dnum].flags.hellish.
@@ -716,11 +716,11 @@ function init_dungeon_set_depth(pd, dngidx) {
 
 function init_dungeon_dungeons(src, pd, dngidx) {
     // A module's branch replaces the levels of Sokoban, listed from the top down.
-    const levels = src.name === 'Sokoban' && game.extensions?.branch?.definition.levels;
-    if (levels) src = {
+    const levels=src.name==='Sokoban'&&game.extensions?.branch?.definition.levels;
+    if(levels)src={
         ...src,
-        base: levels.length,
-        levels: levels.map((level, n) => ({ name: level.id, base: levels.length - n })),
+        base:levels.length,
+        levels:levels.map((level,n)=>({name:level.id,base:levels.length-n})),
     };
     const dgn_chance = src.chance ?? 100;
 
@@ -912,11 +912,11 @@ export function init_dungeons() {
 
     init_castle_tune();
     fixup_level_locations();
-    if (game.extensions?.branch) game.sokoend_level = { dnum: game.sokoban_dnum, dlevel: 1 };
+    if(game.extensions?.branch)game.sokoend_level={dnum:game.sokoban_dnum,dlevel:1};
 }
 
-function special_display_name(slev) {
-    return game.extensions?.builders.get(slev.proto)?.displayName || slev.proto;
+function special_display_name(slev){
+    return game.extensions?.builders.get(slev.proto)?.displayName||slev.proto;
 }
 
 // ── print_dungeon level-teleport menu (C ref: dungeon.c print_dungeon) ──
@@ -978,7 +978,7 @@ function unreachable_level(M, dlev, unplaced) {
 // the given dungeon model M.  Each entry is a heading (non-selectable) or a
 // selectable level.
 function build_levtport_menu(M) {
-    const entries = [{ text: 'Level teleport to where:', ...menuHeadStyle() }, { text: '' }];
+    const entries=[{text:'Level teleport to where:',...menuHeadStyle()},{text:''}];
     let menuletter = 'a';
     const advance = () => {
         if (menuletter === 'z') menuletter = 'A';
@@ -992,8 +992,8 @@ function build_levtport_menu(M) {
         let text = entry;
         if (!reachable) text = '    ' + entry;
         entries.push({
-            item: { sel: menuletter },
-            hidden: !reachable,
+            item:{sel:menuletter},
+            hidden:!reachable,
             text,
             lev: lvl.dlevel,
             dgn: lvl.dnum,
@@ -1032,7 +1032,7 @@ function build_levtport_menu(M) {
             if (dptr.entry_lev === nlev) buf += ', entrance from below';
             else buf += `, entrance on ${dptr.depth_start + dptr.entry_lev - 1}`;
         }
-        entries.push({ text: buf, ...menuHeadStyle() });
+        entries.push({text:buf,...menuHeadStyle()});
 
         // Circle through the special levels in this dungeon (sp_levchn order).
         let lastLevel = 0;
@@ -1126,11 +1126,11 @@ export function print_dungeon_lines() {
             + `hero @ (${game.u?.ux ?? 0},${game.u?.uy ?? 0})`);
     } else {
         const MAGIC_PORTAL = 17;                       // trap.h
-        const trap = game.level.traps.findLast((t) => t.ttyp === MAGIC_PORTAL); // gf.ftrap: newest first
+        const trap=game.level.traps.findLast((t)=>t.ttyp===MAGIC_PORTAL); // gf.ftrap: newest first
         let buf = '';
         if (trap) {
             buf = `Portal @ (${trap.tx},${trap.ty}), hero @ (${game.u?.ux ?? 0},${game.u?.uy ?? 0})`;
-        } else if (pd_portal_expected(game, uz)) {
+        }else if(pd_portal_expected(game,uz)){
             buf = 'No portal found.';
         }
         if (buf) { lines.push(''); lines.push(buf); }
@@ -1174,9 +1174,9 @@ export function Invocation_lev(lev) {
 // display a level under a native name such as "dummy".
 function pd_model() {
     return {
-        dungeons: game.dungeons.map((d) => d && { ...d, dname: dungeon_display_name(d) }),
+        dungeons:game.dungeons.map((d)=>d&&{...d,dname:dungeon_display_name(d)}),
         branches: game.branches,
-        sp_levchn: game.sp_levchn.map((slev) => ({ ...slev, proto: special_display_name(slev) })),
+        sp_levchn:game.sp_levchn.map((slev)=>({...slev,proto:special_display_name(slev)})),
         n_dgns: game.n_dgns,
         tune: game.tune,
         knox_level: game.knox_level,
@@ -1189,10 +1189,10 @@ export async function print_dungeon(bymenu, _rlev, _rdgn) {
     const M = pd_model();
 
     const entries = build_levtport_menu(M);
-    await (await import('./invent.js')).select_command_menu(entries, { how: PICK_ONE });
+    await(await import('./invent.js')).select_command_menu(entries,{how:PICK_ONE});
     let result = 0;
-    const sel = entries.find(({ item }) => item?.selected);
-    if (sel?.reachable)
+    const sel=entries.find(({item})=>item?.selected);
+    if(sel?.reachable)
         result = { playerlev: sel.playerlev, destlev: sel.lev, destdnum: sel.dgn };
     const { dismiss_invent_screen } = await import('./invent.js');
     await dismiss_invent_screen();
@@ -1381,7 +1381,7 @@ export async function build_overview_lines(final = 0, how = 0) {
     for (const k of Object.keys(game._level_store || {})) ledgers.add(k);
     for (const k of Object.keys(game._level_annotations || {})) ledgers.add(k);
     for (const k of Object.keys(game._mapseen || {})) ledgers.add(k);
-    for (const { lev } of mapseenchn()) ledgers.add(`${lev.dnum}:${lev.dlevel}`);
+    for(const{lev}of mapseenchn())ledgers.add(`${lev.dnum}:${lev.dlevel}`);
     // C ref: allmain.c maybe_do_tutorial() -> goto_level(): a lua-scripted
     // level entry (the tutorial redirect) assigns u.ucamefrom the level the
     // hero is leaving, exactly as goto_level() would, but our tutorial-enter
@@ -1398,7 +1398,7 @@ export async function build_overview_lines(final = 0, how = 0) {
         // A ledger without a dlevel is no level: an unset ucamefrom (C's zeroed
         // d_level), and goto_level() ends a game at dlevel 0 ("heaven") without
         // making one, so init_mapseen() never ran for it.
-    }).filter((p) => p.dlevel);
+    }).filter((p)=>p.dlevel);
     // C ref: init_mapseen() inserts each level in ascending (dnum, dlevel)
     // order, so mapseenchn traversal is already sorted that way.
     parsed.sort((a, b) => (a.dnum - b.dnum) || (a.dlevel - b.dlevel));
@@ -1461,7 +1461,7 @@ export async function build_overview_lines(final = 0, how = 0) {
             // seen shop/temple room (capped at 3), which is how one visited
             // shop reads as "Some shops".  An Astral altar not seen from all
             // sides has no msalign there, and a left tutorial level has no map.
-            Object.assign(feat, cms.feat);
+            Object.assign(feat,cms.feat);
             feat.nshop = cms.feat.nshop | 0;
             feat.shoptype = cms.feat.shoptype | 0;
             feat.ntemple = cms.feat.ntemple | 0;
@@ -1507,7 +1507,7 @@ export async function build_overview_lines(final = 0, how = 0) {
         // sokoban levels visited; when not in it, list any visited Sokoban
         // level which remains unsolved".
         const soko_interest = In_sokoban({ dnum: p.dnum, dlevel: p.dlevel })
-            && (In_sokoban(game.u?.uz) || !levelSolved(p, cms?.flags?.sokosolved));
+            &&(In_sokoban(game.u?.uz)||!levelSolved(p,cms?.flags?.sokosolved));
         // C ref: dungeon.c:2909-2913 interest_mapseen() — "when in the endgame,
         // list all endgame levels visited, whether they have annotations or not".
         const egInterest = inEndgame && In_endgame({ dnum: p.dnum, dlevel: p.dlevel });
@@ -1562,7 +1562,7 @@ export async function build_overview_lines(final = 0, how = 0) {
         // for clarity".  Sits BEFORE the custom annotation.
         if (wizard()) {
             const slev = Is_special({ dnum: p.dnum, dlevel: p.dlevel });
-            if (slev) lbuf += ` [${special_display_name(slev)}]`;
+            if(slev)lbuf+=` [${special_display_name(slev)}]`;
         }
         if (custom) lbuf += ` "${custom}"`;
         if (onHere) {
@@ -1863,9 +1863,9 @@ export function ledger_no(lev) {
 }
 // save.c:541: writing a level, unlike merely freeing it, sets VISITED.
 // A checkpoint writes it only when checkpointing is on; returns whether it did.
-export function mark_level_saved(checkpoint = false) {
-    if (checkpoint && !(game.flags.checkpoint ?? true)) return false;
-    ((game.level_info ??= [])[ledger_no(game.u.uz)] ??= { flags: 0 }).flags |= VISITED;
+export function mark_level_saved(checkpoint=false){
+    if(checkpoint&&!(game.flags.checkpoint??true))return false;
+    ((game.level_info??=[])[ledger_no(game.u.uz)]??={flags:0}).flags|=VISITED;
     return true;
 }
 function maxledgerno() {
@@ -2829,7 +2829,7 @@ export function count_feat_lastseentyp(mptr, x, y) {
             /* Throne is four columns away (knox.lua can be flipped), either
              * directly in line or one row higher or lower, and doesn't have
              * to have been seen yet. */
-            for (const tx of [x - 4, x + 4])
+            for(const tx of[x-4,x+4])
                 for (ty = y - 1; ty <= y + 1; ++ty)
                     if (isok(tx, ty) && IS_THRONE(game.level?.at(tx, ty)?.typ)) {
                         mptr.flags.ludios = 1;
@@ -2884,7 +2884,7 @@ export async function recalc_mapseen() {
         }
     }
     mptr.flags.knownbones = 0;
-    mptr.flags.sokosolved = (In_sokoban(game.u?.uz) && levelSolved(game.u.uz, !Sokoban())) ? 1 : 0;
+    mptr.flags.sokosolved=(In_sokoban(game.u?.uz)&&levelSolved(game.u.uz,!Sokoban()))?1:0;
     /* mptr->flags.bigroom retains previous value when hero can't see */
     if (!Blind())
         mptr.flags.bigroom = Is_bigroom(game.u?.uz) ? 1 : 0;
@@ -3075,7 +3075,7 @@ async function mapseen_annotations(mptr) {
     if (mptr.flags.oracle) {
         buf = `${PREFIX}Oracle of Delphi.`;
     } else if (In_sokoban(mptr.lev)) {
-        buf = `${PREFIX}${levelSolved(mptr.lev, mptr.flags.sokosolved) ? 'Solved' : 'Unsolved'}.`;
+        buf=`${PREFIX}${levelSolved(mptr.lev,mptr.flags.sokosolved)?'Solved':'Unsolved'}.`;
     } else if (mptr.flags.bigroom) {
         buf = `${PREFIX}A very big room.`;
     } else if (mptr.flags.roguelevel) {
@@ -3107,4 +3107,4 @@ async function mapseen_annotations(mptr) {
         out.push(`${PREFIX}Summoned by ${await ldrname()}.`);
     return out;
 }
-export { Is_sanctum, new_msrooms };
+export{Is_sanctum,new_msrooms};

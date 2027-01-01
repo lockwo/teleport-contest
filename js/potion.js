@@ -36,7 +36,7 @@ import { POTION_CLASS, SPBOOK_CLASS, POT_OIL, POT_CONFUSION, POT_PARALYSIS,
          POT_SICKNESS, POT_WATER, POT_SPEED, POT_GAIN_LEVEL, POT_GAIN_ENERGY,
          objects, COIN_CLASS, RING_CLASS, mkobj_at, CORPSE } from './mkobj.js';
 import { A_STR, A_INT, A_DEX, A_CON, A_WIS, A_MAX, IS_FOUNTAIN, IS_SINK,
-         ECMD_FAIL, CQ_CANNED,
+         ECMD_FAIL,CQ_CANNED,
          HEAD, HAND, FOOT, FACE, G_GONE, S_LRING, ER_NOTHING, ER_DESTROYED,
          W_SADDLE, POLY_NOFLAGS, POLY_CONTROLLED, POLY_LOW_CTRL, INVIS,
          COLNO, ROWNO, SICK, SLIMED, STONED, KILLED_BY, KILLED_BY_AN, Unaware as Unaware_const, OBJ_INVENT,
@@ -1708,8 +1708,8 @@ export async function dodip() {
         return ECMD_CANCEL;
     if (await (await import('./do_wear.js')).inaccessible_equipment(obj, 'dip', false))
         return ECMD_OK;
-    if (objects[obj.otyp]?.mod_id
-        && await (await import('./extensions.js')).extensionObjectEvent(obj,'dip')) return ECMD_TIME;
+    if(objects[obj.otyp]?.mod_id
+        &&await(await import('./extensions.js')).extensionObjectEvent(obj,'dip'))return ECMD_TIME;
 
     const is_hands = (obj === hands_obj);
     const verbose = game.flags?.verbose !== false;
@@ -1994,7 +1994,7 @@ export async function make_glib(xtime) {
     const oldGlib = uprops().Glib | 0;
     if (game.u) {
         /* disp.botl |= (!!Glib ^ !!xtime): redraw when slipperiness changes */
-        if (!oldGlib !== !xtime) game.botl = true;
+        if(!oldGlib!==!xtime)game.botl=true;
         uprops().Glib = itimeout(xtime);   /* set_itimeout(&Glib, xtime) */
     }
     /* may change "(being worn)" to "(being worn; slippery)" or vice versa */
@@ -3111,7 +3111,7 @@ async function p_check_unpaid(obj) { await (await import('./shk.js')).check_unpa
 // dodip() and any floor water is ignored.  js/cmd.js:4749 already maps the
 // 'altdip' inventory action to this name.
 export async function dip_into() {
-    if (!(await import('./cmd.js')).cmdq_peek(CQ_CANNED)) {
+    if(!(await import('./cmd.js')).cmdq_peek(CQ_CANNED)){
         await impossible('dip_into: where is potion?');
         return ECMD_FAIL;
     }

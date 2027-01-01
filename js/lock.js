@@ -68,10 +68,10 @@ const D_NODOOR = 0, D_BROKEN = 1, D_ISOPEN = 2, D_CLOSED = 4, D_LOCKED = 8,
 function Role_if_WIZARD() { return game.urole?.mnum === PM_WIZARD; }
 
 // The door_message action (API.md) of each door state that stops a command.
-export const DOOR_STATE_ACTIONS = {
-    [D_NODOOR]: 'is_doorway',
-    [D_BROKEN]: 'is_broken',
-    [D_ISOPEN]: 'is_open',
+export const DOOR_STATE_ACTIONS={
+    [D_NODOOR]:'is_doorway',
+    [D_BROKEN]:'is_broken',
+    [D_ISOPEN]:'is_open',
 };
 
 // C ref: lock.c:1056 boxlock(obj, otmp) — obj IS a box.  Returns TRUE when
@@ -117,16 +117,16 @@ export function boxlock(obj, otmp) {
 export async function doorlock(otmp, x, y) {
     const door = game.level?.at?.(x, y);
     if (!door) return false;
-    const { extensionDoorLine, extensionDoorHear } = await import('./extensions.js');
+    const{extensionDoorLine,extensionDoorHear}=await import('./extensions.js');
     const { cansee, block_point, unblock_point, recalc_block_point,
             vision_recalc } = await import('./vision.js');
-    const { newsym, m_at, Deaf_hero,
+    const{newsym,m_at,Deaf_hero,
             canseemon_shared } = await import('./display.js');
     const { Unaware, Is_rogue_level, SHOPBASE } = await import('./const.js');
     const { obstructed } = await import('./cmd.js');
-    let action = 'revealed';
-    const pline = (message) => extensionDoorLine(x, y, 'magic')(action, message);
-    const You_hear = (message) => extensionDoorHear(x, y, action, 'magic', message);
+    let action='revealed';
+    const pline=(message)=>extensionDoorLine(x,y,'magic')(action,message);
+    const You_hear=(message)=>extensionDoorHear(x,y,action,'magic',message);
     const { wake_nearto } = await import('./mon.js');
     const { in_rooms } = await import('./shkroom.js');
     const mysterywand = otmp.oclass === 11 && !otmp.dknown;
@@ -151,7 +151,7 @@ export async function doorlock(otmp, x, y) {
     switch (otmp.otyp) {
     case WAN_LOCKING:
     case SPE_WIZARD_LOCK:
-        action = 'locked';
+        action='locked';
         if (Is_rogue_level(game.u?.uz)) {
             const vis = cansee(x, y);
             if (vis)
@@ -159,7 +159,7 @@ export async function doorlock(otmp, x, y) {
             else
                 await You_hear('a swoosh.');
             if (await obstructed(x, y, mysterywand)) {
-                action = 'dissipated';
+                action='dissipated';
                 if (vis) await pline('The cloud quickly dissipates.');
                 return false;
             }
@@ -173,7 +173,7 @@ export async function doorlock(otmp, x, y) {
         if (await obstructed(x, y, mysterywand)) return false;
         const { t_at } = await import('./trap.js');
         if (t_at(x, y)) {
-            action = 'dissipated';
+            action='dissipated';
             await pline('A cloud of dust springs up in the doorway, but quickly dissipates.');
             return false;
         }
@@ -192,7 +192,7 @@ export async function doorlock(otmp, x, y) {
         break;
     case WAN_OPENING:
     case SPE_KNOCK:
-        action = 'unlocked';
+        action='unlocked';
         if (door.doormask & D_LOCKED) {
             msg = 'The door unlocks!';
             door.doormask = D_CLOSED | (door.doormask & D_TRAPPED);
@@ -219,7 +219,7 @@ export async function doorlock(otmp, x, y) {
             } else {
                 loudness = 40;
                 if (game.flags?.verbose !== false) {
-                    action = 'exploded';
+                    action='exploded';
                     if ((sawit || seeit) && !Unaware())
                         await pline('KABOOM!!  You see a door explode.');
                     else if (!Deaf_hero())
@@ -234,7 +234,7 @@ export async function doorlock(otmp, x, y) {
         const seeit = cansee(x, y);
         newsym(x, y);
         if (game.flags?.verbose !== false) {
-            action = 'crashed_open';
+            action='crashed_open';
             if ((sawit || seeit) && !Unaware())
                 await pline('The door crashes open!');
             else if (!Deaf_hero())

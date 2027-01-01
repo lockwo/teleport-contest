@@ -405,10 +405,10 @@ export async function makemaz_tou_fila() {
         for (let i = 0; i < 5; i++) quest_monster({ name: 'soldier', peaceful: false });
         quest_monster({ cls: S_GIANT, peaceful: false });
         quest_monster({ cls: S_CENTAUR, peaceful: false });
-        quest_monster({ name: 'dwarf', peaceful: 1 });
-        for (const name of ['dwarf', 'rock troll'])
-            if (percent(50))
-                for (let i = 0; i < 2; i++) quest_monster({ name, peaceful: 1 });
+        quest_monster({name:'dwarf',peaceful:1});
+        for(const name of['dwarf','rock troll'])
+            if(percent(50))
+                for(let i=0;i<2;i++)quest_monster({name,peaceful:1});
     } finally {
         g._quest_gen = false;
         g._full_mon_gen = false;

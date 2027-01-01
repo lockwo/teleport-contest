@@ -278,7 +278,7 @@ export const spellings = [
     ['iron ball', 477 /*HEAVY_IRON_BALL*/],
     ['lantern', 226 /*BRASS_LANTERN*/],
     ['mattock', 71 /*DWARVISH_MATTOCK*/],
-    ['amulet of flight', 211 /*AMULET_OF_FLYING*/],
+    ['amulet of flight',211 /*AMULET_OF_FLYING*/],
     ['amulet of poison resistance', 205 /*AMULET_VERSUS_POISON*/],
     ['amulet of protection', 210 /*AMULET_OF_GUARDING*/],
     ['amulet of telepathy', 201 /*AMULET_OF_ESP*/],
@@ -289,8 +289,8 @@ export const spellings = [
     ['silver shield', 158 /*SHIELD_OF_REFLECTION*/],
     ['potion of sleep', 314 /*POT_SLEEPING*/],
     ['scroll of recharging', 342 /*SCR_CHARGING*/],
-    ['scroll of identification', 336 /*SCR_IDENTIFY*/],
-    ['spellbook of identification', 397 /*SPE_IDENTIFY*/],
+    ['scroll of identification',336 /*SCR_IDENTIFY*/],
+    ['spellbook of identification',397 /*SPE_IDENTIFY*/],
     ['recharging', 342],
     ['stone', 474 /*ROCK*/],
     ['camera', 229 /*EXPENSIVE_CAMERA*/],
@@ -312,9 +312,9 @@ export const spellings = [
     ['grapple', 260],
     ['protection from shape shifters', 200 /*RIN_PROTECTION_FROM_SHAPE_CHAN*/],
     ['accuracy', 176 /*RIN_INCREASE_ACCURACY*/],
-    ['ring of constitution', 175 /*RIN_GAIN_CONSTITUTION*/],
-    ['ring of strength', 174 /*RIN_GAIN_STRENGTH*/],
-    ['ring of damage', 177 /*RIN_INCREASE_DAMAGE*/],
+    ['ring of constitution',175 /*RIN_GAIN_CONSTITUTION*/],
+    ['ring of strength',174 /*RIN_GAIN_STRENGTH*/],
+    ['ring of damage',177 /*RIN_INCREASE_DAMAGE*/],
     ['box', 214 /*LARGE_BOX*/],
     ['luck stone', 470 /*LUCKSTONE*/],
     ['load stone', 471 /*LOADSTONE*/],
@@ -404,10 +404,10 @@ export function rnd_otyp_by_namedesc(name, oclass, xtra_prob) {
     } else {
         lo = MAXOCLASSES; // STRANGE_OBJECT + 1
     }
-    hi = objects.length - 1; // module rows of any class follow the native ones
+    hi=objects.length-1; // module rows of any class follow the native ones
 
     for (let i = lo; i <= hi; ++i) {
-        if (oclass && objects[i].oclass !== oclass) continue;
+        if(oclass&&objects[i].oclass!==oclass)continue;
         // C ref: options.c:7341 — SLIME_MOLD is renamed "fruit".
         let zn = i === SLIME_MOLD_ ? 'fruit' : OBJ_NAME(objects[i]);
         // don't match extra descriptions (w/o a real name)
@@ -502,10 +502,10 @@ const NUMOBUF = 12; /* objnam.c:11 */
 
 /* hack.h:61-66 */
 const CXN_NORMAL = 0, CXN_SINGULAR = 1, CXN_ARTICLE = 8, CXN_NOCORPSE = 16;
-const CXN_ADDGNDR = 32;
+const CXN_ADDGNDR=32;
 /* objnam.c:1217-1219 */
 const DONAME_WITH_PRICE = 1, DONAME_VAGUE_QUAN = 2, DONAME_FOR_MENU = 4;
-const DONAME_FORCE_GENDER = 8;
+const DONAME_FORCE_GENDER=8;
 
 /* prop.h:101-127 owornmask bits.  NOTE js/invent.js deliberately REMAPS these
    (see its W_* block); this port uses the real prop.h values. */
@@ -881,7 +881,7 @@ export function simple_typename(otyp) {
 // mimic_obj_name(): what a mimicking monster looks like.
 // C ref: objnam.c:5606.
 export function mimic_obj_name(mtmp) {
-    if ((mtmp.m_ap_type & 7) === M_AP_OBJECT) {
+    if((mtmp.m_ap_type&7)===M_AP_OBJECT){
         if (mtmp.mappearance === GOLD_PIECE)
             return 'gold';
         if (mtmp.mappearance !== STRANGE_OBJECT)
@@ -1010,7 +1010,7 @@ export function obj_is_pname(obj) {
     if (!obj.oartifact || !has_oname(obj))
         return false;
     if (!program_state().gameover && !iflags().override_ID) {
-        if (artilist[obj.oartifact]?.identified) obj = { ...obj, bknown: 1, lknown: 1 };
+        if(artilist[obj.oartifact]?.identified)obj={...obj,bknown:1,lknown:1};
         if (not_fully_identified(obj))
             return false;
     }
@@ -1145,11 +1145,11 @@ function corpse_xname(otmp, adjective, cxn_flags) {
     if (the_prefix)
         nambuf += 'the ';
 
-    if (cxn_flags & CXN_ADDGNDR) {
-        const gender = (otmp.spe & CORPSTAT_MALE) ? 'male'
-            : (otmp.spe & CORPSTAT_FEMALE) ? 'female' : '';
-        if (gender)
-            mnam = possessive && adjective?.length ? `${mnam} ${gender}` : `${gender} ${mnam}`;
+    if(cxn_flags&CXN_ADDGNDR){
+        const gender=(otmp.spe&CORPSTAT_MALE)?'male'
+            :(otmp.spe&CORPSTAT_FEMALE)?'female':'';
+        if(gender)
+            mnam=possessive&&adjective?.length?`${mnam} ${gender}`:`${gender} ${mnam}`;
     }
     if (!adjective || !adjective.length) {
         nambuf += mnam; /* normal case:  newt corpse */
@@ -1465,7 +1465,7 @@ export function xname_flags(obj, cxn_flags) {
             buf = `${dn} wand`;
         break;
     case SPBOOK_CLASS:
-        if (typ === SPE_NOVEL_ || objects[typ]?.mod_like === SPE_NOVEL_) {
+        if(typ===SPE_NOVEL_||objects[typ]?.mod_like===SPE_NOVEL_){
             if (!dknown)
                 buf = 'book';
             else if (nn)
@@ -1720,7 +1720,7 @@ export function doname_base(obj, doname_flags) {
 
     /* "empty" goes at the beginning, but item count goes at the end */
     if (cknown
-        && objects[obj.otyp]?.holds !== false
+        &&objects[obj.otyp]?.holds!==false
         && ((obj.otyp === BAG_OF_TRICKS_ || obj.otyp === HORN_OF_PLENTY_)
             ? (obj.spe === 0 && !known)
             : ((Is_container(obj) || obj.otyp === STATUE_)
@@ -1866,7 +1866,7 @@ export function doname_base(obj, doname_flags) {
             const cxarg = (((obj.quan !== 1) ? 0 : CXN_ARTICLE) | CXN_NOCORPSE);
             const save_xnamep = gx.xnamep;
 
-            const cxstr = corpse_xname(obj, prefix, cxarg | (doname_flags & DONAME_FORCE_GENDER ? CXN_ADDGNDR : 0));
+            const cxstr=corpse_xname(obj,prefix,cxarg|(doname_flags&DONAME_FORCE_GENDER?CXN_ADDGNDR:0));
             prefix = `${cxstr} `;
             releaseobuf(cur_obuf()); /* avoid consuming an extra obuf */
             gx.xnamep = save_xnamep;
@@ -2027,7 +2027,7 @@ export function doname_base(obj, doname_flags) {
             bp += ` (${obj.owt} aum)`;
     }
 
-    bp = bp.slice(0, BUFSZ - 1 - PREFIX); /* what Concat() had room for */
+    bp=bp.slice(0,BUFSZ-1-PREFIX); /* what Concat() had room for */
     bp = strprepend(bp, prefix);
 
     /* last-gasp bounds check (objnam.c:1713-1748) */

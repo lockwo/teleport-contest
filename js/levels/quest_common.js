@@ -13,7 +13,7 @@ import {
 } from '../const.js';
 import { des_engraving_at } from '../engrave.js';
 import { game } from '../gstate.js';
-import { oname_assign } from '../artifact.js';
+import{oname_assign}from'../artifact.js';
 import { makemon, mkclass, mm_mon_at, monster_by_pmidx,
     mongets_pub, name_to_pmidx, set_malign
 } from '../makemon.js';
@@ -218,7 +218,7 @@ export function quest_named_object_at(otyp, mx, my, { spe = null, buc = null, na
     }
     // C ref: create_object() -> oname(otmp, name, ONAME_LEVEL_DEF) -> artifact_exists():
     // the artifact exists with its lvldef origin and age 0 (artifact.c:385).
-    if (name) oname_assign(otmp, name, ONAME_LEVEL_DEF);
+    if(name)oname_assign(otmp,name,ONAME_LEVEL_DEF);
     // C ref: sp_lev.c create_object() tail: stackobj() merges identical objects dropped
     // on one square (Tou-loca's two blank scrolls at (71,12) are ONE stack of 2).
     stackobj(otmp);

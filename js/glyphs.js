@@ -31,7 +31,7 @@ import {
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { NUMMONS } from './disprng.js';
 import { monster_by_pmidx } from './makemon.js';
-import { attacktype, AT_ENGL } from './monattk_data.js';
+import{attacktype,AT_ENGL}from'./monattk_data.js';
 import { rgbstr_to_int32, set_map_customcolor } from './coloratt.js';
 import { config_error_add } from './options.js';
 import { game, register_process_static } from './gstate.js';
@@ -322,7 +322,7 @@ const glyph_is_generic_object = (g) =>
     glyph_is_normal_generic_obj(g) || glyph_is_piletop_generic_obj(g);
 const glyph_is_normal_piletop_obj = (g) =>
     g === GLYPH_OBJ_PILETOP_OFF
-    || (g >= GLYPH_OBJ_PILETOP_OFF + FIRST_OBJECT - 1
+    ||(g>=GLYPH_OBJ_PILETOP_OFF+FIRST_OBJECT-1
         && g < GLYPH_OBJ_PILETOP_OFF + NUM_OBJECTS);
 const glyph_is_normal_object = (g) =>
     g === GLYPH_OBJ_OFF
@@ -846,7 +846,7 @@ export function glyph_hash(id) {
         if (0x41 /* 'A' */ <= ch && ch <= 0x5a /* 'Z' */) {
             ch += 0x61 - 0x41;
         }
-        hash = (((hash << 5) | (hash >>> 27)) ^ ch) >>> 0;
+        hash=(((hash<<5)|(hash>>>27))^ch)>>>0;
     }
     return hash;
 }
@@ -1260,7 +1260,7 @@ export function parse_id(id, findwhat) {
                                      : DESCR_BY_OTYP[i];
                         buf[0] = "G_"
                                  + (glyph_is_normal_piletop_obj(glyph)
-                                    || glyph_is_piletop_generic_obj(glyph)
+                                    ||glyph_is_piletop_generic_obj(glyph)
                                     ? "piletop_" : "")
                                  + buf2 + buf3;
                     }
@@ -1336,7 +1336,7 @@ export function parse_id(id, findwhat) {
 
                         j = glyph - GLYPH_SWALLOW_OFF;
                         mnum = Math.floor(j / ((S_sw_br - S_sw_tl) + 1));
-                        if (!attacktype(monster_by_pmidx(mnum), AT_ENGL))
+                        if(!attacktype(monster_by_pmidx(mnum),AT_ENGL))
                             skip_this_one = true;
                         cmap = glyph_to_swallow(glyph);
                         buf[3] = "swallow " + monsdump_nm[mnum] + " "
@@ -1423,7 +1423,7 @@ export function parse_id(id, findwhat) {
             }
         }
         /* permonst entries */
-        for (i = 0; i < pm_count; ++i) {
+        for(i=0;i<pm_count;++i){
             if (strcmpi_eq(loadsyms[i + pm_offset].name.slice(2),
                            id.slice(2))) {
                 findwhat.findtype = find_pm;

@@ -2,8 +2,8 @@
 // C ref: options.c — handles OPTIONS=, BIND=, etc.
 
 import { game, register_process_static } from './gstate.js';
-import { applyModsOption } from './extensions.js';
-import { getBases } from './o_init.js';
+import{applyModsOption}from'./extensions.js';
+import{getBases}from'./o_init.js';
 import { panic } from './panic.js';
 import { create_nhwindow, destroy_nhwindow, start_menu, add_menu, add_menu_str, add_menu_heading, end_menu, select_menu, putstr } from './windows.js';
 import { nhgetch } from './input.js';
@@ -27,7 +27,7 @@ import { name_to_mon } from './polyself.js';
 // pline()/impossible() for the same section: C's interactive option handlers
 // report through them.  display.js is likewise already evaluated (pickup.js).
 import { pline, impossible } from './display.js';
-import { flush_screen } from './display.js';
+import{flush_screen}from'./display.js';
 import { makeplural } from './plural.js';
 // fruitadd()'s 127-fruit overflow fallback is `return rnd(127)`.
 import { rnd } from './rng.js';
@@ -56,8 +56,8 @@ let conditions = [], condition_aliases = [];
 // launch config names it (config.configfile_path, default
 // /home/rodney/.nethackrc, phase2/README.md); tty_putstr()'s
 // line-break-on-overflow (ported below as wput()) splits on its exact length.
-export function configfile() {
-    return game.configfile_path || '/home/rodney/.nethackrc';
+export function configfile(){
+    return game.configfile_path||'/home/rodney/.nethackrc';
 }
 
 // Boolean option names, in allopt[] order (option_help() BoolOpt loop output).
@@ -77,7 +77,7 @@ const OPT_BOOL = [
     'silent', 'sortpack', 'sounds', 'sparkle', 'spot_monsters', 'standout',
     'status_updates', 'terrainstatus', 'time', 'tips', 'tombstone', 'toptenwin',
     'travel', 'tutorial', 'use_darkgray', 'use_inverse', 'use_truecolor',
-    'perm_invent', 'undo',
+    'perm_invent','undo',
     'verbose', 'voices', 'weaponstatus', 'whatis_menu', 'whatis_moveskip',
 ];
 
@@ -150,7 +150,7 @@ const OPT_COMPOUND = [
     ['objects', 'list of symbols to use for objects'],
     ['packorder', 'the inventory order of the items in your pack'],
     ['paranoid_confirmation', 'extra prompting in certain situations'],
-    ['perminv_mode', 'what to show in persistent inventory window'],
+    ['perminv_mode','what to show in persistent inventory window'],
     ['petattr', 'attributes for highlighting pets'],
     ['pettype', 'your preferred initial pet type'],
     ['pickup_burden', 'maximum burden picked up before prompt'],
@@ -244,7 +244,7 @@ export function option_help_lines() {
     wput(L, '');
     wput(L, '                 NetHack Options Help:');
     wput(L, '');
-    wput(L, `Set options as OPTIONS=<options> in ${configfile()}`.slice(0, BUFSZ - 1));
+    wput(L,`Set options as OPTIONS=<options> in ${configfile()}`.slice(0,BUFSZ-1));
     wput(L, 'or use `NETHACKOPTIONS="<options>"\' in your environment');
     wput(L, '(<options> is a list of options separated by commas)');
     wput(L, 'or press "O" while playing and use the menu.');
@@ -409,7 +409,7 @@ function txt2key(txtIn) {
     if (txt === '<enter>') return '\n';
     if (txt === '<space>') return ' ';
     if (txt === '<esc>') return '\x1b';
-    if (txt === '<del>') return '\x7f'; /* key2txt() writes it for #saveoptions */
+    if(txt==='<del>')return'\x7f'; /* key2txt() writes it for #saveoptions */
 
     /* things like \b and \7 and \mX */
     if (txt[0] === '\\') {
@@ -707,7 +707,7 @@ function config_error_done() {
     const n = ced.num_errors;
     raw_print(`\n${n} error${n === 1 ? '' : 's'} `
               + `${ced.source === 'command line' ? 'on' : 'in'} `
-              + `${ced.source || configfile()}.\n`);
+              +`${ced.source||configfile()}.\n`);
     wait_synch();
     return n;
 }
@@ -1088,7 +1088,7 @@ function parseautocomplete(autocomplete, condition, result) {
         if (autocomplete === e.txt) {
             result.autocomplete[e.txt] = condition;
             // only what differs from the compiled-in flag (C's AUTOCOMP_ADJ)
-            if (condition === /AUTOCOMPLETE/.test(e.flags)) delete result.autocomplete[e.txt];
+            if(condition===/AUTOCOMPLETE/.test(e.flags))delete result.autocomplete[e.txt];
             return;
         }
     }
@@ -1474,8 +1474,8 @@ function set_boolean(name, value, result) {
     switch (name) {
     case 'autopickup': result.flags.pickup = value; break;      // C: flags.pickup
     case 'fixinv': result.flags.invlet_constant = value; break; // C: flags.invlet_constant
-    case 'perm_invent':
-    case 'undo': result.iflags[name] = value; break;
+    case'perm_invent':
+    case'undo':result.iflags[name]=value;break;
     case 'cmdassist': result.iflags.cmdassist = value; break;
     case 'color':
         result.flags.color = value;
@@ -1869,7 +1869,7 @@ function optfn_fruit(o, negated, opts, op, result) {
     let fruit = sanitize_name(nmcpy(op, PL_FSIZ));
     if (!fruit) fruit = 'slime mold';
     result.flags.fruit = fruit;
-    result.pl_fruit = op; // set_pl_fruit() cuts it
+    result.pl_fruit=op; // set_pl_fruit() cuts it
     return OPTN_OK;
 }
 
@@ -2187,7 +2187,7 @@ function optfn_paranoid_confirmation(o, opt_negated, opts, op, result) {
         if (sp < 0) break;
         op = op.slice(sp + 1);
     }
-    result.flags.paranoia_bits = bits >>> 0; // flag.h:82 unsigned
+    result.flags.paranoia_bits=bits>>>0; // flag.h:82 unsigned
     keep(o, raw, result);
     return OPTN_OK;
 }
@@ -2208,7 +2208,7 @@ function optfn_perminv_mode(o, negated, opts, op, result) {
             if (strncmpi_eq(op, m[0], ln) || strncmpi_eq(op, m[1], ln)
                 || op[0] === String.fromCharCode(48 + i)) {
                 result.iflags.perminv_mode = i;
-                result.iflags.perm_invent = i !== InvOptNone;
+                result.iflags.perm_invent=i!==InvOptNone;
                 break;
             }
         }
@@ -2574,7 +2574,7 @@ export async function handler_compound_getlin(name) {
        overrides; the port's parse result is applied here once the line parsed. */
     Object.assign(game.flags = game.flags || {}, result.flags);
     Object.assign(game.iflags = game.iflags || {}, result.iflags);
-    if (name === 'statushilites') (await import('./botl.js')).reset_status_hilites();
+    if(name==='statushilites')(await import('./botl.js')).reset_status_hilites();
     if (result.symoverride && result.symoverride.S_boulder !== undefined) {
         game.symoverride = Object.assign(game.symoverride || {}, result.symoverride);
         opt_need_redraw = true;
@@ -3241,7 +3241,7 @@ function msgtype_parse_add(str, result) {
 // Exported so the topline writer can consult it; the list is on `game`.
 export function msgtype_type(msg, norepeat) {
     const list = game.msgtypes;
-    msg ||= '\0'; // see ere_compile()
+    msg||='\0'; // see ere_compile()
     if (list) {
         for (const t of list)
             if (t.regex.test(msg)) return t.msgtype;
@@ -4044,13 +4044,13 @@ function parseoptions(optstr, tinitial, result) {
     }
 
     // `mention_d` is the shortest prefix no other option shares
-    if (result.reread !== undefined && result.reread !== match_optname(opts, 'mention_decor', 9, true))
+    if(result.reread!==undefined&&result.reread!==match_optname(opts,'mention_decor',9,true))
         return retval;
 
-    if (tinitial && match_optname(opts, 'mods', 4, true)) {
+    if(tinitial&&match_optname(opts,'mods',4,true)){
         // A complaint does not stop the valid ids, as for a partially valid list option.
-        applyModsOption(negated ? '' : string_for_opt(opts, true).trim(), config_error_add);
-        game.extensions.modsSetInConfig = true;
+        applyModsOption(negated?'':string_for_opt(opts,true).trim(),config_error_add);
+        game.extensions.modsSetInConfig=true;
         return retval;
     }
 
@@ -4399,8 +4399,8 @@ export function utf8_byte_string(s) {
 }
 
 let playerRc;
-export async function parseNethackrc(rc, reread = false) {
-    playerRc = rc;
+export async function parseNethackrc(rc,reread=false){
+    playerRc=rc;
     ({ conditions, condition_aliases } = await import('./botl.js'));
     const result = {
         reread,
@@ -4480,7 +4480,7 @@ export async function parseNethackrc(rc, reread = false) {
             continue;
         }
         // cfgfiles.c:2062: the deferred pass heeds only OPTIONS=mention_decor.
-        if (reread && !(match_optname(buf, 'OPTIONS', 4, true) && find_optparam(buf) >= 0)) continue;
+        if(reread&&!(match_optname(buf,'OPTIONS',4,true)&&find_optparam(buf)>=0))continue;
         parse_config_line(buf, result);
         if (symfile_read) {
             symfile_read = false;
@@ -4512,12 +4512,12 @@ export async function parseNethackrc(rc, reread = false) {
     return result;
 }
 
-export async function rcfile_mention_decor() {
-    const { flags, config_error_raw } = await parseNethackrc(playerRc, true);
-    Object.assign(game.flags, flags);
-    const in_lua = game.flags.legacy !== false && !game._in_tutorial;
-    if (!in_lua) for (const text of config_error_raw || []) {
-        if (typeof text === 'string') await pline(text);
+export async function rcfile_mention_decor(){
+    const{flags,config_error_raw}=await parseNethackrc(playerRc,true);
+    Object.assign(game.flags,flags);
+    const in_lua=game.flags.legacy!==false&&!game._in_tutorial;
+    if(!in_lua)for(const text of config_error_raw||[]){
+        if(typeof text==='string')await pline(text);
         else await flush_screen(0);
     }
 }
@@ -4538,7 +4538,7 @@ export {
     // continues that file's port and must not grow a second copy).
     match_str2clr, match_str2attr, add_menu_coloring_parsed,
     // the 'O' menu's perminv_mode texts, for js/doset.js
-    PERMINV_MODE_DESCR, set_menuobjsyms_flags,
+    PERMINV_MODE_DESCR,set_menuobjsyms_flags,
 };
 
 // ===========================================================================
@@ -4748,7 +4748,7 @@ const WC2_FULLSCREEN = 0x0001, WC2_SOFTKEYBOARD = 0x0002,
       WC2_EXTRACOLORS = 0x040000, WC2_EXTRASTATUS = 0x080000;
 
 // C ref: win/tty/wintty.c tty_procs.wincap / .wincap2.
-const TTY_WINCAP = WC_COLOR | WC_HILITE_PET | WC_INVERSE | WC_EIGHT_BIT_IN | WC_PERM_INVENT;
+const TTY_WINCAP=WC_COLOR|WC_HILITE_PET|WC_INVERSE|WC_EIGHT_BIT_IN|WC_PERM_INVENT;
 const TTY_WINCAP2 = WC2_SELECTSAVED
                   | WC2_HILITE_STATUS | WC2_HITPOINTBAR | WC2_FLUSH_STATUS
                   | WC2_RESET_STATUS
@@ -5283,7 +5283,7 @@ export async function handler_autounlock(optidx, giveMessages) {
     game.flags = game.flags || {};
     // The simple menu is silent. Even the full menu can have feedback
     // disabled by an earlier idlecheckpoint choice.
-    giveMessages &&= !game.flags.give_opt_msg_off;
+    giveMessages&&=!game.flags.give_opt_msg_off;
     // C ref: options.c:1074 optfn_autounlock(do_init).
     game.flags.autounlock ??= AUTOUNLOCK_APPLY_KEY;
     const oldflags = game.flags.autounlock | 0;
@@ -5356,7 +5356,7 @@ export async function handler_disclose() {
     for (i = 0; i < NUM_DISCLOSURE_OPTIONS; i++) {
         buf = `${String(disclosure_names[i]).padEnd(12, ' ')}`
               + `[${end_disclose[i]}${DISCLOSURE_OPTIONS[i]}]`;
-        if (game.iflags?.menu_tab_sep) buf = buf.replace(/ *\[/, '\t['); /* b08c4f92b */
+        if(game.iflags?.menu_tab_sep)buf=buf.replace(/ *\[/,'\t['); /* b08c4f92b */
         add_menu(tmpwin, null, { a_int: i + 1 }, DISCLOSURE_OPTIONS[i],
                  0, ATR_NONE, clr, buf, MENU_ITEMFLAGS_NONE);
         disc_cat[i] = 0;
@@ -5700,7 +5700,7 @@ export async function handler_perminv_mode() {
     }
     if (n >= 0) { /* not ESC */
         /* C: optfn_perminv_mode(..., get_val, ...) returns the description. */
-        buf = PERMINV_MODE_DESCR[new_pi];
+        buf=PERMINV_MODE_DESCR[new_pi];
         await pline(`'perminv_mode' `
                     + `${(new_pi !== old_pi) ? 'changed to' : 'is still'} `
                     + `'${PERMINV_MODES[new_pi][0]}' (${buf}).`);
@@ -6531,7 +6531,7 @@ export function enhance_menu_text(buf, sz, whichpass, bool_p, thisopt) {
 // Returns what doset_simple() reads first: whether opt_need_redraw was set.
 export async function reset_needed_visuals() {
     const disp = await import('./display.js');
-    const need_redraw = opt_need_redraw ||= !!game._optNeedRedraw;
+    const need_redraw=opt_need_redraw||=!!game._optNeedRedraw;
     game._optNeedRedraw = false;
     if (opt_need_glyph_reset) {
         disp.reset_glyphmap(3 /* gm_optionchange */);
@@ -6994,9 +6994,9 @@ export async function all_options_strbuf(sbuf) {
             break;
         }
     }
-    const { choices, modsSetInConfig } = game.extensions;
-    if (choices.length && modsSetInConfig)
-        strbuf_append(sbuf, `OPTIONS=mods:${choices.filter(c => c.enabled).map(c => c.id).join(' ') || 'none'}\n`);
+    const{choices,modsSetInConfig}=game.extensions;
+    if(choices.length&&modsSetInConfig)
+        strbuf_append(sbuf,`OPTIONS=mods:${choices.filter(c=>c.enabled).map(c=>c.id).join(' ')||'none'}\n`);
 
     /* cond_xyz are closer to regular options than the other 'other opts'
        so put them next; [pfx_cond_] will be set if any cond_Foo were
@@ -7006,7 +7006,7 @@ export async function all_options_strbuf(sbuf) {
         await all_options_conds(sbuf);
 
     /* #ifdef CHANGE_COLOR all_options_palette(sbuf) -- not this build */
-    await (await import('./cmd.js')).get_changed_key_binds(sbuf);
+    await(await import('./cmd.js')).get_changed_key_binds(sbuf);
     all_options_menucolors(sbuf);
     all_options_msgtypes(sbuf);
     all_options_apes(sbuf);
@@ -7199,7 +7199,7 @@ const FOOD_CLASS = 7; /* objclass.h */
 // is exactly why the default "slime mold" is not renamed to "candied slime
 // mold". During play use init_objects()'s own class bases.
 function svb_bases_food() {
-    return game.u?.ux ? getBases()[FOOD_CLASS] : 0;
+    return game.u?.ux?getBases()[FOOD_CLASS]:0;
 }
 
 // C ref: options.c optfn_fruit() do_set, the !go.opt_initial half: the value a
@@ -7213,16 +7213,16 @@ export function set_pl_fruit(op) {
     game.svp = game.svp || {};
     // C ref: options.c optfn_fruit(): a new name replaces the current fruit
     // rather than adding one while no fruit object has been made.
-    const forig = !fruit_from_name(mungspaces(op), false) && !game.flags?.made_fruit
-        && fruit_from_name(game.svp.pl_fruit, false);
+    const forig=!fruit_from_name(mungspaces(op),false)&&!game.flags?.made_fruit
+        &&fruit_from_name(game.svp.pl_fruit,false);
     game.svp.pl_fruit = name;
-    fruitadd(name, forig);
+    fruitadd(name,forig);
     return name;
 }
 
 // C ref: options.c fruitadd().  `str === game.svp.pl_fruit` is C's
 // `user_specified` test: the option's own buffer, not a copy.
-export function fruitadd(str, replace_fruit, user_specified = str === game.svp?.pl_fruit) {
+export function fruitadd(str,replace_fruit,user_specified=str===game.svp?.pl_fruit){
     let i, f;
     let highest_fruit_id = 0, globpfx;
     let buf, altname = '';
@@ -7255,8 +7255,8 @@ export function fruitadd(str, replace_fruit, user_specified = str === game.svp?.
         for (i = svb_bases_food(); objects[i]
                                    && objects[i].oc_class === FOOD_CLASS; i++) {
             // initoptions_finish() renames obj_descr[SLIME_MOLD] once the default is registered
-            if (objects[i].name === 'slime mold') {
-                found = pf().slice(globpfx) === 'fruit';
+            if(objects[i].name==='slime mold'){
+                found=pf().slice(globpfx)==='fruit';
                 continue;
             }
             if (objects[i].name === pf()

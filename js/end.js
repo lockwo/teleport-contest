@@ -5,15 +5,15 @@
 // interrupted turn resumes.
 
 import { NetHackGameOver } from './panic.js';
-import { nh_terminate } from './panic.js';
+import{nh_terminate}from'./panic.js';
 import { the } from './objnam.js';
 import { rawPrintBias, setFinalCursor, raw_putstr } from './rawprint.js';
 import { MGIVENNAME, OBJ_FREE } from './const.js';
-import { PARANOID_BONES, A_ORIGINAL, A_CURRENT, ACH_BLND, ACH_NUDE, ACH_UWIN, BURNING } from './const.js';
+import{PARANOID_BONES,A_ORIGINAL,A_CURRENT,ACH_BLND,ACH_NUDE,ACH_UWIN,BURNING}from'./const.js';
 import { setONAME } from './const.js';
 import { game } from './gstate.js';
-import { dungeon_display_name, stashBoxes, contentsTree } from './extension-branch.js';
-import { formatkiller, killed_by_prefix, outentry, tt_output } from './topten.js';
+import{dungeon_display_name,stashBoxes,contentsTree}from'./extension-branch.js';
+import{formatkiller,killed_by_prefix,outentry,tt_output}from'./topten.js';
 import { Goodbye } from './role.js';
 import { midnight, night, getnow, yyyymmdd } from './calendar.js';
 // C ref: monflag.h G_GENOD / G_EXTINCT — the two mvitals[].mvflags "gone" bits.
@@ -163,8 +163,8 @@ async function savelife(_how) {
     game.context.move = 0;
     game.multi = -1;
     // No nomul(), so no end_running(): a travel's run == 8 outlives it.
-    if (game.context.run === 8) game._travel_leftover = true;
-    else if (game.context.run) game.context._savelife_run = true; /* hack.js run_movement() keeps it */
+    if(game.context.run===8)game._travel_leftover=true;
+    else if(game.context.run)game.context._savelife_run=true; /* hack.js run_movement() keeps it */
     // C ref: end.c:736 multi_reason for a death that follows immediately.
     game.multi_reason = game.urole?.mnum === 10 /* PM_TOURIST role index */
         ? 'being toyed with by Fate' : 'attempting to cheat Death';
@@ -313,10 +313,10 @@ async function make_hero_corpse_and_grave(how) {
         const plname = game.plname || game.u?.uname || 'Hero';
         if (corpse) setONAME(corpse, plname);
         // C: Sprintf(pbuf, "%s, ", plname); formatkiller(...); make_grave().
-        const loc = game.level.at(x, y), typ = loc.typ;
+        const loc=game.level.at(x,y),typ=loc.typ;
         make_grave(x, y, `${plname}, ${killer_epitaph(how)}`);
         /* a new grave (make_grave() only ever sets GRAVE): "corpse isn't buried" (end.c:1320) */
-        if (loc.typ !== typ) loc.emptygrave = 1;
+        if(loc.typ!==typ)loc.emptygrave=1;
         return corpse;
     } catch {
         return null;   // never break the death sequence over a bones artifact
@@ -325,7 +325,7 @@ async function make_hero_corpse_and_grave(how) {
 
 // C ref: end.c:1318: the headstone text, in what "<plname>, " leaves of pbuf[BUFSZ].
 function killer_epitaph(how) {
-    return formatkiller(256 - 2 - game.plname.length, how, true);
+    return formatkiller(256-2-game.plname.length,how,true);
 }
 
 // C ref: end.c:851 done_object_cleanup() — deal with objects left in an
@@ -393,11 +393,11 @@ async function sync_killer_from_text(how) {
     const text = game._killer_name;
     const killer = svk_killer();
     if (!text) {
-        if (!killer.name) {
+        if(!killer.name){
             // end.c:1064-1070 supplies the default before reporting death.
-            killer.name = DEATHS[how];
-            if (how === GENOCIDED) killer.format = NO_KILLER_PREFIX;
-            else if (how === STARVING || how === BURNING) killer.format = KILLED_BY;
+            killer.name=DEATHS[how];
+            if(how===GENOCIDED)killer.format=NO_KILLER_PREFIX;
+            else if(how===STARVING||how===BURNING)killer.format=KILLED_BY;
         }
         game._killer_name = formatkiller(256, how, false);
         return;
@@ -565,12 +565,12 @@ async function done(how) {
         game.iflags.at_midnight = midnight();
         // end.c:1174. Blindness and nudism count after tangible progress.
         // Ascension always comes last.
-        const { record_achievement } = await import('./insight.js');
-        if (u.uachieved?.[0] || !game.flags.beginner) {
-            if (u.uroleplay.blind) record_achievement(ACH_BLND);
-            if (u.uroleplay.nudist) record_achievement(ACH_NUDE);
+        const{record_achievement}=await import('./insight.js');
+        if(u.uachieved?.[0]||!game.flags.beginner){
+            if(u.uroleplay.blind)record_achievement(ACH_BLND);
+            if(u.uroleplay.nudist)record_achievement(ACH_NUDE);
         }
-        if (how === ASCENDED) record_achievement(ACH_UWIN);
+        if(how===ASCENDED)record_achievement(ACH_UWIN);
         if (game.moves <= 1 && how < PANICKED && !stopprint) {
             const { currency } = await import('./invent.js');
             await d.update_topl(`Do not pass Go.  Do not collect 200 ${currency(200)}.`);
@@ -723,7 +723,7 @@ async function done(how) {
                 const { discover_object } = await import('./o_init.js');
                 const inv = Array.isArray(game.invent) ? game.invent
                     : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
-                for (const obj of [...inv, ...contentsTree(stashBoxes())]) {
+                for(const obj of[...inv,...contentsTree(stashBoxes())]){
                     discover_object(obj.otyp, true, true, false);
                     obj.known = obj.bknown = obj.dknown = obj.rknown = 1;
                     invmod.set_cknown_lknown(obj);
@@ -759,8 +759,8 @@ async function done(how) {
             }
             // C ref: end.c really_done(): the gold is counted before savebones()
             // can hand it to a monster beside the hero.
-            const estate = game.invent.concat(stashBoxes());
-            game.done_money = money_toplevel(estate) + hidden_gold_inv(estate);
+            const estate=game.invent.concat(stashBoxes());
+            game.done_money=money_toplevel(estate)+hidden_gold_inv(estate);
             const corpse = bones_ok ? await make_hero_corpse_and_grave(how) : null;
             // C ref: end.c:1351-1360 — announce arising even without bones.
             if (clean && (game.u?.ugrave_arise ?? NON_PM) >= LOW_PM) {
@@ -781,8 +781,8 @@ async function done(how) {
                 // to 'n'; with it, cmd.c:5643-5684 asks for a typed "yes".
                 // 'n' skips the bones file but the game still ends.
                 let save_bones = true;
-                if (wizard) save_bones = await (await import('./eat.js'))
-                    .paranoid_query(game.flags.paranoia_bits & PARANOID_BONES, 'Save bones?');
+                if(wizard)save_bones=await(await import('./eat.js'))
+                    .paranoid_query(game.flags.paranoia_bits&PARANOID_BONES,'Save bones?');
                 if (save_bones) {
                     const { savebones } = await import('./bones.js');
                     await savebones(how, corpse || game._death_corpse || null);
@@ -812,10 +812,10 @@ async function done(how) {
 
 // topten.c showwin: the score text is paged before exit_nhwindows().
 // done_stopprint skips display and prints two blank lines after teardown.
-async function topten_window(lines) {
-    if (lines) await (await import('./pager.js')).display_text_window(lines);
+async function topten_window(lines){
+    if(lines)await(await import('./pager.js')).display_text_window(lines);
     (await import('./wintty.js')).tty_exit_nhwindows(null);
-    if (!lines) setFinalCursor(game.nhDisplay, 2);
+    if(!lines)setFinalCursor(game.nhDisplay,2);
     await nh_terminate();
 }
 
@@ -832,7 +832,7 @@ async function quit_final_message() {
     disp.clearScreen();
     const msg = `Since you were in ${wizard ? 'wizard' : 'discover'} mode,`
         + ' the score list will not be checked.';
-    if (game.flags.toptenwin) return topten_window(game._done_stopprint ? null : ['', msg]);
+    if(game.flags.toptenwin)return topten_window(game._done_stopprint?null:['',msg]);
     disp.putstr(0, 1 + rawPrintBias(), msg, NO_COLOR, 0);
     // C ref: end.c really_done() tail — "if (done_stopprint) { raw_print("");
     // raw_print(""); }" right before nh_terminate(): two more blank-line
@@ -873,7 +873,7 @@ export async function doquit() {
             u.usleep = 0;
         }
         if (abandon_tutorial) {
-            await (await import('./options.js')).rcfile_mention_decor();
+            await(await import('./options.js')).rcfile_mention_decor();
             const { schedule_goto } = await import('./do.js');
             const { UTOTYPE_ATSTAIRS } = await import('./const.js');
             schedule_goto(u.ucamefrom, UTOTYPE_ATSTAIRS, 'Resuming regular play.', null);
@@ -904,7 +904,7 @@ const disclosure_options = 'iavgco';
 // end_disclose[] setting to {prompt?, default answer}.  Any value outside the
 // six DISCLOSE_* constants falls through C's final `else` to prompt-with-'n'.
 function should_query_disclose_option(end_disclose, category) {
-    const disclose = end_disclose?.[disclosure_options.indexOf(category)];
+    const disclose=end_disclose?.[disclosure_options.indexOf(category)];
     switch (disclose) {
     case DISCLOSE_YES_WITHOUT_PROMPT:     return { ask: false, defquery: 'y' };
     case DISCLOSE_SPECIAL_WITHOUT_PROMPT: return { ask: false, defquery: 'a' };
@@ -937,7 +937,7 @@ function parse_end_disclose() {
 function auto_inventory_disclosure() {
     const inv = Array.isArray(game.invent) ? game.invent
         : (Array.isArray(game.gi?.invent) ? game.gi.invent : []);
-    if (!inv.length && !stashBoxes().some(Has_contents)) return false;
+    if(!inv.length&&!stashBoxes().some(Has_contents))return false;
     const { ask, defquery } = should_query_disclose_option(parse_end_disclose(), 'i');
     return !ask && defquery === 'y';
 }
@@ -946,7 +946,7 @@ async function disclose(how, taken = false) {
     const d = await deps();
     const end_disclose = parse_end_disclose();
     // A module's stash box is shown after the pack, when it holds something.
-    const inv = game.invent.concat(stashBoxes().filter(Has_contents));
+    const inv=game.invent.concat(stashBoxes().filter(Has_contents));
     const final = (how >= PANICKED) ? 1 : 2; // ENL_GAMEOVERALIVE : ENL_GAMEOVERDEAD
     // C ref: decl.c ynqchars = "ynq"; queued ESC is validated by cmd.c:5559.
     const ynqchars = 'ynq';
@@ -972,7 +972,7 @@ async function disclose(how, taken = false) {
             // The menu overlays the existing map and quit/death topline.
             game._disclose_inventory_auto = !should_query_disclose_option(end_disclose, 'i').ask;
             try {
-                if (game.invent.length)
+                if(game.invent.length)
                     await invmod.display_inventory_interactive(null, false);
             } finally {
                 delete game._disclose_inventory_auto;
@@ -1013,7 +1013,7 @@ async function disclose(how, taken = false) {
         if (ntypes > 0) {
             const q = should_query_disclose_option(end_disclose, 'v');
             let defquery = q.defquery;
-            const resp = (ntypes > 1) ? 'ynaq\x1b\x1b' : 'ynq\x1b a';
+            const resp=(ntypes>1)?'ynaq\x1b\x1b':'ynq\x1b a';
             if (ntypes <= 1 && defquery === 'a') defquery = 'y';
             const c = q.ask
                 ? await d.y_n('Do you want an account of creatures vanquished?', resp, defquery)
@@ -1084,12 +1084,12 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
             ? game.urole.name.f
             : (game.urole?.name?.m || 'Adventurer');
     // As at the gold count, stash boxes count like carried ones.
-    const inv = game.invent.concat(stashBoxes());
-    const umoney = game.done_money;
+    const inv=game.invent.concat(stashBoxes());
+    const umoney=game.done_money;
 
     const uz = u?.uz || { dnum: 0, dlevel: 1 };
     const dungeonName = Is_astralevel(uz) ? 'The Astral Plane'
-        : dungeon_display_name(game.dungeons[uz.dnum]);
+        :dungeon_display_name(game.dungeons[uz.dnum]);
     // deepest_lev_reached(FALSE) approximated by the current depth (matches
     // outrip_and_score's own simplification for these single-descent deaths).
     const depth = (game.dungeons?.[uz.dnum]?.depth_start ?? 1) + (uz.dlevel | 0) - 1;
@@ -1101,8 +1101,8 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     tmp += 50 * (deepest2 - 1);
     if (deepest2 > 20) tmp += 1000 * ((deepest2 > 30) ? 10 : deepest2 - 20);
     // the points double, or grow by half after an alignment conversion
-    if (how === ASCENDED && u.ualign.type === u.ualignbase[A_ORIGINAL])
-        tmp += Math.trunc(((u.urexp || 0) + tmp) / (u.ualignbase[A_CURRENT] === u.ualignbase[A_ORIGINAL] ? 1 : 2));
+    if(how===ASCENDED&&u.ualign.type===u.ualignbase[A_ORIGINAL])
+        tmp+=Math.trunc(((u.urexp||0)+tmp)/(u.ualignbase[A_CURRENT]===u.ualignbase[A_ORIGINAL]?1:2));
     // C ref: end.c:1452-1459: score the chain populated by keepdogs(TRUE).
     const pets = (how === ESCAPED || how === ASCENDED)
         ? (game.gm?.mydogs || []) : [];
@@ -1216,7 +1216,7 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         lines.push('');
 
         // C ref: end.c display_nhwindow(endwin, TRUE), destroy_nhwindow(endwin).
-        await (await import('./pager.js')).display_text_window(lines);
+        await(await import('./pager.js')).display_text_window(lines);
     }
 
     // C ref: topten() — "assure minimum number of points": t0->points is
@@ -1225,7 +1225,7 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     const scorePoints = urexp < 1 ? 0 : urexp;
 
     if (scoreSkipped) {
-        if (how !== PANICKED) return quit_final_message();
+        if(how!==PANICKED)return quit_final_message();
         disp.clearScreen();
         setFinalCursor(disp, (stopprint ? 2 : 0) + rawPrintBias());
         return nh_terminate();
@@ -1247,19 +1247,19 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
     const entry = {
         points: scorePoints, name: plname, plrole: roleFC, plrace: raceFC,
         plgend: genderFC, plalign: alignFC, death: tableDeath, dungeonName,
-        deathdnum: uz.dnum,
+        deathdnum:uz.dnum,
         deathlev: depth, maxlvl: deepest_lev_reached_js(true) || depth, hp: u?.uhp ?? 0, maxhp: u?.uhpmax ?? 0,
         urexp,
     };
     const tt = topten_list(entry);
 
-    const win = game.flags.toptenwin ? [] : null;
+    const win=game.flags.toptenwin?[]:null;
     disp.clearScreen();
     // No-reset reference recorder: teardown clears the shadow, but preserves
     // the raw cursor (termcap.c:876-936, wintty.c:810-844).
     let row = rawPrintBias();
     const printLine = (text, so) => {
-        if (win) win.push({ text, attr: so ? ATR_BOLD : 0 });
+        if(win)win.push({text,attr:so?ATR_BOLD:0});
         else
             raw_putstr(disp, row++, text, NO_COLOR, so ? ATR_BOLD : 0);
     };
@@ -1273,16 +1273,16 @@ async function real_death_epilogue(how, scoreSkipped = false, stopprint = false)
         if (!tt.skip_scores) printLine(topten_outheader(COLNO), false);
         for (const e of tt.shown) {
             if (e.blank) { printLine('', false); continue; }
-            outentry(e.rank, e.entry, e.so);
-            for (const { text } of tt_output.splice(0)) printLine(text, e.so);
+            outentry(e.rank,e.entry,e.so);
+            for(const{text}of tt_output.splice(0))printLine(text,e.so);
         }
     }
     topten_record_write(tt);
-    if (win) return topten_window(stopprint ? null : win);
+    if(win)return topten_window(stopprint?null:win);
     // end.c really_done() raw_print("")s twice for done_stopprint.
-    setFinalCursor(disp, stopprint ? row + 2 : row);
+    setFinalCursor(disp,stopprint?row+2:row);
     // The key that answered a disclose() prompt has captured this empty screen.
-    if (stopprint && !tt.notbeaten) return;
+    if(stopprint&&!tt.notbeaten)return;
     await nh_terminate();
 }
 
@@ -1379,7 +1379,7 @@ function topten_list(t0) {
         // config.h PERS_IS_UID: all games in this record file share a uid.
         if (!(r <= END_TOP
               || (r >= rank0 - END_AROUND && r <= rank0 + END_AROUND)
-              || END_OWN)) continue;
+              ||END_OWN))continue;
         if (r === rank0 - END_AROUND && rank0 > END_TOP + END_AROUND + 1 && !END_OWN)
             shown.push({ rank: -1, entry: null, so: false, blank: true });
         if (r !== rank0) shown.push({ rank: r, entry: list[i], so: false });
@@ -1392,7 +1392,7 @@ function topten_list(t0) {
     // C: "if (rank0 >= rank) outentry(0, t0, TRUE)" — this game's entry did not
     // make the list (or fell past its end), so it is appended rankless.
     if (rank0 >= rank) shown.push({ rank: 0, entry: t0, so: true });
-    if (skip_scores) shown.length = 0;
+    if(skip_scores)shown.length=0;
     return { list, shown, banner, notbeaten, flg, skip_scores };
 }
 
@@ -1415,7 +1415,7 @@ async function killer_text_for_monster(mtmp) {
     const { Mgender } = await import('./do_name.js');
     const { type_is_pname, the_unique_pm, an: article } = await import('./objnam.js');
     const ptr = mtmp.data;
-    if (ptr.killer) return `killed by ${article(ptr.killer)}`;
+    if(ptr.killer)return`killed by ${article(ptr.killer)}`;
     const champtr = ismnum(mtmp.cham) ? monster_by_pmidx(mtmp.cham) : ptr;
     const mimicker = mtmp.m_ap_type === M_AP_MONSTER;
     if (champtr && (champtr.pmidx !== ptr.pmidx || mimicker)) {
@@ -1608,7 +1608,7 @@ function OBJ_NAME(o) { return o?.name || ''; }
 function Has_contents(obj) { return !!(obj?.cobj && obj.cobj.length); }
 // C ref: obj.h SchroedingersBox(o) — a large box with spe==1 made by the
 // bones/quantum-mechanic path; mirrors js/pickup.js:154.
-function SchroedingersBox(obj) { return obj.otyp === LARGE_BOX_ && obj.spe === 1; }
+function SchroedingersBox(obj){return obj.otyp===LARGE_BOX_&&obj.spe===1;}
 
 // C ref: objnam.c the()/upstart()/thesimpleoname() — private in js/pickup.js
 // (189/202) and js/do_name.js:411.
@@ -2080,7 +2080,7 @@ export async function container_contents(list, identified, all_containers,
                 for (const ln of lines) maxcol = Math.max(maxcol, ln.text.length + 1);
                 // C ref: end.c:1658 destroys the contents window before
                 // recursing or displaying the next container.
-                await I.tty_text_window(lines.map((line) => line.text), maxcol);
+                await I.tty_text_window(lines.map((line)=>line.text),maxcol);
                 if (all_containers)
                     await container_contents(box.cobj, identified, true,
                                              reportempty);

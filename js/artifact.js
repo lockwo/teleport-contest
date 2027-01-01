@@ -21,7 +21,7 @@ import { Hallucination_u } from './display.js';
 import { hcolor } from './do_name.js';
 import { rn2, rnd, d, rnz } from './rng.js';
 import { objects, mksobj, weight, base_oc_cost, stamp_fobj, uncurse } from './mkobj.js';
-import { is_container_obj as is_container } from './mkobj.js';
+import{is_container_obj as is_container}from'./mkobj.js';
 import { DESCR_BY_OTYP } from './o_descr_data.js';
 import { obj_shuffle_range } from './o_init.js';
 import { fuzzymatch, simple_typename, cxname, The, the } from './objnam.js';
@@ -253,7 +253,7 @@ export const ART_NONARTIFACT = 0, ART_EXCALIBUR = 1, ART_STORMBRINGER = 2,
     ART_TSURUGI_OF_MURAMASA = 30, ART_YENDORIAN_EXPRESS_CARD = 31,
     ART_ORB_OF_FATE = 32, ART_EYE_OF_THE_AETHIOPICA = 33,
     AFTER_LAST_ARTIFACT = 34;
-export let NROFARTIFACTS = AFTER_LAST_ARTIFACT - 1;
+export let NROFARTIFACTS=AFTER_LAST_ARTIFACT-1;
 
 // artilist.h attack macros expand to {aatyp, adtyp, damn, damd}; aatyp is 0
 // for every artifact row, so only [adtyp, damn, damd] is stored.
@@ -459,16 +459,16 @@ export const artilist = [
       0, 0, 0, NO_COLOR),
 ];
 
-export function reset_module_artifacts() {
-    artilist.splice(AFTER_LAST_ARTIFACT, artilist.length - AFTER_LAST_ARTIFACT - 1);
-    NROFARTIFACTS = AFTER_LAST_ARTIFACT - 1;
+export function reset_module_artifacts(){
+    artilist.splice(AFTER_LAST_ARTIFACT,artilist.length-AFTER_LAST_ARTIFACT-1);
+    NROFARTIFACTS=AFTER_LAST_ARTIFACT-1;
 }
 
-export function add_module_artifact(spec, otyp) {
+export function add_module_artifact(spec,otyp){
     // The dummy row supplies NO_ATTK, A_NONE, no role or race, and NO_COLOR.
     // Insert just before the terminator (API.md, "Artifacts").
-    artilist.splice(-1, 0, {
-        ...NONART(), ...spec, otyp, spfx: SPFX_NOGEN | SPFX_RESTR, mod_id: spec.id,
+    artilist.splice(-1,0,{
+        ...NONART(),...spec,otyp,spfx:SPFX_NOGEN|SPFX_RESTR,mod_id:spec.id,
     });
     NROFARTIFACTS++;
 }
@@ -600,7 +600,7 @@ function existSet() {
 // Module declarations finish before newgame or restore. The count is then
 // fixed for this game, including the whole discovery list (artifact.c:70).
 function artiinfo() {
-    game.artiinfo ??= Array.from({ length: NROFARTIFACTS + 1 }, zero_artiexist);
+    game.artiinfo??=Array.from({length:NROFARTIFACTS+1},zero_artiexist);
     return game.artiinfo;
 }
 function artidisco() {
@@ -671,7 +671,7 @@ export function restore_artifacts(blob) {
     const info = artiinfo(), disco = artidisco();
     const set = existSet();
     set.clear();
-    for (let i = 0; i <= NROFARTIFACTS; i++) {
+    for(let i=0;i<=NROFARTIFACTS;i++){
         Object.assign(info[i], zero_artiexist(), blob?.artiexist?.[i] || {});
         if (info[i].exists) set.add(i);
     }
@@ -866,10 +866,10 @@ export function oname_assign(obj, name, oflgs = 0) {
     setONAME(obj, name); /* new_oname() removes the old name if one is present */
     if (name)
         artifact_exists(obj, name, true, oflgs);
-    if (artilist[obj.oartifact]?.identified) {
-        const bknown = obj.bknown;
+    if(artilist[obj.oartifact]?.identified){
+        const bknown=obj.bknown;
         fully_identify_obj(obj);
-        obj.bknown = bknown;
+        obj.bknown=bknown;
     }
     return true;
 }
@@ -1856,7 +1856,7 @@ export async function artifact_hit(magr, mdef, otmp, mdmg, dieroll) {
 // C ref: artifact.c invoke_ok() — the getobj() filter for #invoke.
 export function invoke_ok(obj) {
     if (!obj) return GETOBJ_EXCLUDE;
-    if (objects[obj.otyp]?.invokable) return GETOBJ_SUGGEST;
+    if(objects[obj.otyp]?.invokable)return GETOBJ_SUGGEST;
 
     /* artifacts and other special items */
     if (obj.oartifact || (objects[obj.otyp]?.flags & F_UNIQUE)
@@ -2218,8 +2218,8 @@ export async function arti_invoke_cost(obj) {
 // invoke_* helpers, each of which calls the real port in its own module.
 export async function arti_invoke(obj) {
     if (!obj) return ECMD_OK;                    /* C: impossible() */
-    if (objects[obj.otyp]?.invokable
-        && await (await import('./extensions.js')).extensionObjectEvent(obj, 'invoke'))
+    if(objects[obj.otyp]?.invokable
+        &&await(await import('./extensions.js')).extensionObjectEvent(obj,'invoke'))
         return ECMD_TIME;
     const oart = get_artifact(obj);
     if (oart === NONART() || !oart.inv_prop) {
@@ -2483,7 +2483,7 @@ export function glow_verb(count, ingsfx) {
 // Grimtooth.  RNG-free; it only decides which message (if any) is given.
 // `warn_obj_cnt` is C's gw.warn_obj_cnt, the OLD count; see_monsters_sync()
 // has already committed the new one, so it passes the old value it saw.
-export async function Sting_effects(orc_count, warn_obj_cnt = game.warn_obj_cnt | 0, uwep = game.uwep) {
+export async function Sting_effects(orc_count,warn_obj_cnt=game.warn_obj_cnt|0,uwep=game.uwep){
     if (!(is_art(uwep, ART_STING) || is_art(uwep, ART_ORCRIST)
           || is_art(uwep, ART_GRIMTOOTH)))
         return;

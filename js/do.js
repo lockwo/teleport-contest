@@ -27,14 +27,14 @@ import { Fumbling_hero, Flying_hero, Levitation_hero, Half_physical_damage_hero,
 import { game } from './gstate.js';
 import { exercise } from './attrib.js';
 import { A_STR, Unaware, COST_DEGRD, is_pool, is_lava, is_pool_or_lava } from './const.js';
-import { setgemprobs } from './o_init.js';
+import{setgemprobs}from'./o_init.js';
 import { rn2, rn1, rnd, rnl, d, rnz } from './rng.js';
 import { print_dungeon, builds_up, In_hell, Is_valley, surface,
-         mark_level_saved, find_level_substr,
+         mark_level_saved,find_level_substr,
          find_hell, dunlevs_in_dungeon, single_level_branch, level_difficulty,
          at_dgn_entrance, Is_bigroom, lev_by_name, earth_sense, u_on_newpos, ledger_no, is_exclusion_zone } from './dungeon.js';
-import { extensionEvent, extensionTransferLanding, restoreExtensionReflections } from './extensions.js';
-import { contentsTree, extensionLevel, retainStashes } from './extension-branch.js';
+import{extensionEvent,extensionTransferLanding,restoreExtensionReflections}from'./extensions.js';
+import{contentsTree,extensionLevel,retainStashes}from'./extension-branch.js';
 
 // insight.c record_achievement(), reached lazily: insight.js -> u_init.js ->
 // mkobj.js is a static cycle this file must not join.
@@ -43,7 +43,7 @@ async function record_ach(achidx) {
     record_achievement(achidx);
 }
 import { mklev, makelevel_fill_and_mineralize } from './mklev.js';
-import { free_luathemes, tut_themes, most_themes } from './mklev.js';
+import{free_luathemes,tut_themes,most_themes}from'./mklev.js';
 import { fumaroles, movebubbles } from './mkmaze.js';
 const PM_ROGUE_DO = 8;     // roles[].mnum is the role index in this port (Rogue = 8), not a mons[] index
 import { clear_regions, remove_region } from './region.js';
@@ -69,7 +69,7 @@ import { COLNO, ROWNO, ROOM, CORR, AIR, LR_DOWNTELE, LR_UPTELE, STRAT_WAITFORU,
          MIGR_EXACT_XY, DISMOUNT_FELL, I_SPECIAL, TIMEOUT, INTRINSIC, W_ARTI, LEVITATION, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, TT_BURIEDBALL } from './const.js';
 import { docrt, flush_screen, pline, You_hear, update_topl, urgent_topl, topl_more, y_n, newsym,
          display_nhwindow_message,
-         reglyph_darkroom, m_at, remember_topl,
+         reglyph_darkroom,m_at,remember_topl,
          capture_screen_for_level_change, note_departing_glyph_writes, freeze_screen_for_level_change,
          thaw_screen_for_level_change, Deaf_hero, Hallucination_u, You_feel, You_see, stairway_at } from './display.js';
 import { seetrap, dotrap, fill_pit, Teleport_control_fu, pooleffects, u_locomotion, reset_utrap } from './trap.js';
@@ -85,7 +85,7 @@ import { BOULDER, run_object_timers, requeue_level_timers, mksobj, AMULET_OF_YEN
 import { vision_reset, vision_recalc, Blind, cansee,
          recalc_block_point } from './vision.js';
 import { hide_monst, DEADMONSTER, ceiling_hider, wake_nearto } from './mon.js';
-import { maybe_set_terrain_effects, dmonsfree } from './mon.js';
+import{maybe_set_terrain_effects,dmonsfree}from'./mon.js';
 import { mflags2_of, M2_STALK, is_swimmer_flag, throws_rocks_flag,
          is_flyer_flag, mflags1_of, mflags3_of, M1_WALLWALK, M2_UNDEAD,
          M3_DISPLACES, humanoid, msound_of } from './monflags_data.js';
@@ -172,7 +172,7 @@ function bad_location(x, y, nlx, nly, nhx, nhy) {
 // rnd(79)/rn2(21); this port used to draw 200 rn1(1)/rn1(1) pairs instead).
 // The deterministic fallback ALSO always relocates via rloc() on its winning
 // square (C passes oneshot=TRUE unconditionally into put_lregion_here there).
-export async function place_hero_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rtype, placeHero = u_on_newpos, shownType = rtype) {
+export async function place_hero_lregion(lx,ly,hx,hy,nlx,nly,nhx,nhy,rtype,placeHero=u_on_newpos,shownType=rtype){
     if (!lx) { lx = 1; hx = COLNO - 1; ly = 0; hy = ROWNO - 1; }
     if (lx < 1) lx = 1;
     if (hx > COLNO - 1) hx = COLNO - 1;
@@ -190,7 +190,7 @@ export async function place_hero_lregion(lx, ly, hx, hy, nlx, nly, nhx, nhy, rty
                 await m_into_limbo(mtmp);
             }
         }
-        await placeHero(x, y);
+        await placeHero(x,y);
     };
 
     const oneshot = (lx === hx && ly === hy);
@@ -485,7 +485,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // bogus dnum n_dgns, a zeroed dungeons[] slot: num_dunlevs 0 clamps the level
     // to 0, ledger_no() is then 0 and the hero escapes.)
     const ndunlevs = dunlevs_in_dungeon(newlevel);
-    if (newlevel.dlevel > ndunlevs)
+    if(newlevel.dlevel>ndunlevs)
         newlevel.dlevel = ndunlevs;
 
     let up = depth_of_level(newlevel) < depth_of_level(u.uz);
@@ -577,9 +577,9 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
 
     if (newlevel.dnum === u.uz.dnum && newlevel.dlevel === u.uz.dlevel)
         return; // on_level(newlevel, &u.uz): nothing to do
-    const extensionFrom = { ...u.uz };
+    const extensionFrom={...u.uz};
     await extensionEvent('level_leave');
-    g.extensions.reflections = {};
+    g.extensions.reflections={};
 
     // C ref: do.c:1593-1595 — tethered movement makes level change while
     // trapped feasible: the buried ball comes up first, before the level is saved.
@@ -632,7 +632,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // vacated square is deferred (leftAt) until the departing screen is held.
     const { keepdogs } = await import('./dog.js');
     const leftAt = [];
-    if (!g.iflags.nofollowers)
+    if(!g.iflags.nofollowers)
         await keepdogs(false, leftAt);
     const kept = game.mydogs || (game.mydogs = []);
 
@@ -787,7 +787,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // C ref: do.c:1640 `cant_go_back = (newdungeon && In_endgame(newlevel))
     // || leaving_tutorial`; do.c:1663 then discard_migrations() drops every
     // monster/object still scheduled to migrate to a discarded level.
-    const left = g.level;
+    const left=g.level;
     const cant_go_back = (newdungeon && In_endgame(newlevel)) || leaving_tutorial;
     // C ref: do.c:1640-1661 — leaving the tutorial: the level being left is
     // freed rather than saved and every tutorial level file is deleted, so a
@@ -799,18 +799,18 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // C ref: do.c goto_level():1661-1664 — "mark #overview data for all dungeon
     // branches as uninteresting" when the levels are discarded.
     if (cant_go_back) {
-        free_luathemes(leaving_tutorial ? tut_themes : most_themes);
+        free_luathemes(leaving_tutorial?tut_themes:most_themes);
         const { remdun_mapseen } = await import('./dungeon.js');
         for (let l_idx = 0; l_idx < (g.n_dgns | 0); ++l_idx)
             if (!leaving_tutorial || l_idx === g.tutorial_dnum)
                 remdun_mapseen(l_idx);
         // C ref: do.c:1659-1662 — entering the endgame frees the level left,
         // unsaved, and deletes every level file.
-        if (!leaving_tutorial) {
+        if(!leaving_tutorial){
             await retainStashes();
-            g._level_store = {};
+            g._level_store={};
         }
-    } else mark_level_saved();
+    }else mark_level_saved();
     if (cant_go_back) await (await import('./dog.js')).discard_migrations();
     clear_regions();
     g.billobjs = []; // savelev(FREEING), not part of the destination level
@@ -938,7 +938,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         // wished-for portal comes before it; the hero comes out standing on it.
         let ttrap = null;
         for (const t of g.level?.traps ?? [])
-            if (t.ttyp === MAGIC_PORTAL) ttrap = t; // the newest
+            if(t.ttyp===MAGIC_PORTAL)ttrap=t; // the newest
 
         if (!ttrap) {
             // No portal here.  C only expects this after expulsion(TRUE) sealed
@@ -1282,7 +1282,7 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
     // listed by show_gamelog(), which filters LL_SPOILER not LL_DEBUG).
     // Without this the chronicle window showed only "entered the dungeon".
     if (firstVisit) {
-        const major = (In_endgame(u.uz) && !Is_astralevel(u.uz)) || In_quest(u.uz);
+        const major=(In_endgame(u.uz)&&!Is_astralevel(u.uz))||In_quest(u.uz);
         const { describe_level } = await import('./botl.js');
         const dloc = { buf: '' };
         describe_level(dloc, 2);
@@ -1343,9 +1343,9 @@ export async function goto_level(newlevel, at_stairs, falling, portal) {
         const { pickup_after_move } = await import('./cmd.js');
         await pickup_after_move(u.ux, u.uy);
     }
-    if (!g.program_state?.gameover)
-        await extensionEvent('level_travel', {
-            from:extensionFrom, to:{...u.uz,x:u.ux,y:u.uy}, new_level:firstVisit,
+    if(!g.program_state?.gameover)
+        await extensionEvent('level_travel',{
+            from:extensionFrom,to:{...u.uz,x:u.ux,y:u.uy},new_level:firstVisit,
         });
 }
 
@@ -1393,7 +1393,7 @@ async function getlev_restore(ledger) {
     if (!store) return; // level was never actually left (shouldn't happen)
     g.level = store.level;
     g.billobjs = store.billobjs || [];
-    g.stairs = store.stairs;
+    g.stairs=store.stairs;
     restore_level_chains(g.level);
     (await import('./restore.js')).rest_engravings_fixup(g.level.engravings);
     (await import('./light.js')).restore_light_sources_order();
@@ -1448,19 +1448,19 @@ async function getlev_restore(ledger) {
     // restobj() -> restmon() does the same to a corpse's or statue's stored pet,
     // whose hungrytime getlev() does not take back.
     // (keepdogs() took the steed along, so no stored level's list holds it.)
-    const chains = [g.level.objects, g.level.buriedobjlist, g.billobjs, ...g.level.monsters.map((m) => m.minvent)];
-    for (const o of contentsTree(chains.flat().filter(Boolean))) {
-        const edog = o.oextra?.omonst?.edog;
-        if (!edog) continue;
-        edog.droptime += elapsed;
-        edog.hungrytime += elapsed;
-        if (edog.apport <= 0) edog.apport = 1;
+    const chains=[g.level.objects,g.level.buriedobjlist,g.billobjs,...g.level.monsters.map((m)=>m.minvent)];
+    for(const o of contentsTree(chains.flat().filter(Boolean))){
+        const edog=o.oextra?.omonst?.edog;
+        if(!edog)continue;
+        edog.droptime+=elapsed;
+        edog.hungrytime+=elapsed;
+        if(edog.apport<=0)edog.apport=1;
     }
     for (const mtmp of g.level.monsters) {
         const edog = mtmp.edog;
         if (!edog || mtmp === g.u?.usteed) continue;
         edog.droptime = (edog.droptime | 0) + elapsed;
-        if (edog.apport <= 0) edog.apport = 1;
+        if(edog.apport<=0)edog.apport=1;
     }
 
     // C ref: restore.c:1181-1220 monster loop.  No monster is skipped (this is
@@ -1583,7 +1583,7 @@ export async function doup() {
 
     // C ref: do.c doup — must be standing on an up staircase.
     if (!stway || !stway.up) {
-        if (await extensionEvent('hero_climb', {at:{x:u.ux,y:u.uy}, level:extensionLevel()?.id ?? null}) === false) return 1;
+        if(await extensionEvent('hero_climb',{at:{x:u.ux,y:u.uy},level:extensionLevel()?.id??null})===false)return 1;
         await pline("You can't go up here.");
         return 0; // ECMD_OK
     }
@@ -1709,10 +1709,10 @@ export async function level_tele(readLevel, immediate = false) {
                 break;
             }
             if (buf == null || s === '\x1b') return; // cancelled
-            const protolev = wizard ? find_level_substr(s) : null;
-            if (protolev) {
-                newlevel = { ...protolev.dlevel };
-                newlev = depth_of_level(u.uz);
+            const protolev=wizard?find_level_substr(s):null;
+            if(protolev){
+                newlevel={...protolev.dlevel};
+                newlev=depth_of_level(u.uz);
                 force_dest = true;
                 break;
             }
@@ -3284,14 +3284,14 @@ export async function currentlevel_rewrite() {
 // text pointer to its buffer start; savestateinlock() copies the top line into
 // the ^P ring.
 export async function save_currentstate() {
-    if (!game.program_state?.something_worth_saving || game.program_state.in_checkpoint
-        || !mark_level_saved(true)) return;
+    if(!game.program_state?.something_worth_saving||game.program_state.in_checkpoint
+        ||!mark_level_saved(true))return;
     game.program_state.in_checkpoint = (game.program_state.in_checkpoint | 0) + 1;
-    try {
-        if (game.iflags?.purge_monsters) await dmonsfree();
+    try{
+        if(game.iflags?.purge_monsters)await dmonsfree();
         await (await import('./engrave.js')).save_engravings(WRITING);
         remember_topl();
-    } finally {
+    }finally{
         game.program_state.in_checkpoint -= 1;
     }
 }

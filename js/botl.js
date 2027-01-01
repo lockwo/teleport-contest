@@ -19,7 +19,7 @@
 
 import { Wounded_legs_hero, Deaf_hero, Stunned_hero, Levitation_hero, Flying_hero } from './youprop.js';
 import { game, hooks, svc_context_run, register_process_static } from './gstate.js';
-import { undo_roots, undo_vars } from './undo.js';
+import{undo_roots,undo_vars}from'./undo.js';
 import { Blind } from './vision.js';
 import {
     ANY_INT, ANY_UINT, ANY_LONG, ANY_ULONG, ANY_STR, ANY_MASK32,
@@ -53,7 +53,7 @@ import { helm_simple_name } from './do_wear.js';
 import { humanoid, mflags1_of, M1_FLY } from './monflags_data.js';
 import { sticks } from './monattk_data.js';
 import { endgamelevelname } from './dungeon.js';
-import { dungeon_display_name } from './extension-branch.js';
+import{dungeon_display_name}from'./extension-branch.js';
 import { depth, highc, upstart } from './hacklib.js';
 import { fuzzymatch, strstri } from './objnam.js';
 import { clr2colorname, query_color, query_attr } from './coloratt.js';
@@ -393,7 +393,7 @@ function In_tutorial(uz) {
 }
 function Is_knox(uz) { return !!Is_knox_level(uz); }
 // extensions/API.md "Branch name in game text": a replacement branch's displayName.
-function dname_of(uz) { return dungeon_display_name(game.dungeons[uz.dnum]); }
+function dname_of(uz){return dungeon_display_name(game.dungeons[uz.dnum]);}
 
 /* C reads gu.urole directly; the port's game.urole.rank is only the cached
    current title ({ m }, see exper.js update_rank), so the nine-entry rank
@@ -850,7 +850,7 @@ const INITBLSTATS_ROWS = [
     ['gold', ' %s', ANY_LONG, 40, -1, BL_GOLD],
     ['power', ' Pw:%s', ANY_INT, 10, BL_ENEMAX, BL_ENE],
     ['power-max', '(%s)', ANY_INT, 10, -1, BL_ENEMAX],
-    ['experience-level', ' Xp:%s', ANY_INT, 10, BL_XP, BL_XP],
+    ['experience-level',' Xp:%s',ANY_INT,10,BL_XP,BL_XP],
     ['armor-class', ' AC:%s', ANY_INT, 10, -1, BL_AC],
     ['HD', ' HD:%s', ANY_INT, 10, -1, BL_HD],
     ['time', ' T:%s', ANY_LONG, 30, -1, BL_TIME],
@@ -1121,7 +1121,7 @@ function engine_snapshot() {
     };
 }
 function engine_restore(sv) {
-    gb.blstats = sv.bl;
+    gb.blstats=sv.bl;
     gn.now_or_before_idx = sv.idx; gu.update_all = sv.ua;
     Object.assign(tty_hl, sv.hl);
     [_oldrndencode, _oldgoldsym] = sv.old;
@@ -1140,7 +1140,7 @@ export function status_hilite_poll(transient) {
     const saved = commit ? null : engine_snapshot();
     // The preview fills the copies. The untouched fields come back as the same
     // objects, so undo snapshots can share them.
-    if (saved) [gb.blstats, saved.bl] = [saved.bl, gb.blstats];
+    if(saved)[gb.blstats,saved.bl]=[saved.bl,gb.blstats];
     /* C ref: polyself.c set_uasmon() -> status_initialize(REASSESS_ONLY) sets
        gu.update_all, so the next bot() resends every field (HP last, which
        re-arms the hitpointbar's inverse attr on the title) */
@@ -1295,7 +1295,7 @@ export function bot_via_windowport() {
     gv.valset[BL_HUNGER] = true;
 
     /* Carrying capacity */
-    cap = game._curcap ?? near_capacity(); // what the last bot() saw
+    cap=game._curcap??near_capacity(); // what the last bot() saw
     gb.blstats[idx][BL_CAP].a.a_int = cap;
     gb.blstats[idx][BL_CAP].val = (cap > UNENCUMBERED) ? enc_stat[cap] : '';
     gv.valset[BL_CAP] = true;
@@ -1900,17 +1900,17 @@ export function bl_idx_to_fldname(idx) {
 function has_hilite(i) { return !!gb.blstats[0][i]?.thresholds; }
 function Is_Temp_Hilite(rule) { return !!rule && rule.behavior === BL_TH_UPDOWN; }
 
-export function tempHL(saved, moves) {
-    const [b] = gb.blstats;
-    if (!saved) return game.iflags.hilite_delta && b.flatMap(({hilite_rule: r, time, chg}, i) =>
-        Is_Temp_Hilite(r) && r.fldname ? [[i, r.rel, time, chg]] : []);
+export function tempHL(saved,moves){
+    const[b]=gb.blstats;
+    if(!saved)return game.iflags.hilite_delta&&b.flatMap(({hilite_rule:r,time,chg},i)=>
+        Is_Temp_Hilite(r)&&r.fldname?[[i,r.rel,time,chg]]:[]);
     // The launch rc has already rebuilt the rule lists. Last matching rule wins.
-    gb.bl_hilite_moves = moves;
-    for (const [i, rel, time, chg] of saved)
-        for (let r = b[i].thresholds; r; r = r.next)
-            if (Is_Temp_Hilite(r) && r.rel === rel) {
-                for (const s of gb.blstats) Object.assign(s[i], {hilite_rule: r, time, chg});
-                tty_hl_update(i, null, 0, tty_hl.hpbar_percent, r.coloridx, null);
+    gb.bl_hilite_moves=moves;
+    for(const[i,rel,time,chg]of saved)
+        for(let r=b[i].thresholds;r;r=r.next)
+            if(Is_Temp_Hilite(r)&&r.rel===rel){
+                for(const s of gb.blstats)Object.assign(s[i],{hilite_rule:r,time,chg});
+                tty_hl_update(i,null,0,tty_hl.hpbar_percent,r.coloridx,null);
             }
 }
 
@@ -2012,7 +2012,7 @@ export function status_eval_next_unhilite() {
 /* C ref: botl.c:2321 — called by options handling when 'statushilites' changes. */
 export function reset_status_hilites() {
     /* only disp.botlx: the status keeps its old highlights until bot() runs */
-    if (game.u) status_hold('hl', status_hilite_poll(null));
+    if(game.u)status_hold('hl',status_hilite_poll(null));
     if (game.iflags?.hilite_delta) {
         for (let i = 0; i < MAXBLSTATS; ++i)
             if (gb.blstats[0][i]) gb.blstats[0][i].time = gb.blstats[1][i].time = 0;
@@ -2435,9 +2435,9 @@ register_process_static(() => {
     });
 });
 // status_hilite_str is gathered and freed inside one command, so undo never meets it.
-undo_roots(gb, gn, gv, gu, gc, condtests, cache_avail, cache_reslt, tty_hl);
-undo_vars(() => [cache_nomovemsg, cache_multi_reason, _oldrndencode, _oldgoldsym],
-          (v) => [cache_nomovemsg, cache_multi_reason, _oldrndencode, _oldgoldsym] = v);
+undo_roots(gb,gn,gv,gu,gc,condtests,cache_avail,cache_reslt,tty_hl);
+undo_vars(()=>[cache_nomovemsg,cache_multi_reason,_oldrndencode,_oldgoldsym],
+          (v)=>[cache_nomovemsg,cache_multi_reason,_oldrndencode,_oldgoldsym]=v);
 
 /* C ref: botl.c:3417 */
 export function status_hilite_linestr_add(fld, hl, mask, str) {
@@ -3455,8 +3455,8 @@ export async function status_hilite_menu() {
             any.a_void = fld + 1;
             /* botl.c:4542 (b08c4f92b) */
             buf = padr(initblstats[i].fldname, 18);
-            buf = game.iflags.menu_tab_sep ? initblstats[i].fldname + '\t' : buf + ' ';
-            if (count) buf += `(${count} defined)`;
+            buf=game.iflags.menu_tab_sep?initblstats[i].fldname+'\t':buf+' ';
+            if(count)buf+=`(${count} defined)`;
             add_menu(tmpwin, nul_glyphinfo, any, 0, 0, ATR_NONE,
                      clr, buf, MENU_ITEMFLAGS_NONE);
         }

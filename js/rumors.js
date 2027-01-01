@@ -10,7 +10,7 @@
 import { game } from './gstate.js';
 import { rn2, rnd } from './rng.js';
 import { update_topl } from './display.js';
-import { Deaf_hero } from './display.js';
+import{Deaf_hero}from'./display.js';
 import { ORACLES_B64 } from './oracles_data.js';
 import { outrumor, BY_ORACLE } from './engrave.js';
 
@@ -62,13 +62,13 @@ function dlb_fgets(data, pos, max) {
 // game so it survives a real process boundary and resets for a new game.
 function init_oracles() {
     if (game.oracles) return game.oracles;
-    const loc = oracle_offsets();
-    return (game.oracles = { cnt: loc.length, loc });
+    const loc=oracle_offsets();
+    return(game.oracles={cnt:loc.length,loc});
 }
 
 // C ref: rumors.c:577 init_oracles(fp): skip the "don't edit" comment, read
 // the count, then that many "%5lx" offsets, the file's oracularities in order.
-export function oracle_offsets() {
+export function oracle_offsets(){
     let { next } = dlb_fgets(ORACLES_DATA, 0, BUFSZ);       /* comment */
     let line;
     ({ line, next } = dlb_fgets(ORACLES_DATA, next, BUFSZ));
@@ -125,7 +125,7 @@ async function oracle_says(truth) {
     const adverb = !rn2(4) ? 'offhandedly '
                  : (!rn2(3) ? 'casually '
                             : (rn2(2) ? 'nonchalantly ' : ''));
-    await update_topl(`True to her word, the Oracle ${adverb}${Deaf_hero() ? 'signs' : 'says'}: `);
+    await update_topl(`True to her word, the Oracle ${adverb}${Deaf_hero()?'signs':'says'}: `);
     await update_topl(`"${line}"`);
 }
 
@@ -155,7 +155,7 @@ export async function doconsult(oracl) {
         return ECMD_OK;
     }
 
-    const o = game.oracles ?? {}; // no count until the first outoracle() loads the table
+    const o=game.oracles??{}; // no count until the first outoracle() loads the table
     const c = await ynq(`"Wilt thou settle for a minor consultation?" (${
         minor_cost} ${currency(minor_cost)})`);
     if (c === 'y') {
@@ -691,7 +691,7 @@ function unpadline_r(line) {
 }
 
 // C ref: const.js LOW_PM (0) and NUMMONS; the loop names native species only.
-import { NUMMONS } from './disprng.js';
+import{NUMMONS}from'./disprng.js';
 const LOW_PM_R = 0;
 function NUMMONS_R() {
     return NUMMONS;

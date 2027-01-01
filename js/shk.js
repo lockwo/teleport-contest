@@ -16,7 +16,7 @@
 
 import { Invis } from './monmove.js'; /* youprop.h Invis: (HInvis || EInvis) && !BInvis */
 import { game, hooks, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
+import{undo_vars}from'./undo.js';
 import { s_suffix, depth as depth_of_level, strncmp, strncmpi, plur, upstart } from './hacklib.js';
 import { objects, base_oc_cost, base_oc_weight, weight, next_ident,
          mksobj, place_object, remove_object, dealloc_obj,
@@ -56,7 +56,7 @@ import { A_CHA, A_WIS, HUNGRY, SHOPBASE, ROOMOFFSET, NO_ROOM,
          W_SWAPWEP, W_QUIVER, OBJ_FREE, OBJ_FLOOR, OBJ_CONTAINED, OBJ_INVENT, OBJ_MINVENT, OBJ_BURIED, OBJ_ONBILL, OBJ_DELETED,
          CONTAINED_TOO, COST_UNBLSS, COST_UNCURS, G_GONE, MIGR_APPROX_XY } from './const.js';
 // The members of C's one rm.flags word, as keys (const.js clear_flags()).
-const FLAG_MEMBERS = {};
+const FLAG_MEMBERS={};
 clear_flags(FLAG_MEMBERS);
 
 // ── constants ────────────────────────────────────────────────────────────────
@@ -274,7 +274,7 @@ export function getprice(obj, shk_buying) {
 // C ref: u.ubirthday, assigned at game start; shk.c casts the saved
 // time_t to signed int before the remainder.
 function ubirthday() {
-    return game.ubirthday | 0;
+    return game.ubirthday|0;
 }
 
 // C ref: shk.c get_cost() — each worthless glass gem is priced as one of two
@@ -1309,7 +1309,7 @@ export async function pay_robbed_debt(shkp, ltmp, stashed_gold) {
             await pay(umoney, shkp);
             if (stashed_gold) await update_topl('But you have hidden gold!');
         }
-        if (umoney < Math.trunc(ltmp / 2) || (umoney < ltmp && stashed_gold))
+        if(umoney<Math.trunc(ltmp/2)||(umoney<ltmp&&stashed_gold))
             await update_topl(`Unfortunately, ${noit_mhe(shkp)} doesn't look satisfied.`);
         else
             await make_happy_shk(shkp, false);
@@ -1786,7 +1786,7 @@ export async function deserted_shop(enterstring) {
 // inside a shop.  pickmovetime is a C `static`, hence module-level here.
 let pickmovetime = 0;
 register_process_static(() => { pickmovetime = 0; });
-undo_vars(() => [pickmovetime], (v) => [pickmovetime] = v, 'pickmovetime');
+undo_vars(()=>[pickmovetime],(v)=>[pickmovetime]=v,'pickmovetime');
 export async function pick_pick(obj) {
     if (obj.unpaid || !is_pick(obj)) return;
     const shkp = shop_keeper((game.u?.ushops || [])[0]);
@@ -2242,7 +2242,7 @@ hooks.gem_learned = gem_learned; /* o_init.js discover_object() cannot import sh
 // C ref: shk.c alter_cost(obj, amt):3237 — an item got more valuable; raise its
 // bill entry.  amt 0 = reprice, amt < 0 = force abs(amt) even if lower.
 export function alter_cost(obj, amt) {
-    for (let shkp = next_shkp(fmon()[0], true); shkp; shkp = next_shkp(nmon(shkp), true)) {
+    for(let shkp=next_shkp(fmon()[0],true);shkp;shkp=next_shkp(nmon(shkp),true)){
         const bp = onbill(obj, shkp);
         if (bp) {
             const new_price = !amt ? get_cost(obj, shkp) : (amt < 0) ? -amt : amt;
@@ -2307,12 +2307,11 @@ function append_honorific() {
     // C ref: shk.c append_honorific() — vampire forms are "dark lord/lady", a
     // polymorphed hero is an elf by form (maybe_polyd), a non-human form is a
     // "creature".
-    const polyd = !!game.u?.Upolyd;
-    const form = polyd ? youmonst_data() : null;
-    if (polyd && is_vampire(form)) result += game.flags?.female ? ' dark lady' : ' dark lord';
-    else if (polyd ? is_elf_flag(form) : (game.urace?.mnum ?? 0) === PM_ELF_RACE)
+    const form=youmonst_data();
+    if(is_vampire(form))result+=game.flags?.female?' dark lady':' dark lord';
+    else if(game.u?.Upolyd?is_elf_flag(form):(game.urace?.mnum??0)===PM_ELF_RACE)
         result += game.flags?.female ? ' hiril' : ' hir';
-    else result += (polyd && !is_human_flag(form)) ? ' creature' : game.flags?.female ? ' lady' : ' sir';
+    else result+=!is_human_flag(form)?' creature':game.flags?.female?' lady':' sir';
     return result;
 }
 
@@ -2597,7 +2596,7 @@ export async function stolen_value(obj, x, y, peaceful, silent) {
             value += get_pricing_units(obj) * get_cost(obj, shkp);
 
         if (Has_contents(obj)) {
-            const ininv = obj.where === OBJ_INVENT;
+            const ininv=obj.where===OBJ_INVENT;
 
             value += stolen_container(obj, shkp, 0, ininv);
             if (!ininv) gvalue += contained_gold(obj, true);
@@ -2940,7 +2939,7 @@ export async function sellobj(obj, x, y) {
                 ? (only_partially_your_contents
                     ? ((yourc === 1) ? ' and item inside' : ' and items inside')
                     : and_its_contents)
-                : ''}.  Sell ${one ? 'it' : 'them'}?`;
+                :''}.  Sell ${one?'it':'them'}?`;
             record_price_quote(obj.otyp, Math.trunc(offer / (obj.quan || 1)), false);
             /* C ref: shk.c sellobj() safe_qbuf(qbuf, qbuf, qsfx, obj, xname,
                simpleonames, one ? "that" : "those") */
@@ -3109,7 +3108,7 @@ export function add_damage(x, y, cost) {
     const tmp_dam = {
         when: game.moves, place: { x, y }, cost,
         typ: loc?.typ ?? 0, flags: loc?.flags ?? 0,
-        old: { ...loc }, /* C's typ + rm.flags word, every member of it (Livesnap 9.8) */
+        old:{...loc}, /* C's typ + rm.flags word, every member of it (Livesnap 9.8) */
         next: game.level?.damagelist || null,
     };
     if (game.level) game.level.damagelist = tmp_dam;
@@ -3393,9 +3392,9 @@ export async function repair_damage(shkp, tmp_dam, catchup) {
        (here the members of its copy of the square) */
     if (loc) {
         loc.typ = tmp_dam.typ;
-        loc.flags = 0;
+        loc.flags=0;
         if (IS_DOOR(tmp_dam.typ)) loc.doormask = D_CLOSED; /* arbitrary */
-        else for (const k in FLAG_MEMBERS) loc[k] = tmp_dam.old[k] ?? 0;
+        else for(const k in FLAG_MEMBERS)loc[k]=tmp_dam.old[k]??0;
     }
 
     if (litter_getpos(litter, x, y, shkp))
@@ -3682,7 +3681,7 @@ export async function pay_for_damage(dmgstr, cant_mollify) {
     if (Invis()) await update_topl(`Your invisibility does not fool ${shkname(shkp)}!`);
     const { y_n } = await import('./display.js');
     const qbuf = `${!animal ? cad(true) : ''}You did ${cost_of_damage} ${
-        currency(cost_of_damage)} worth of damage!${!animal ? '"' : ''}  Pay?`;
+        currency(cost_of_damage)} worth of damage!${!animal?'"':''}  Pay?`;
     if (await y_n(qbuf) !== 'n') {
         const was_seen = await canseemon(shkp);
         const was_outside = !inhishop(shkp);
@@ -4044,7 +4043,7 @@ export async function costly_gold(x, y, amount, silent) {
 export function shk_blocking_door(x, y) {
     const roomno = in_rooms(x, y, SHOPBASE)[0] ?? 0;
 
-    if (!IS_SHOP(roomno - ROOMOFFSET)) return null;
+    if(!IS_SHOP(roomno-ROOMOFFSET))return null;
     if (!IS_DOOR(game.level?.at(x, y)?.typ ?? 0)) return null;
     if (roomno !== (game.u?.ushops || [])[0]) return null;
 
@@ -4059,7 +4058,7 @@ export function shk_blocking_door(x, y) {
         return shkp;
     return null;
 }
-export const blocks_way = (shkp) => `${Shknam(shkp)}${Invis() ? ' senses your motion and' : ''} blocks your way!`;
+export const blocks_way=(shkp)=>`${Shknam(shkp)}${Invis()?' senses your motion and':''} blocks your way!`;
 export async function block_door_feedback(shkp) {
     await update_topl(blocks_way(shkp));
 }
@@ -4082,7 +4081,7 @@ export function shk_blocking_entry(x, y) {
         return null;
 
     const roomno = in_rooms(x, y, SHOPBASE)[0] ?? 0;
-    if (!IS_SHOP(roomno - ROOMOFFSET)) return null;
+    if(!IS_SHOP(roomno-ROOMOFFSET))return null;
     const shkp = shop_keeper(roomno);
     if (!shkp || !inhishop(shkp)) return null;
 

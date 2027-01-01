@@ -21,13 +21,13 @@ import { Blindfolded_hero, Blindfolded_only_hero } from './youprop.js';
 
 import { dxdy_to_dist_descr } from './getpos.js';
 import { game, register_process_static } from './gstate.js';
-import { branchState, dungeon_display_name, sokoName } from './extension-branch.js';
+import{branchState,dungeon_display_name,sokoName}from'./extension-branch.js';
 import { s_suffix, just_an, strcmpi, plur, highc, upstart } from './hacklib.js';
 import { menuHeadAttr, menuHeadStyle } from './menuattr.js';
 import { roles, align_gname, align_str } from './role.js';
 import {
     A_STR, A_INT, A_WIS, A_DEX, A_CON, A_CHA,
-    W_SWAPWEP, W_ART, W_ARTI,
+    W_SWAPWEP,W_ART,W_ARTI,
     A_LAWFUL, A_NEUTRAL, A_CHAOTIC,
     ROLE_MALE, ROLE_FEMALE, ROLE_GENDMASK,
     G_GONE, G_GENOD, G_EXTINCT,
@@ -121,17 +121,17 @@ const BLND_RES_PROP = 38; // prop.h BLND_RES
 // HALLUC_RES is the prototypical case: SILVER_SABER has no oc_oprop at all.
 // An item without own powers gives the property when it fills exactly the slots in E<Prop>.
 function what_gives(propidx) {
-    const wornmask = W_GIVES_PROP | W_ART | W_ARTI | (game.u.twoweap ? W_SWAPWEP : 0);
-    const wornbits = worn_extrinsic(propidx) & wornmask;
+    const wornmask=W_GIVES_PROP|W_ART|W_ARTI|(game.u.twoweap?W_SWAPWEP:0);
+    const wornbits=worn_extrinsic(propidx)&wornmask;
     const dtyp = propToAdtyp()[propidx];
     const spfx = propToSpfx()[propidx];
     for (const o of (game.invent || [])) {
-        if (!o.oartifact || (propidx === 32 /*WARN_OF_MON*/ && !game.context.warntype?.obj)) {
-            if (wornbits && wornbits === (o.owornmask & wornmask)) return o;
+        if(!o.oartifact||(propidx===32 /*WARN_OF_MON*/ &&!game.context.warntype?.obj)){
+            if(wornbits&&wornbits===(o.owornmask&wornmask))return o;
             continue;
         }
         const art = get_artifact(o);
-        const worn = o.owornmask & ~(W_ART | W_ARTI);
+        const worn=o.owornmask&~(W_ART|W_ARTI);
         if (art === artilist[ART_NONARTIFACT]) continue;
         if (dtyp && (art.cary.adtyp === dtyp
                      || (art.defn.adtyp === dtyp && worn))) return o;
@@ -149,7 +149,7 @@ function what_gives(propidx) {
 function has_extrinsic(propidx) {
     /* the E<Prop> word, not a scan of the worn items: nhl_gamestate() leaves a
        hero wearing gear whose extrinsics were wiped on tutorial exit */
-    return !!worn_extrinsic(propidx);
+    return!!worn_extrinsic(propidx);
 }
 // C ref: prop.h <Prop> == E<Prop> || H<Prop>.  hkey names the u.uprops mirror
 // this port stores the intrinsic under (several modules write game.u[hkey]
@@ -386,7 +386,7 @@ export function vanquished_ntypes() {
     const mv = game.mvitals;
     if (!mv) return 0;
     let n = 0;
-    for (let i = LOW_PM; i < NUMMONS; i++) if (mv[i]?.died) n++;
+    for(let i=LOW_PM;i<NUMMONS;i++)if(mv[i]?.died)n++;
     return n;
 }
 export function anyVanquished() { return vanquished_ntypes() > 0; }
@@ -529,13 +529,13 @@ export function record_achievement(achidx) {
         const ach = game.context?.achieveo || {};
         const otyp = (achidx === 11) ? ach.soko_prize_otyp : ach.mines_prize_otyp;
 
-        if (achidx === 11 && game.extensions.branch)
-            livelog_printf(entry[0], `acquired the ${OBJECTS[otyp]?.name} of ${sokoName()}`);
+        if(achidx===11&&game.extensions.branch)
+            livelog_printf(entry[0],`acquired the ${OBJECTS[otyp]?.name} of ${sokoName()}`);
         else
             livelog_printf(entry[0], `${entry[1]} ${OBJECTS[otyp]?.name}`);
         return;
     }
-    livelog_printf(entry[0], achidx === 21 ? `entered ${sokoName()}` : entry[1]);
+    livelog_printf(entry[0],achidx===21?`entered ${sokoName()}`:entry[1]);
 }
 
 // C ref: insight.c:2504 achieve_rank(rank) — the rank index encoded as an
@@ -601,7 +601,7 @@ async function render_conduct_menu(lines, footer = '--More--') {
     const textCol = offx + 1;
     // tty_clear_nhwindow(WIN_MESSAGE) leaves an acknowledged prompt alone
     // when display_nhwindow_message() has already marked the window empty.
-    if (game._toplinStale !== game._pending_message)
+    if(game._toplinStale!==game._pending_message)
         for (let c = 0; c < cols; c++) disp.setCell(c, 0, ' ', NO_COLOR, 0);
     const moreRow = lines.length;
     if (offx > 0) note_corner_window(offx - 1, moreRow);
@@ -1089,7 +1089,7 @@ const PROPKEY = {
     [FREE_ACTION]: 'Free_action', [FIXED_ABIL]: 'Fixed_abil',
     [LIFESAVED]: 'Lifesaved',
 };
-export { PROPKEY };
+export{PROPKEY};
 // Properties whose intrinsic word js/timeout.js, js/eat.js and #wizintrinsic
 // store under a spelling other than the youprop.h macro name above.
 const PROPALIAS = {
@@ -1536,7 +1536,7 @@ export function background_enlightenment(_unused_mode, final) {
         /* this gives away the fact that the knox branch is only 1 level */
         buf = `on the ${game.dungeons?.[u.uz?.dnum ?? 0]?.dname} level`;
     } else {
-        let dgnbuf = dungeon_display_name(game.dungeons[u.uz.dnum]);
+        let dgnbuf=dungeon_display_name(game.dungeons[u.uz.dnum]);
         if (/^the /i.test(dgnbuf))
             dgnbuf = lowc(dgnbuf.charAt(0)) + dgnbuf.slice(1);
         tmpbuf = `level ${In_quest(u.uz) ? (u.uz?.dlevel | 0) : depth(u.uz)}`;
@@ -1861,7 +1861,7 @@ export function status_enlightenment(mode, final) {
         buf = `walking on ${
             is_pool(u.ux, u.uy) ? 'water'
             : is_lava(u.ux, u.uy) ? 'lava'
-              : surface(u.ux, u.uy)}`; /* catchall; shouldn't happen */
+              :surface(u.ux,u.uy)}`; /* catchall; shouldn't happen */
         you_are(buf, from_what_p(WWALKING), final);
     }
     if (u.Upolyd && (u.uundetected || U_AP_TYPE() !== M_AP_NOTHING))
@@ -3008,7 +3008,7 @@ export function show_conduct(final) {
     // Only report the rules and voluntary conducts once the branch was entered.
     if (sokoban_in_play()) {
         let presentverb = 'have violated', pastverb = 'violated';
-        const def = game.extensions.branch?.definition;
+        const def=game.extensions.branch?.definition;
 
         if (!uc.sokocheat) {
             presentverb = 'have not violated';
@@ -3018,16 +3018,16 @@ export function show_conduct(final) {
             buf = ' the special Sokoban rules ';
             buf += N_times(uc.sokocheat);
         }
-        if (def?.rulesName) buf = buf.replace(/(of the )?special Sokoban/, () => def.rulesName);
+        if(def?.rulesName)buf=buf.replace(/(of the )?special Sokoban/,()=>def.rulesName);
         enl_msg(You_, presentverb, pastverb, buf, '', final);
-        for (const conduct of def?.conducts || [])
-            if (branchState(conduct.state) !== true)
-                you_have_been(conduct.text, final);
+        for(const conduct of def?.conducts||[])
+            if(branchState(conduct.state)!==true)
+                you_have_been(conduct.text,final);
     }
 
     /* UNDO.md "Undo conduct": conduct.reserved1 counts uses of undo */
-    if (uc.reserved1)
-        you_have_X(`used undo ${N_times(uc.reserved1)}`, final);
+    if(uc.reserved1)
+        you_have_X(`used undo ${N_times(uc.reserved1)}`,final);
 
     show_achievements(final);
 
@@ -3102,10 +3102,10 @@ export function show_achievements(final) {
             you_have_X('read from a Discworld novel', final);
             break;
         case ACH_SOKO:
-            you_have_X(`entered ${sokoName()}`, final);
+            you_have_X(`entered ${sokoName()}`,final);
             break;
         case ACH_SOKO_PRIZE: /* hard to reach guaranteed bag or amulet */
-            you_have_X(`completed ${sokoName()}`, final);
+            you_have_X(`completed ${sokoName()}`,final);
             break;
         case ACH_MINE_PRIZE: /* hidden guaranteed luckstone */
             you_have_X('completed the Gnomish Mines', final);
@@ -3557,7 +3557,7 @@ function menu_headings_attr() {
 async function yn_function(query, resp, def, addcmdq) {
     const { yn_function: ynf } = await import('./extcmd-handlers.js');
     // Both multi-species disclosure prompts accept ESC past the visible choices.
-    if (resp === ynaqchars) resp += '\x1b\x1b';
+    if(resp===ynaqchars)resp+='\x1b\x1b';
     return ynf(query, resp, def, addcmdq);
 }
 
@@ -3718,7 +3718,7 @@ export async function doborn() {
         `${String(died).padStart(4)} ${String(born).padStart(4)} ${ch} ${
             String(name).padEnd(30)}`;
     let i;
-    let nborn = 0, ndied = 0;
+    let nborn=0,ndied=0;
     const datawin = [];
     let buf;
 
@@ -3733,13 +3733,13 @@ export async function doborn() {
                           : ' ',
                       monster_by_pmidx(i)?.name || '');
             putstr(datawin, 0, buf);
-            nborn += mv.born | 0;
-            ndied += mv.died | 0;
+            nborn+=mv.born|0;
+            ndied+=mv.died|0;
         }
     }
 
     putstr(datawin, 0, '');
-    putstr(datawin, 0, fmt(ndied, nborn, ' ', ''));
+    putstr(datawin,0,fmt(ndied,nborn,' ',''));
     const { display_text_window } = await import('./pager.js');
     await display_text_window(datawin);
 

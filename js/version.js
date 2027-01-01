@@ -14,15 +14,15 @@ export const TELEPORT_BUILD_DATE = '2026-04-18';
 // putstr() breaks lines wider than the screen (pager.js tty_putstr_text).
 export async function doextversion() {
     /* this build has no git info, which C would put on its own line */
-    const lines = [getversionstring()];
-    const { modules } = game.extensions;
-    if (modules.length)
-        lines.push('Extensions: ' + modules.map(m => `${m.name} ${m.version}`).join(', '));
-    const info = [], rtcontext = { value: 0 };
+    const lines=[getversionstring()];
+    const{modules}=game.extensions;
+    if(modules.length)
+        lines.push('Extensions: '+modules.map(m=>`${m.name} ${m.version}`).join(', '));
+    const info=[],rtcontext={value:0};
     /* an outdented header gets the separator the skipped blank line would
        have been, and the first one ends the indented prolog */
-    for (let line; (line = do_runtime_info(rtcontext)) != null; )
-        if (line) info.push(...(line[0] === ' ' ? [] : ['']), insert_rtoption(line));
+    for(let line;(line=do_runtime_info(rtcontext))!=null;)
+        if(line)info.push(...(line[0]===' '?[]:['']),insert_rtoption(line));
     lines.push(...info.slice(info.indexOf('')));
     const { display_text_window } = await import('./pager.js');
     await display_text_window(lines);
@@ -77,8 +77,8 @@ const SFCTOOL_BIT = 0x40000000;
 const regex_id = 'posixregex';
 /* src/nhlua.c get_lua_version(): gl.lua_ver comes from LUA_RELEASE with the
    "Lua" prefix stripped, gl.lua_copyright is LUA_COPYRIGHT verbatim. */
-export const LUA_VER = '5.5.1';
-const LUA_COPYRIGHT = 'Lua 5.5.1  Copyright (C) 1994-2026 Lua.org, PUC-Rio';
+export const LUA_VER='5.5.1';
+const LUA_COPYRIGHT='Lua 5.5.1  Copyright (C) 1994-2026 Lua.org, PUC-Rio';
 /* sys/unix/unixmain.c sets gh.hname from argv[0]; the recorder invokes the
    binary as "nethack" (js/topten.js already assumes the same fallback). */
 const HNAME_DEFAULT = 'nethack';
@@ -241,9 +241,9 @@ export async function early_version_info(pastebuf) {
 // gl.lua_ver/gl.lua_copyright from the compiled-in Lua headers.
 const rt_opts = [
     { token: ':PATMATCH:', value: () => regex_id },
-    { token: ':LUAVERSION:', value: () => LUA_VER },
+    {token:':LUAVERSION:',value:()=>LUA_VER},
     { token: ':LUACOPYRIGHT:',
-    value: () => LUA_COPYRIGHT },
+    value:()=>LUA_COPYRIGHT},
 ];
 
 // C ref: version.c:339 insert_rtoption(buf) — substitute every ":TOKEN:" on the
@@ -253,7 +253,7 @@ export function insert_rtoption(buf) {
 
     // version.c:343: the first long version display caches gl.lua_ver
     // (nhlua.c get_lua_version()); it is not saved (decl.h gl).
-    game.lua_ver ||= LUA_VER;
+    game.lua_ver||=LUA_VER;
 
     for (i = 0; i < rt_opts.length; ++i) {
         const val = rt_opts[i].value();

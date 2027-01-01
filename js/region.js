@@ -427,7 +427,7 @@ export function create_gas_cloud_selection(sel, damage) {
     // make_gas_cloud() tail; the "enveloped in steam" line is gated on
     // !in_mklev, and this form is only reachable from mklev.
     cloud.herosFault = !game.in_mklev && !game.context?.mon_moving;
-    mark_gas_cloud(cloud, damage);
+    mark_gas_cloud(cloud,damage);
     add_region_nodisplay(cloud);
     return cloud;
 }
@@ -435,7 +435,7 @@ export function create_gas_cloud_selection(sel, damage) {
 // C ref: region.c make_gas_cloud() — what makes a region a gas cloud: its
 // inside/expire callbacks, its damage and the glyph that damage selects.
 // Also livesnap.js's rebuild of a saved cloud.
-export function mark_gas_cloud(cloud, damage) {
+export function mark_gas_cloud(cloud,damage){
     cloud.insideF = INSIDE_GAS_CLOUD;
     cloud.expireF = EXPIRE_GAS_CLOUD;
     cloud.arg = damage;
@@ -938,7 +938,7 @@ export async function enter_force_field(p1, p2) {
         if (!Blind())
             await update_topl(`You bump into ${
                 Hallucination() ? 'an invisible tree'
-                                : 'some kind of invisible wall'}.  Ouch!`);
+                                :'some kind of invisible wall'}.  Ouch!`);
         else
             await update_topl('Ouch!');
     } else {

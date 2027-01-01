@@ -45,7 +45,7 @@ import {
 import { NO_COLOR } from './terminal.js';
 import { selection_new, selection_setpoint, selection_getpoint } from './selvar.js';
 import { newsym, wall_angle, show_glyph_cell } from './display.js';
-import { curs_map } from './display.js';
+import{curs_map}from'./display.js';
 import { cansee } from './vision.js';
 import { invocation_pos } from './trap.js';
 
@@ -370,11 +370,11 @@ export function known_vibrating_square_at(x, y) {
 // the symbol tests of its DOOR, EXPLORE and INTERESTING arms.  EXPLORE's
 // unexplored-neighbour test and INTERESTING's known_vibrating_square_at()
 // are the caller's.
-export function gloc_is_door(sym) {
-    return sym === S_ndoor || is_cmap_door(sym) || is_cmap_drawbridge(sym);
+export function gloc_is_door(sym){
+    return sym===S_ndoor||is_cmap_door(sym)||is_cmap_drawbridge(sym);
 }
 export function gloc_cmap_class(sym) {
-    const door = gloc_is_door(sym);
+    const door=gloc_is_door(sym);
     return {
         door,
         explore: door || is_cmap_room(sym) || is_cmap_corr(sym),
@@ -494,7 +494,7 @@ export async function auto_describe(cx, cy) {
                  ? ' (invalid target)' : ''}`
             + `${(iflags_().getloc_travelmode && !(await is_valid_travelpt_(cx, cy)))
                  ? ' (no travel path)' : ''}`);
-        curs_map(cx, cy);
+        curs_map(cx,cy);
         await flush_screen_(0);
     }
 }

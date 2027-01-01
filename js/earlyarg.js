@@ -483,7 +483,7 @@ export async function argcheck(argc, argv, e_arg) {
 
             if (extended_opt) {
                 const ext = extended_opt.slice(1);   /* extended_opt++ */
-                if (match_optname(ext, 'copy', 4, false)) {
+                if(match_optname(ext,'copy',4,false)){
                     insert_into_pastebuf = true;
                 } else if (match_optname(ext, 'dump', 4, false)) {
                     /* version number plus enabled features and sanity values */

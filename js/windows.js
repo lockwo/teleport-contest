@@ -28,9 +28,9 @@ function render_attr(attr) {
 // State of an options.c handler (doset.js runOptionsHandler) that drives menus: its
 // parent menu's docrt() left the status window blank and no bot() repaints it
 // until a message does.  Inactive for every other caller.
-export const menu_ctx = {
-    active: false,
-    get blankStatus() { return !!game._statusClsBlank; },
+export const menu_ctx={
+    active:false,
+    get blankStatus(){return!!game._statusClsBlank;},
 };
 
 export function create_nhwindow(type) { return { type, items: [], query: '', lines: [] }; }
@@ -50,7 +50,7 @@ export function add_menu_heading(win, str) {
 }
 export function end_menu(win, query) { win.query = query; }
 // C ref: wintty.c tty_putstr() stores the attribute in front of a text line.
-export function putstr(win, attr, str) { win.lines.push({ text: str, attr }); }
+export function putstr(win,attr,str){win.lines.push({text:str,attr});}
 
 // C ref: windows.c select_menu() holds gb.bot_disabled across the selection AND
 // the dismissal's docrt()+flush_screen(1).  Returns the pick count (-1 on ESC);

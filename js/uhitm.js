@@ -21,8 +21,8 @@ import { makeplural } from './plural.js';
 import { Fumbling_hero, Detect_monsters_hero, Stunned_hero, Stone_resistance_hero, Sick_resistance_hero, See_invisible_hero } from './youprop.js';
 import { ONAME, setONAME, db_under_typ } from './const.js';
 import { game, hooks, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
-import { extensionAttack, extensionMonsterEvent } from './extensions.js';
+import{undo_vars}from'./undo.js';
+import{extensionAttack,extensionMonsterEvent}from'./extensions.js';
 
 import { s_suffix, an, upstart, plur } from './hacklib.js';
 import { shkname, in_rooms } from './shkroom.js';
@@ -225,7 +225,7 @@ export async function do_attack(mtmp) {
             return false; // monster "evaded" -> caller swaps places
         }
     }
-    if (!await extensionAttack(mtmp, 'melee')) return true;
+    if(!await extensionAttack(mtmp,'melee'))return true;
 
     // Hostile / force-fight melee.  attack_checks() + hitum() are not yet
     // needed by any owned session; emit nothing and fall through so behaviour
@@ -396,7 +396,12 @@ async function that_is_a_mimic_message(mtmp) {
         // "Wait!  That's %s!" and creates no stand-in object (no next_ident draw).
         const { glyph_at } = await import('./detect.js');
         if (glyph_at(mtmp.mx, mtmp.my).kind !== 'object') {
-            fmtbuf = "Wait!  That's %s!";
+            // A hallucinating hero sees a random monster there, and C names it.
+            const{glyph_parts}=await import('./display.js');
+            const shown=glyph_parts(game.level.at(mtmp.mx,mtmp.my).disp_glyph);
+            fmtbuf=shown.kind==='monster'
+                ?`Wait!  That ${mon_pmname({data:monster_by_pmidx(shown.pm),female:mtmp.female})} is really %s!`
+                :"Wait!  That's %s!";
             return fmtbuf.replace('%s', mimic_reveal_what(mtmp));
         }
         // C: object_from_map(glyph_at(x, y)) names the DISPLAYED object glyph, which
@@ -407,7 +412,7 @@ async function that_is_a_mimic_message(mtmp) {
         const { obj: otmp, fakeobj } = object_from_map(dg, mtmp.mx, mtmp.my);
         const otmp_name = (otyp && otyp !== STRANGE_OBJECT
                            // a random object seen while hallucinating keeps its own glyph
-                           && !(otyp === mtmp.mappearance && mimic_disguise_collapses_to_strange(otyp)))
+                           &&!(otyp===mtmp.mappearance&&mimic_disguise_collapses_to_strange(otyp)))
             ? simpleonames(otmp) : 'strange object';
         const plural = is_plural(otmp);
         const verb = otense(otmp, 'are');
@@ -905,7 +910,7 @@ const P_DAGGER = 1, P_KNIFE = 2, P_AXE = 3, P_PICK_AXE = 4,
 // C ref: weapon.c objects[otyp].oc_wldam — large-monster damage die, used by
 // lock.c forcelock() (oc_wldam * 2) for the lock-forcing chance.  The
 // generated table covers every weapon; a module type reads its prototype's.
-export function oc_wldam(otyp) { return WEP_LDAM[otyp] ?? 0; }
+export function oc_wldam(otyp){return WEP_LDAM[otyp]??0;}
 
 
 // hitval() now lives in js/weapon.js (weapon.c:149) — complete, including
@@ -1030,7 +1035,7 @@ async function hitum(mon) {
 
     // ── first swing (uwep) ──
     const uattk = mattk_of(youmonst_data())[0];
-    let tmp = await find_roll_to_hit(mon, uattk.aatyp, game.uwep, true);
+    let tmp=await find_roll_to_hit(mon,uattk.aatyp,game.uwep,true);
     mon_maybe_unparalyze(mon);
     let dieroll = rnd(20);                     // uhitm.c:780
     // C ref: uhitm.c:781 `mhit = (tmp > dieroll || u.uswallow)` — a swallowed
@@ -1050,7 +1055,7 @@ async function hitum(mon) {
                      || (u.umortality | 0) > oldumort
                      || !malive || m_at(x, y) !== mon)) {
         game.twohits = 2;                      // second of 2 hits
-        tmp = await find_roll_to_hit(mon, uattk.aatyp, game.uswapwep, false);
+        tmp=await find_roll_to_hit(mon,uattk.aatyp,game.uswapwep,false);
         mon_maybe_unparalyze(mon);
         dieroll = rnd(20);                     // uhitm.c:804
         mhit = (tmp > dieroll || !!u.uswallow);
@@ -1170,7 +1175,7 @@ export async function missum(mon, mattk, wouldhavehit = false) {
 // lightning, only in the priest's own temple), and attacking a peaceful
 // priest/shopkeeper/watchman angers the watch.
 export async function hmon(mon, obj, thrown, dieroll) {
-    if ((thrown === HMON_THROWN || thrown === HMON_KICKED) && !await extensionAttack(mon, 'projectile')) return true;
+    if((thrown===HMON_THROWN||thrown===HMON_KICKED)&&!await extensionAttack(mon,'projectile'))return true;
     const nm = mon.data?.name;
     const anger_guards = !!mon.mpeaceful
         && (!!mon.ispriest || !!mon.isshk || nm === 'watchman' || nm === 'watch captain');
@@ -1233,7 +1238,7 @@ async function hmon_hitmon(mon, obj, thrown, dieroll) {
     await hmon_hitmon_do_hit(hmd, mon, obj);
     /* the helpers get obj by value; if one of them used it up (obfree() left
        it OBJ_DELETED, or OBJ_ONBILL when unpaid), drop ours */
-    if (obj?.where >= OBJ_ONBILL) obj = null;
+    if(obj?.where>=OBJ_ONBILL)obj=null;
     if (hmd.doreturn) return hmd.retval;
 
     if (hmd.dmg > 0) await hmon_hitmon_dmg_recalc(hmd, obj);
@@ -1253,7 +1258,7 @@ async function hmon_hitmon(mon, obj, thrown, dieroll) {
 
     if (hmd.jousting) {
         await hmon_hitmon_jousting(hmd, mon, obj);
-        if (obj?.where >= OBJ_ONBILL) obj = null; /* lance shattered */
+        if(obj?.where>=OBJ_ONBILL)obj=null; /* lance shattered */
     } else if (hmd.unarmed && hmd.dmg > 1 && !thrown && !obj && !Upolyd()) {
         await hmon_hitmon_stagger(hmd, mon, obj);
     } else if (!hmd.unarmed && hmd.dmg > 1 && !thrown && !Upolyd()
@@ -2092,7 +2097,7 @@ export async function killed(mon, opts) {
         }
         adjalign(mon.malign | 0);
     }
-    await extensionMonsterEvent('monster_killed', mon, { how: 'hero' });
+    await extensionMonsterEvent('monster_killed',mon,{how:'hero'});
 }
 
 // C ref: monsters.h LVL() mmove, keyed by pmidx.  mon.js owns the audited copy
@@ -2902,7 +2907,7 @@ export function dynamic_multi_reason(mon, verb, by_gaze) {
 // consumes nothing.
 let _cleave_clockwise = false;   /* C: uhitm.c hitum_cleave() `static boolean clockwise` */
 register_process_static(() => { _cleave_clockwise = false; });
-undo_vars(() => [_cleave_clockwise], (v) => [_cleave_clockwise] = v, 'cleave_clockwise');
+undo_vars(()=>[_cleave_clockwise],(v)=>[_cleave_clockwise]=v,'cleave_clockwise');
 export async function hitum_cleave(target, uattk) {
     const u = game.u;
     const x = u.ux, y = u.uy;

@@ -8,13 +8,13 @@
 
 import { has_ceiling as has_ceiling_dg } from './dungeon.js';
 import { game, hooks, register_process_static } from './gstate.js';
-import { undo_vars } from './undo.js';
+import{undo_vars}from'./undo.js';
 import { s_suffix, an } from './hacklib.js';
 import { The } from './objnam.js';
 import { rn2, rn1, rnd, d, rnl } from './rng.js';
 import { ROLE_TOURIST } from './role.js';
 import { NORMAL_SPEED, A_NEUTRAL, ROOM, is_pit, MAX_CARR_CAP, WT_HUMAN,
-    mon_offmap, MON_OFF_MAP_BITS,
+    mon_offmap,MON_OFF_MAP_BITS,
     W_ARM, W_ARMC, W_ARMH, W_ARMS, W_ARMG, W_ARMF, W_ARMU, I_SPECIAL,
     IS_DOOR, IS_POOL, IS_LAVA, WATER, Is_waterlevel,
     D_CLOSED, D_LOCKED, MM_APPARXY_BYYOU, Is_rogue_level,
@@ -27,7 +27,7 @@ import { dochugw, initMonMoveState, m_next2u, hideunder, hides_under_pm, mon_reg
 import { cansee, Blind, vision_recalc } from './vision.js';
 import { any_light_source } from './light.js';
 import { t_at } from './trap.js';
-import { Flying_fu, Levitation_fu } from './trap.js';
+import{Flying_fu,Levitation_fu}from'./trap.js';
 import { night, FULL_MOON } from './calendar.js';
 import { is_were_flag, is_human_flag, mflags1_of, mflags2_of, mflags3_of,
     M1_NOTAKE, M1_NOHANDS, M1_AMORPHOUS, M1_HIDE, M1_CLING, M1_FLY, M1_TPORT,
@@ -56,7 +56,7 @@ import { mhim, mhis, hcolor as hcolor_mon } from './do_name.js';
 // already import is reached with `await import()` inside the function body.
 import { isok } from './hacklib.js';
 import { NON_PM, LOW_PM, G_GENOD, MON_FLOOR, MON_OFFMAP, MON_DETACH, MON_LIMBO,
-    NONFLYER_VS_LIQUID, CANDROWN_VS_LIQUID,
+    NONFLYER_VS_LIQUID,CANDROWN_VS_LIQUID,
     MON_ENDGAME_FREE, MON_ENDGAME_MIGR, MON_OBLITERATE, STRAT_WAITMASK,
     W_SADDLE, DISMOUNT_FELL, MIGR_APPROX_XY, MIGR_RANDOM, POOL, MOAT, LAVAPOOL, LAVAWALL, FOUNTAIN,
     ACCESSIBLE, thats_enough_tries, ismnum, engulfing_u, Has_contents,
@@ -259,7 +259,7 @@ export function base_mmove(mon) {
 // C ref: monsters.h LVL() mmove — the SPECIES base speed, which is what
 // exper.c experience() reads (not the monster's adjusted movement).
 export function mmove_of(data) {
-    if (data?.mmove != null) return data.mmove;
+    if(data?.mmove!=null)return data.mmove;
     return MMOVE_BY_PMIDX[data?.pmidx] ?? PET_MMOVE_BY_PMIDX[data?.pmidx] ?? NORMAL_SPEED;
 }
 
@@ -743,25 +743,25 @@ export async function minliquid(mtmp) {
 // mon.c:5562,5606: check changed forms before the next monster movement pass.
 // Every C caller discards its result (and so the old form it compares), so
 // neither is kept here.
-export function maybe_set_terrain_effects(mon) {
-    const { mx, my, data } = mon;
-    if (!(is_pool(mx, my) || is_lava(mx, my) || Is_waterlevel(game.u?.uz)
-        || game.level?.at(mx, my)?.typ === FOUNTAIN)) return;
-    const steed_aloft = mon === game.u?.usteed && (Flying_fu() || Levitation_fu());
-    const above_water = (is_flyer_m(data) || is_floater(data)) && !steed_aloft;
+export function maybe_set_terrain_effects(mon){
+    const{mx,my,data}=mon;
+    if(!(is_pool(mx,my)||is_lava(mx,my)||Is_waterlevel(game.u?.uz)
+        ||game.level?.at(mx,my)?.typ===FOUNTAIN))return;
+    const steed_aloft=mon===game.u?.usteed&&(Flying_fu()||Levitation_fu());
+    const above_water=(is_flyer_m(data)||is_floater(data))&&!steed_aloft;
     // mon.c:5581-5591, hack.h:732-733 bits
-    mon.terrain_fallout |= (above_water ? 0 : NONFLYER_VS_LIQUID)
-        | (mflags1_of(data) & (M1_SWIM | M1_AMPHIBIOUS | M1_BREATHLESS) ? 0 : CANDROWN_VS_LIQUID);
-    game.level.pending_terrain_effects |= mon.terrain_fallout;
+    mon.terrain_fallout|=(above_water?0:NONFLYER_VS_LIQUID)
+        |(mflags1_of(data)&(M1_SWIM|M1_AMPHIBIOUS|M1_BREATHLESS)?0:CANDROWN_VS_LIQUID);
+    game.level.pending_terrain_effects|=mon.terrain_fallout;
 }
-hooks.maybe_set_terrain_effects = maybe_set_terrain_effects;
+hooks.maybe_set_terrain_effects=maybe_set_terrain_effects;
 
-export async function terrain_effects() {
+export async function terrain_effects(){
     for (const mon of fmonOrder()) {
-        if (mon.terrain_fallout && !DEADMONSTER(mon)) await minliquid(mon);
-        mon.terrain_fallout = false;
+        if(mon.terrain_fallout&&!DEADMONSTER(mon))await minliquid(mon);
+        mon.terrain_fallout=false;
     }
-    game.level.pending_terrain_effects = 0;
+    game.level.pending_terrain_effects=0;
 }
 
 /* guts of minliquid() */
@@ -1294,8 +1294,8 @@ export async function mon_break_armor(mon, polyspot) {
 // true if it still has movement points left after this action.
 async function movemon_singlemon(mtmp) {
     /* mon.c:1233-1251 (9f7a9d2c8): dead or off-map monsters bank no movement */
-    if (DEADMONSTER(mtmp) || !(mtmp.mx > 0) || mon_offmap(mtmp)) {
-        mtmp.movement = 0;
+    if(DEADMONSTER(mtmp)||!(mtmp.mx>0)||mon_offmap(mtmp)){
+        mtmp.movement=0;
         // A parked guard can still need to tear down the temporary corridor.
         if (mtmp.isgd && !mtmp.mx && !(mtmp.mstate & MON_MIGRATING)) {
             if ((game.moves || 0) > (mtmp.mlstmv || 0)) {
@@ -1629,7 +1629,7 @@ export function can_carry(mtmp, otmp) {
     const mdat = mtmp.data;
 
     if (notake(mdat)) return 0;
-    if (OBJECTS[otyp]?.fixed) return 0;
+    if(OBJECTS[otyp]?.fixed)return 0;
     if (!can_touch_safely(mtmp, otmp)) return 0;
 
     // C ref: mon.c can_carry — LARGEST_INT is 32767 (global.h), not INT_MAX, so a
@@ -2276,7 +2276,7 @@ export async function replmon(mtmp, mtmp2) {
 
     /* finish adding its replacement */
     if (mtmp !== game.u?.usteed) { /* don't place a steed onto the map */
-        mtmp2.mstate &= ~MON_OFF_MAP_BITS;
+        mtmp2.mstate&=~MON_OFF_MAP_BITS;
         const list = (game.level.monsters = game.level.monsters || []);
         if (!list.includes(mtmp2)) list.push(mtmp2);
     }
@@ -2373,7 +2373,7 @@ export function dealloc_monst(mon) {
 // 'mon' is leaving the level, either by migrating (relmon) or by dying
 // (m_detach).  Draws nothing itself; the unstuck() inside it can draw rnd(2).
 export async function mon_leaving_level(mon, defer_newsym = false) {
-    mon.terrain_fallout = false;
+    mon.terrain_fallout=false;
     const mx = mon.mx, my = mon.my;
     const onmap = (isok(mx, my) && m_at(mx, my) === mon);
 
@@ -2548,7 +2548,7 @@ export async function mongone(mdef) {
     await mdrop_special_objs(mdef);
     /* release rest of monster's inventory--it is removed from game;
        C's extract_from_minvent() -> mwepgone() puts out a lit artifact */
-    if (mdef.mw) await (await import('./weapon.js')).mwepgone(mdef);
+    if(mdef.mw)await(await import('./weapon.js')).mwepgone(mdef);
     discard_minvent(mdef, false);
     await m_detach(mdef, mdef.data, false);
 }
@@ -2582,10 +2582,10 @@ export function mlifesaver(mon) {
 export async function lifesaved_monster(mtmp) {
     const lifesave = mlifesaver(mtmp);
 
-    if (!lifesave && await (await import('./extensions.js')).extensionMonsterEvent('monster_lifesave', mtmp) === true) {
+    if(!lifesave&&await(await import('./extensions.js')).extensionMonsterEvent('monster_lifesave',mtmp)===true){
         mtmp.mcanmove = 1;
         mtmp.mfrozen = 0;
-        mtmp.mhp = mtmp.mhpmax = Math.max(10, mtmp.mhpmax);
+        mtmp.mhp=mtmp.mhpmax=Math.max(10,mtmp.mhpmax);
         return;
     }
     if (lifesave) {
@@ -3018,7 +3018,7 @@ export function ok_to_obliterate(mtmp) {
 // first time (msgmv == 0) and draws on every later visit.
 let _elemental_clog_msgmv = 0;   /* C: mon.c elemental_clog() `static long msgmv` */
 register_process_static(() => { _elemental_clog_msgmv = 0; });
-undo_vars(() => [_elemental_clog_msgmv], (v) => [_elemental_clog_msgmv] = v, 'elemental_clog_msgmv');
+undo_vars(()=>[_elemental_clog_msgmv],(v)=>[_elemental_clog_msgmv]=v,'elemental_clog_msgmv');
 export async function elemental_clog(mon) {
     let m_lev = 0;
     let m1 = null, m2 = null, m3 = null, m4 = null, m5 = null;
@@ -3423,7 +3423,7 @@ export async function normal_shape(mon) {
         const mcan = mon.mcan;
 
         await newcham_wizard_aware(mon, monster_by_pmidx(mcham), NC_SHOW_MSG);
-        if (DEADMONSTER(mon)) return;
+        if(DEADMONSTER(mon))return;
         mon.cham = NON_PM;
         /* newcham() may uncancel a polymorphing monster; override that */
         if (mcan) mon.mcan = 1;

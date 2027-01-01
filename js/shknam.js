@@ -152,7 +152,7 @@ function nameshk(shk, poolKey) {
         return;
     }
 
-    const nseed = Math.trunc(game.ubirthday / 257);
+    const nseed=Math.trunc(game.ubirthday/257);
     let name_wanted = shk.m_id + ledger_no(game.u?.uz) + (nseed % 13) - (nseed % 5);
     if (name_wanted < 0) name_wanted += 18;
     shk.female = name_wanted & 1;

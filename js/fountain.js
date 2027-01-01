@@ -1,4 +1,4 @@
-import { livelog_printf, LL_ARTIFACT } from './livelog.js';
+import{livelog_printf,LL_ARTIFACT}from'./livelog.js';
 // fountain.js - fountain interactions (dip / dry up).
 // C ref: fountain.c dipfountain()/dryup().  Faithful port of the branches a
 // non-polymorphed contest hero reaches (potion/food/other dip, curse/uncurse,
@@ -168,7 +168,7 @@ export async function dipfountain(obj) {
             obj.oerodeproof = false;
             exercise(A_WIS, false);
             // fountain.c:422
-            livelog_printf(LL_ARTIFACT, `was denied Excalibur!  The Lady of the Lake has deemed ${game.flags?.female ? 'her' : 'him'} unworthy`);
+            livelog_printf(LL_ARTIFACT,`was denied Excalibur!  The Lady of the Lake has deemed ${game.flags?.female?'her':'him'} unworthy`);
         } else {
             await update_topl(
                 'From the murky depths, a hand reaches up to bless the sword.');
@@ -185,7 +185,7 @@ export async function dipfountain(obj) {
             obj.oeroded = 0; obj.oeroded2 = 0; obj.oerodeproof = true;
             exercise(A_WIS, true);
             // fountain.c:438
-            livelog_printf(LL_ARTIFACT, 'was given Excalibur by the Lady of the Lake');
+            livelog_printf(LL_ARTIFACT,'was given Excalibur by the Lady of the Lake');
         }
         const loc0 = game.level?.at(u.ux, u.uy);
         if (loc0) { loc0.typ = ROOM; loc0.flags = 0; }
@@ -717,7 +717,7 @@ export async function dryup(x, y, isyou) {
         loc.looted = (loc.looted || 0) | F_WARNED; // SET_FOUNTAIN_WARNED
         let found = false;
         for (const mtmp of fmonOrder()) {
-            if (!mtmp || mtmp.mhp <= 0 || mon_offmap(mtmp)) continue; /* DEADMONSTER || mon_offmap */
+            if(!mtmp||mtmp.mhp<=0||mon_offmap(mtmp))continue; /* DEADMONSTER || mon_offmap */
             if (await watchman_warn_fountain(mtmp)) { found = true; break; }
         }
         if (!found) await update_topl('The flow reduces to a trickle.');
@@ -734,7 +734,7 @@ export async function dryup(x, y, isyou) {
     // square not being hidden under a cloud glyph).
     if (cansee(x, y)) {
         /* C ref: fountain.c:224-227 — glyph_at(x, y), the displayed glyph, is S_cloud (display.js show_region()) */
-        const cloud_shown = loc.disp_region === 'vapor';
+        const cloud_shown=loc.disp_region==='vapor';
         if (!cloud_shown) await update_topl('The fountain dries up!');
     }
     // replace the fountain with ordinary floor

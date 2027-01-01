@@ -29,10 +29,10 @@ import { A_CON, PICK_ONE, is_pool_or_lava, is_pool, CQ_CANNED, CQ_REPEAT, CMDQ_K
 import { objects } from './mkobj.js';
 import { Known_wwalking, Known_lwalking } from './zap.js';
 import { pending_glyph_cursor, cls_flush_messages, m_at, vobj_at, covers_objects, object_glyph, trap_glyph, flush_screen, newsym, pline, update_topl, topl_more, display_nhwindow_message, wrap_topl, topl_rows, y_n, docrt, show_glyph_cell, terrain_background_glyph, getpos_is_feature_sym, getpos_find_feature, is_cmap_engraving_at, engraving_glyph, bg_attr, feel_location, canspotself, mimic_object_glyph, furniture_mimic_glyph, obj_is_generic, remember_topl, note_topl, Hallucination_u, remembered_glyph_otyp, terrain_glyph, displayed_doormask, You_feel, note_dec_prefix_msg, nh_delay_output } from './display.js';
-import { putstr_message, utf8_marker_bytes, note_topl_cells, getpos_cliparound, curs_map, cls,
-         show_bg_glyph, draw_glyph, cmap_to_glyph, back_to_glyph } from './display.js';
-import { S_stone, S_corr, S_litcorr, S_grave } from './symbols.js';
-import { pg_glyph_at } from './pager.js';
+import{putstr_message,utf8_marker_bytes,note_topl_cells,getpos_cliparound,curs_map,cls,
+         show_bg_glyph,draw_glyph,cmap_to_glyph,back_to_glyph}from'./display.js';
+import{S_stone,S_corr,S_litcorr,S_grave}from'./symbols.js';
+import{pg_glyph_at}from'./pager.js';
 import { do_screen_description, look_at_object, look_at_monster, decode_mixed, set_pager_deps, lookat, self_seen_suffix, trap_description, glyph_prefix_is_symset_meta } from './pager.js';
 import { mhidden_description } from './pager.js';
 import { MHID_PREFIX, MHID_ARTICLE, MHID_REGION } from './const.js';
@@ -46,7 +46,7 @@ import { rnd } from './rng.js';
 import { vision_recalc, Blind, couldsee, cansee, Infravision } from './vision.js';
 import { Invis, m_everyturn_effect, can_ooze_hero, passes_bars, bad_rock as bad_rock_mon } from './monmove.js';
 import { Unblind_telepat } from './worn.js';
-import { shk_blocking_door, shk_blocking_entry, blocks_way } from './shk.js';
+import{shk_blocking_door,shk_blocking_entry,blocks_way}from'./shk.js';
 import { nhgetch, xwaitforspace_quit, xwaitforspace_note } from './input.js';
 import { is_safemon, canspotmon } from './uhitm.js';
 import { ARTICLE_NONE, a_monnam, rndmonnam as rndmonnam_dn } from './do_name.js';
@@ -59,7 +59,7 @@ import { DATABASE_ENTRIES } from './data_base_data.js';
 import { NO_COLOR, ATR_INVERSE, DEC_TO_UNICODE, CLR_WHITE, CLR_BRIGHT_GREEN } from './terminal.js';
 import { scrolltele } from './read.js';
 import { COLNO, ROWNO, STONE, ROOM, CORR, DOOR, ICE, STAIRS, LADDER, FOUNTAIN,
-         Sokoban, BUFSZ,
+         Sokoban,BUFSZ,
          POOL, MOAT, WATER, LAVAPOOL, LAVAWALL,
          D_CLOSED, D_LOCKED, D_ISOPEN, D_BROKEN, D_NODOOR, IRONBARS,
          TREE, SDOOR, SCORR, THRONE, SINK, GRAVE, ALTAR,
@@ -537,7 +537,7 @@ export function run_stop_for_monster_at(x, y) {
 
 // C ref: allmain.c:539. Both ordinary commands and inline travel steps change
 // levels before the vision recalculation and the end_turn listeners.
-export async function post_command_goto() {
+export async function post_command_goto(){
     if (game._lvltport_dest) {
         const { run_deferred_lvltport } = await import('./do.js');
         await run_deferred_lvltport();
@@ -657,7 +657,7 @@ async function run_movement(run) {
     // nomul() and so no end_running(): svc.context.run outlives the averted
     // death and keeps suppressing time_botl (allmain.c:262) until a movement
     // or zero-time command resets it (cmd.c:3826-3832).
-    if (!c._savelife_run)
+    if(!c._savelife_run)
         end_running(true);
     // Every elapsed turn was processed inline above; tell the moveloop no
     // further per-turn work is owed for this command.
@@ -795,7 +795,7 @@ export function could_move_onto_boulder(sx, sy) {
 //   * `if (mode == TEST_TRAP) return FALSE` sits BEFORE the boulder block, so
 //     TEST_TRAP never reaches it.
 function test_move_trav(ux, uy, dx, dy, mode) {
-    game.context.door_opened = false; // C ref: hack.c:1001
+    game.context.door_opened=false; // C ref: hack.c:1001
     const x = ux + dx, y = uy + dy;
     if (!isok(x, y)) return false;
     const lev = game.level;
@@ -840,7 +840,7 @@ function test_move_trav(ux, uy, dx, dy, mode) {
             }
         }
         // hack.c:1140 block_door() plines in every mode; queued until the next message
-        if (testdiag && dx && dy && !Passes_walls() && (!doorless_door(x, y) || shk_blocks(shk_blocking_door(x, y))))
+        if(testdiag&&dx&&dy&&!Passes_walls()&&(!doorless_door(x,y)||shk_blocks(shk_blocking_door(x,y))))
             return false;
     }
 
@@ -875,13 +875,13 @@ function test_move_trav(ux, uy, dx, dy, mode) {
     // No diagonal move OUT of a doorway that still has its door.  (block_entry()
     // is the shopkeeper case again.)
     if (dx && dy && !Passes_walls() && ust && IS_DOOR(ust.typ)
-        && (!doorless_door(ux, uy) || shk_blocks(shk_blocking_entry(x, y)))) // hack.c:1209
+        &&(!doorless_door(ux,uy)||shk_blocks(shk_blocking_entry(x,y)))) // hack.c:1209
         return false;
 
-    if (boulder_at(x, y) && (Sokoban() || !Passes_walls())) {
+    if(boulder_at(x,y)&&(Sokoban()||!Passes_walls())){
         // (the `mode != TEST_TRAV && run >= 2` arm above this one in C is
         // unreachable from here: TEST_TRAP already returned.)
-        if (Sokoban())
+        if(Sokoban())
             return false; /* never travel through boulders in Sokoban */
         // don't pick two boulders in a row, unless there's a way thru
         if (boulder_at(ux, uy)) {
@@ -892,7 +892,7 @@ function test_move_trav(ux, uy, dx, dy, mode) {
     }
     return true;
 }
-const shk_blocks = (shkp) => !!shkp && !!(game._noticeQueue ||= []).push({ text: blocks_way(shkp), x: 0, y: 0 });
+const shk_blocks=(shkp)=>!!shkp&&!!(game._noticeQueue||=[]).push({text:blocks_way(shkp),x:0,y:0});
 
 // C ref: hack.c:1247 — `carrying(PICK_AXE) || carrying(DWARVISH_MATTOCK)
 // || (carrying(WAN_DIGGING) && !oc_name_known)`; is_pick() covers both digging
@@ -1070,9 +1070,9 @@ function findtravelpath(mode) {
 
 // Native travel charges its first attempt even on a failed path. A module's
 // explicit hero_step veto is free, and end_turn must see the final cost.
-async function travel_step(dx, dy, first) {
-    const result = await domove(dx, dy, first);
-    if (first && result !== false) game.context.move = 1;
+async function travel_step(dx,dy,first){
+    const result=await domove(dx,dy,first);
+    if(first&&result!==false)game.context.move=1;
     await end_turn_callbacks();
 }
 
@@ -1119,8 +1119,8 @@ export async function travel_adjacent_step(tx, ty) {
         c.travel = c.travel1 = c.mv = 0;
         // hack.c:1279 — the fast path zeroes travelcc before taking the step.
         (game.iflags = game.iflags || {}).travelcc = { x: 0, y: 0 };
-        await travel_step(dx, dy, true);
-        if (c.move)
+        await travel_step(dx,dy,true);
+        if(c.move)
             await takeTurn();              // the elapsed turn, taken inline
         // C: reset_cmd_vars() at the top of the next rhack().
         c.run = 0; c.travel = c.travel1 = c.mv = 0;
@@ -1195,7 +1195,7 @@ async function travel_walk(fastPathFailed = false) {
             // direction the hero really walks), then test_move() onto the hero's
             // own square succeeds and the turn is spent.
             if (!first) c.move = 1;
-            await travel_step(0, 0, first);
+            await travel_step(0,0,first);
             if (c.move) await takeTurn();
             break;
         }
@@ -1206,8 +1206,8 @@ async function travel_walk(fastPathFailed = false) {
         // smudge/bubble block never runs (see domove()'s comment in cmd.js).
         // `first` is still this iteration's pre-update value, true on exactly
         // the one domove() dotravel_target() dispatches fresh.
-        await travel_step(u.dx, u.dy, first);
-        first = false;
+        await travel_step(u.dx,u.dy,first);
+        first=false;
         if (!c.move) { game._travel_leftover = false; break; } // blocked move: no turn, travel stops
         await takeTurn();            // the elapsed turn, taken inline
         if ((game.multi ?? 0) <= 0) break;
@@ -1460,7 +1460,7 @@ function look_coord_prefix(x, y, cmode, kitten) {
 async function gp_pline(msg, cx, cy) {
     await update_topl(msg);
     await flush_screen(1);
-    curs_map(cx, cy);
+    curs_map(cx,cy);
 }
 
 // C ref: pager.c:1670 what_is_a_location[] — getpos_help() compares the goal
@@ -2015,16 +2015,16 @@ export function gather_locs_interesting(x, y, gloc, validfn, detectMode = false)
         && !gloc_same_area(x - 1, y) && !gloc_same_area(x, y - 1)
         && !gloc_same_area(x + 1, y) && !gloc_same_area(x, y + 1))
         return false;
-    const { kind, cmap, otyp, pile, sym } = pg_glyph_at(x, y);
+    const{kind,cmap,otyp,pile,sym}=pg_glyph_at(x,y);
     // GLYPH_NOTHING and GLYPH_UNEXPLORED are as plain as S_stone.
-    const cm = gloc_cmap_class(kind === 'nothing' || kind === 'unexplored' ? S_stone : cmap);
+    const cm=gloc_cmap_class(kind==='nothing'||kind==='unexplored'?S_stone:cmap);
     switch (gloc) {
     case GLOC_MONS:
         // the long worm tail glyph is skipped (getpos.c:455)
-        return kind === 'monster' && sym !== '~';
+        return kind==='monster'&&sym!=='~';
     case GLOC_OBJS:
         // only the single boulder and rock glyphs, not their piletop variants
-        return kind === 'object' && (pile || (otyp !== BOULDER && otyp !== 474 /*ROCK*/));
+        return kind==='object'&&(pile||(otyp!==BOULDER&&otyp!==474 /*ROCK*/));
     case GLOC_DOOR:
         return cm.door;
     case GLOC_EXPLORE:
@@ -2064,7 +2064,7 @@ export function gather_locs(gloc, validfn, detectMode = false) {
 // Render the farlook/getpos frame: base map + status (already on the grid via
 // flush_screen) with the message line set and the cursor on the map at the
 // targeting location <cx,cy> (display column cx-1, row cy+1).
-async function getpos_render(message, cx, cy, hist = 'append', line = message) {
+async function getpos_render(message,cx,cy,hist='append',line=message){
     // C ref: auto_describe() prints with custompline(SUPPRESS_HISTORY), whose
     // tty_putstr remember_topl()s the old topline without recording this one;
     // pline()-style messages ('pline') go through update_topl, which
@@ -2072,14 +2072,14 @@ async function getpos_render(message, cx, cy, hist = 'append', line = message) {
     // includes the topline it was concatenated onto (`line` is the new one).
     if (hist !== 'append') remember_topl();
     // topl.c update_topl() stores the line that WIN_STOP hides; keep that one.
-    if (!game._winStop) {
+    if(!game._winStop){
         if (hist !== 'suppress') game._toplines = wrap_topl(message).join('\n');
     }
     game._pending_message = message || '';
     // pline.c vpline():281-282: gp.prevmsg is the individual message.
-    if (line) {
-        game._prevmsg = line;
-        game.last_msg = 0;
+    if(line){
+        game._prevmsg=line;
+        game.last_msg=0;
     }
     // C ref: tty_putstr() with ATR_NOHISTORY (auto_describe()'s
     // SUPPRESS_HISTORY) calls show_topl()/addtopl(), NOT update_topl(): no
@@ -2093,7 +2093,7 @@ async function getpos_render(message, cx, cy, hist = 'append', line = message) {
     // readchar() acknowledges descriptions, but a final "Done." has no read.
     game._toplin = message ? 1 : 0;
     await flush_screen(1);
-    curs_map(cx, cy);
+    curs_map(cx,cy);
     // C ref: topl.c redotoplin():139 — auto_describe()'s custompline() goes
     // through update_topl like any other message, so a description long enough
     // to word-wrap onto a second row blocks on --More-- right away (the long
@@ -2219,8 +2219,8 @@ export async function getpos_menu(ccp, gloc, validfn = null, detectMode = false,
 
 // C ref: getpos.c `curs(WIN_MAP, cx, cy); flush_screen(0);`: the cursor stays after
 // the last status field or map glyph that the flush wrote, if there was one.
-async function getpos_flush(cx, cy) {
-    curs_map(cx, cy);
+async function getpos_flush(cx,cy){
+    curs_map(cx,cy);
     await flush_screen(0);
 }
 async function getpos_inner(goalText, startx, starty, validfn, force = false, verbose = false, detectMode = false, terrainMode = false, hilitefn = null) {
@@ -2294,15 +2294,15 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
     // line's --More-- first.  When the tip WAS shown, show_goal_msg is set and
     // the loop's "Move cursor to ...:" pline (also routed through update_topl)
     // is what acknowledges this "(For instructions...)" line.
-    getpos_cliparound(cx, cy);    // C getpos.c:851
+    getpos_cliparound(cx,cy);    // C getpos.c:851
     // C ref: getpos.c:853-854 positions and flushes before the first
     // readchar. A hilite callback already did so unless we printed a hint.
     if (verbose && game.flags?.verbose !== false) {
         await update_topl(`(For instructions type a '${cmd_visctrl(Cmd_spkey(NHKF.GETPOS_HELP))}')`);
         msgGiven = true;
-        if (!showGoal) await getpos_flush(cx, cy);
+        if(!showGoal)await getpos_flush(cx,cy);
     } else if (!showGoal && !hilitefn) {
-        await getpos_flush(cx, cy);
+        await getpos_flush(cx,cy);
     }
 
     // C: auto_describe(cx,cy) — see getpos_describe().
@@ -2312,7 +2312,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
     let firstPass = true;
     let unknownMsg = null;
     for (;;) {
-        if (!firstPass) getpos_cliparound(cx, cy);    // C getpos.c:1146 nxtc:
+        if(!firstPass)getpos_cliparound(cx,cy);    // C getpos.c:1146 nxtc:
         if (showGoal) {
             // C getpos.c:863 pline("Move cursor to %s:", goal) — a plain
             // pline(), so it concatenates onto any still-unacknowledged
@@ -2323,7 +2323,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             // blind replace is only safe for a fresh, non-pending topline.
             await update_topl(`Move cursor to ${goalText}:`);
             await flush_screen(1);
-            curs_map(cx, cy);
+            curs_map(cx,cy);
             showGoal = false;
         } else if (gp_iflags().autodescribe && !msgGiven) {
             // C getpos.c:865 auto_describe(cx, cy) at top of loop.
@@ -2334,13 +2334,13 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
             else {
                 // auto_describe() printed nothing, so the tty cursor stays where
                 // nxtc's flush_screen(0) left it.
-                await getpos_flush(cx, cy);
+                await getpos_flush(cx,cy);
             }
         } else if (!firstPass) {
             // C getpos.c `nxtc:` — curs(WIN_MAP, cx, cy) + flush_screen(0) after
             // EVERY key, so the cursor tracks the cell even with no message
             // drawn (autodescribe off via '#').
-            await getpos_flush(cx, cy);
+            await getpos_flush(cx,cy);
         }
         firstPass = false;
         // C getpos.c:882 readchar_poskey() -- sets input_state=getposInp
@@ -2587,7 +2587,7 @@ async function getpos_inner(goalText, startx, starty, validfn, force = false, ve
         // !force after "Unknown direction": C's pline("Done.") APPENDS to the
         // still-unflushed topline after two spaces rather than replacing it.
         await getpos_render(unknownMsg ? `${unknownMsg}  Done.` : 'Done.', cx, cy,
-                            unknownMsg ? 'append' : 'pline', 'Done.');
+                            unknownMsg?'append':'pline','Done.');
         return null;
     }
 }
@@ -2648,7 +2648,7 @@ export async function do_farlook() {
     // C ref: pager.c:1941 — quick (';') only consults data.base for the ':'
     // pick (LOOK_VERBOSE), and then without asking (chkfilDontAsk).
     if (picked.found === 1 && cc.pick === 3) await checkfile(picked.firstmatch, 2);
-    curs_map(cc.x, cc.y);
+    curs_map(cc.x,cc.y);
     game.context.move = 0;
 }
 
@@ -2776,7 +2776,7 @@ export async function reveal_terrain(which_subset) {
             if (full) {
                 const glyph = reveal_terrain_getglyph(x, y, swallowed, null, which_subset);
                 const bg = glyph.cell;
-                show_bg_glyph(x, y, bg);
+                show_bg_glyph(x,y,bg);
                 continue;
             }
             const isHero = u && x === u.ux && y === u.uy;
@@ -2817,7 +2817,7 @@ export async function reveal_terrain(which_subset) {
                     const dg = { kind: 'cmap', sym: ' ', cell: { ch: ' ', color: NO_COLOR, dec: false } };
                     const g = reveal_terrain_getglyph(x, y, swallowed, dg, which_subset);
                     const gc = g.cell || dg.cell;
-                    show_bg_glyph(x, y, gc);
+                    show_bg_glyph(x,y,gc);
                     loc.disp_trap = g.kind === 'trap';
                     /* the stripped-monster/cloud square whose reveal_terrain_getglyph()
                        result is the region's own glyph (traps kept) is a cloud glyph */
@@ -2840,7 +2840,7 @@ export async function reveal_terrain(which_subset) {
             if (!full && rg && !loc.seenv && !isHero && !loc.invisMon
                 && ((rg.objotyp != null && !keep_objs)
                     || (!keep_traps && remembered_trap))) {
-                draw_glyph(x, y, cmap_to_glyph(S_stone));
+                draw_glyph(x,y,cmap_to_glyph(S_stone));
                 continue;
             }
             if (!full && rg) {
@@ -2853,7 +2853,7 @@ export async function reveal_terrain(which_subset) {
                     const tg = trap_glyph(trap);
                     if (rg.objotyp != null || loc.invisMon || (rg.ch === tg.ch && rg.color === tg.color)) {
                         // C ref: detect.c:2223,2383 keeps trap_to_glyph(t) in gbuf.
-                        show_bg_glyph(x, y, tg);
+                        show_bg_glyph(x,y,tg);
                         continue;
                     }
                 }
@@ -2863,14 +2863,14 @@ export async function reveal_terrain(which_subset) {
             // without update_lastseentyp, e.g. a boulder seen from afar or a
             // Sokoban hole) becomes back_to_glyph() of the LAST SEEN terrain,
             // STONE (blank) if never set.
-            if (rg && ((rg.objotyp != null && !keep_objs) || (!keep_traps && remembered_trap))
-                && !isHero
+            if(rg&&((rg.objotyp!=null&&!keep_objs)||(!keep_traps&&remembered_trap))
+                &&!isHero
                 && !loc.invisMon
                 && (game.lastseentyp?.[x]?.[y] ?? loc.typ) !== loc.typ) {
                 const dg = { kind: 'cmap', sym: ' ', cell: { ch: ' ', color: NO_COLOR, dec: false } };
                 const g = reveal_terrain_getglyph(x, y, swallowed, dg, which_subset);
                 const gc = g.cell || dg.cell;
-                show_bg_glyph(x, y, gc);
+                show_bg_glyph(x,y,gc);
                 continue;
             }
             // C ref: detect.c reveal_terrain_getglyph() — the base is the
@@ -2886,7 +2886,7 @@ export async function reveal_terrain(which_subset) {
             // levl[][].glyph, not the live floor contents.
             if (rg && rg.objotyp == null && !loc.invisMon && rg.color === 12 /* CLR_BRIGHT_BLUE */
                 && (rg.bwEngr || rg.ch === '`' || rg.ch === 'a')) {
-                draw_glyph(x, y, loc.glyph);
+                draw_glyph(x,y,loc.glyph);
                 continue;
             }
             // C ref: detect.c reveal_terrain_getglyph() — levl[][].glyph at a spot
@@ -2899,7 +2899,7 @@ export async function reveal_terrain(which_subset) {
                 && !(rg && (rg.objotyp != null || rg.pile))
                 && !t_at_hk(x, y)?.tseen) {
                 const eg = engraving_glyph(loc);
-                show_bg_glyph(x, y, eg);
+                show_bg_glyph(x,y,eg);
                 continue;
             }
             // C ref: detect.c:2229-2258 — a remembered-unseen 'I' is replaced by
@@ -2909,7 +2909,7 @@ export async function reveal_terrain(which_subset) {
                 const dg = { kind: 'cmap', sym: ' ', cell: { ch: ' ', color: NO_COLOR, dec: false } };
                 const g = reveal_terrain_getglyph(x, y, swallowed, dg, which_subset);
                 const gc = g.cell || dg.cell;
-                show_bg_glyph(x, y, gc);
+                show_bg_glyph(x,y,gc);
                 continue;
             }
             // C ref: detect.c reveal_terrain_getglyph() — glyph_at() is the
@@ -2918,14 +2918,14 @@ export async function reveal_terrain(which_subset) {
             // (e.g. a door the hero saw closed that has since been opened out
             // of sight) is kept exactly as remembered, not re-derived from the
             // current level state.
-            let glyph = back_to_glyph(x, y);
+            let glyph=back_to_glyph(x,y);
             if (rg && rg.objotyp == null && !rg.pile && !rg.darkroom && !rg.bwEngr
                 && !(!keep_traps && remembered_trap)) {
-                glyph = loc.glyph;
+                glyph=loc.glyph;
             }
             // the closing "dirty hack": S_litcorr is shown as S_corr
-            if (glyph === cmap_to_glyph(S_litcorr)) glyph = cmap_to_glyph(S_corr);
-            draw_glyph(x, y, glyph);
+            if(glyph===cmap_to_glyph(S_litcorr))glyph=cmap_to_glyph(S_corr);
+            draw_glyph(x,y,glyph);
         }
     }
     // The map's last row overlaps the title row of an unclipped three-line
@@ -3131,7 +3131,7 @@ function render_whatis_menu(items) {
 
     for (let i = 0; i < lines.length; i++) {
         blankCols(i);
-        if (lines[i].text) paintMenuLine(disp, textCol, i, lines[i], true);
+        if(lines[i].text)paintMenuLine(disp,textCol,i,lines[i],true);
     }
     const moreRow = lines.length;
     blankCols(moreRow);
@@ -3154,10 +3154,10 @@ function whatis_menu_overlay() {
 // putmixed() line through g_putch(): `cell` is what the capture shows there.
 function look_pick_description(x, y) {
     const r = look_pick_description_raw(x, y);
-    const symbol = r.text[0], utf8 = utf8_marker_bytes(symbol);
-    const raw = utf8 ?? glyph_prefix_is_symset_meta(x, y);
-    r.text = (raw ?? symbol) + decode_mixed(r.text.slice(1));
-    note_dec_prefix_msg(!utf8 && raw ? symbol : null);
+    const symbol=r.text[0],utf8=utf8_marker_bytes(symbol);
+    const raw=utf8??glyph_prefix_is_symset_meta(x,y);
+    r.text=(raw??symbol)+decode_mixed(r.text.slice(1));
+    note_dec_prefix_msg(!utf8&&raw?symbol:null);
     return r;
 }
 
@@ -3379,7 +3379,7 @@ async function display_dbase_window(lines, forceFull = false) {
         for (let r = 0; r < page.length; r++) {
             if (offx !== 0) for (let c = offx; c < cols; c++) disp.setCell(c, r, ' ', NO_COLOR, 0);
             // C: `++ttyDisplay->curx < cols` never writes the last column
-            if (page[r]) disp.putstr(textCol, r, textwin_line(page[r]).slice(0, cols - 1 - textCol), NO_COLOR, 0);
+            if(page[r])disp.putstr(textCol,r,textwin_line(page[r]).slice(0,cols-1-textCol),NO_COLOR,0);
         }
         // C ref: process_text_window() ends with tty_curs(BASE_WINDOW, offx+1, NHW_TEXT ? rows-1 : n): an NHW_MENU
         // data window (checkfile) puts its last --More-- on the row after the page content, not on row 23.
@@ -3414,7 +3414,7 @@ async function display_dbase_window(lines, forceFull = false) {
     if (offx === 0) await docrt();
     // docorner(offx, maxrow + 1): cl_end() from screen column offx - 1 blanks
     // what a UTF8 symbol (which writes nothing) left there.
-    else forget_nul_cells(offx - 1, pages[pages.length - 1].length);
+    else forget_nul_cells(offx-1,pages[pages.length-1].length);
     await flush_screen(1);
 }
 
@@ -3650,12 +3650,12 @@ async function do_look_engrs(nearby) {
             // S_engroom ('`') elsewhere.
             const eg = engraving_glyph(loc);
             const engrCh = eg.dec ? (DEC_TO_UNICODE[eg.ch] || eg.ch) : eg.ch;
-            const shown = (coverChar === engrCh) || (isHeadstone && loc.disp_glyph === cmap_to_glyph(S_grave));
+            const shown=(coverChar===engrCh)||(isHeadstone&&loc.disp_glyph===cmap_to_glyph(S_grave));
             const symCh = isHeadstone ? graveCh : engrCh;
             // pager.c look_engrs() clips before putmixed() decodes escapes.
             // Reserve encglyph plus a space (11) and any ", obscured by " + encglyph (24).
-            const coords = look_coord_prefix(x, y, look_cmode(), false);
-            full = full.slice(0, BUFSZ - 1 - coords.length - 11 - (shown ? 0 : 24));
+            const coords=look_coord_prefix(x,y,look_cmode(),false);
+            full=full.slice(0,BUFSZ-1-coords.length-11-(shown?0:24));
             if (!shown) full += `, obscured by ${coverDropped ? '' : coverChar}`;
             count++;
             if (count === 1) {
@@ -3663,7 +3663,7 @@ async function do_look_engrs(nearby) {
                                   : 'Seen or remembered engravings on this level:');
                 lines.push('    '); // Qt fixed-width separator (renders blank)
             }
-            lines.push(coords + symCh + ' ' + decode_mixed(full));
+            lines.push(coords+symCh+' '+decode_mixed(full));
         }
     }
     if (count)
@@ -3695,19 +3695,19 @@ async function do_look_all(nearby, do_mons) {
         for (let x = lo_x; x <= hi_x; x++) {
             const loc = game.level?.at(x, y);
             let lookbuf = '', sym = '';
-            const glyph = pg_glyph_at(x, y), mtmp = m_at(x, y);
+            const glyph=pg_glyph_at(x,y),mtmp=m_at(x,y);
             if (do_mons) {
-                if (glyph.isyou) {
+                if(glyph.isyou){
                     lookbuf = self_lookat();
-                } else if (glyph.kind === 'monster' && mtmp) {
+                }else if(glyph.kind==='monster'&&mtmp){
                     lookbuf = look_at_monster(mtmp, x, y, false).buf;
-                } else if (glyph.kind === 'invisible') {
+                }else if(glyph.kind==='invisible'){
                     lookbuf = 'remembered, unseen, creature';
                 } else if (loc?.disp_warning && def_warnsyms[Number(loc.disp_ch)]) {
                     lookbuf = def_warnsyms[Number(loc.disp_ch)].desc;
                 }
-            } else if (glyph.kind === 'object') {
-                lookbuf = look_at_object(x, y, glyph);
+            }else if(glyph.kind==='object'){
+                lookbuf=look_at_object(x,y,glyph);
             }
             if (lookbuf) sym = cellSym(loc);
             if (lookbuf) {
@@ -3898,7 +3898,7 @@ export async function do_look_full() {
             // replaces it.
             await update_topl(`Pick ${WHAT}.`);
             await flush_screen(1);
-            curs_map(cx, cy);
+            curs_map(cx,cy);
         }
 
         const cc = await getpos(WHAT, cx, cy, null, /*force=*/false,
@@ -3926,8 +3926,8 @@ export async function do_look_full() {
             // (or the next message) then saves in the ^P ring.  putmixed()
             // bypasses vpline(), so gp.prevmsg and last_msg are untouched.
             remember_topl();
-            note_topl_cells(text, 0);
-            game._toplines = text;
+            note_topl_cells(text,0);
+            game._toplines=text;
             game._pending_message = text;
             game._toplin = 1;        // NEED_MORE
             game._yn_need_more = true;
@@ -4125,7 +4125,7 @@ export function notice_mon_text(mtmp) {
         if (spot && !mtmp.mspotted && !DEADMONSTER(mtmp)) {
             mtmp.mspotted = true;
             const nam = x_monnam(mtmp,
-                                 (mtmp.mtame && !Hallucination_u()) ? ARTICLE_YOUR /* 228576628 */
+                                 (mtmp.mtame&&!Hallucination_u())?ARTICLE_YOUR /* 228576628 */
                                  : (!has_mgivenname(mtmp)
                                     && !type_is_pname(mtmp.data)) ? ARTICLE_A
                                  : ARTICLE_NONE,

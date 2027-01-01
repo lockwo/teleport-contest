@@ -518,7 +518,7 @@ export async function Helmet_on() {
         /* the Archeologist's starting fedora is worn by u_init, so C's
            set_wear() at allmain.c:73 gives that role +1 Luck for the whole game
            (rnl() then draws an extra rn2(37+|Luck|) on every call). */
-        if (Role_if(PM_ARCHEOLOGIST)) change_luck(1);
+        if(Role_if(PM_ARCHEOLOGIST))change_luck(1);
         break;
     case HELMET: case DENTED_POT: case ELVEN_LEATHER_HELM:
     case DWARVISH_IRON_HELM: case ORCISH_HELM: case HELM_OF_TELEPATHY:
@@ -582,7 +582,7 @@ export async function Helmet_off() {
     takeoff_mask_clear(WA_ARMH);
     switch (uarmh.otyp) {
     case FEDORA:
-        if (Role_if(PM_ARCHEOLOGIST))
+        if(Role_if(PM_ARCHEOLOGIST))
             change_luck(-1);
         break;
     case HELMET: case DENTED_POT: case ELVEN_LEATHER_HELM:
@@ -1037,26 +1037,24 @@ export function canwearobj_impl(otmp) {
     const msgs = [];
     let mask = 0, err = 0;
 
-    if (u.Upolyd) {
-        const ptr = youmonst_data_pub();
-        if ((ptr?.msize ?? 2) < 1 /* verysmall */ || nohands_youmonst()) {
-            msgs.push("You can't wear any armor in your current form.");
-            return { mask: 0, msgs };
-        }
-        const which = is_cloak(otmp) ? 'cloak' : is_shirt(otmp) ? 'shirt'
-            : is_suit(otmp) ? 'suit' : null;
-        /* worn.c racial_exception(): a polyd hobbit may wear elven armor only */
-        const racial_exception = (ptr?.pmidx === 43 /* PM_HOBBIT */
-                                  && CWO_ELVEN_ARMOR.has(otmp.otyp)) ? 1 : 0;
-        if (which && ptr && cwo_cantweararm(ptr)
-            && (which !== 'cloak'
-                || (objects[otmp.otyp]?.name !== 'mummy wrapping'
-                    ? ptr.msize !== 1 /* MZ_SMALL */
-                    : !cwo_WrappingAllowed(ptr)))
-            && racial_exception < 1) {
-            msgs.push(`The ${which} will not fit on your body.`);
-            return { mask: 0, msgs };
-        }
+    const ptr = youmonst_data_pub();
+    if ((ptr?.msize ?? 2) < 1 /* verysmall */ || nohands_youmonst()) {
+        msgs.push("You can't wear any armor in your current form.");
+        return { mask: 0, msgs };
+    }
+    const which = is_cloak(otmp) ? 'cloak' : is_shirt(otmp) ? 'shirt'
+        : is_suit(otmp) ? 'suit' : null;
+    /* worn.c racial_exception(): a polyd hobbit may wear elven armor only */
+    const racial_exception = (ptr?.pmidx === 43 /* PM_HOBBIT */
+                              && CWO_ELVEN_ARMOR.has(otmp.otyp)) ? 1 : 0;
+    if (which && ptr && cwo_cantweararm(ptr)
+        && (which !== 'cloak'
+            || (objects[otmp.otyp]?.name !== 'mummy wrapping'
+                ? ptr.msize !== 1 /* MZ_SMALL */
+                : !cwo_WrappingAllowed(ptr)))
+        && racial_exception < 1) {
+        msgs.push(`The ${which} will not fit on your body.`);
+        return { mask: 0, msgs };
     }
     if ((otmp.owornmask | 0) & W_ARMOR_WORN) {
         msgs.push('You are already wearing that!');

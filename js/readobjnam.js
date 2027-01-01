@@ -1084,7 +1084,7 @@ function finalize(d) {
         case OT('MAGIC_LAMP'): d.typ = OT('OIL_LAMP'); break;
         default:
             /* catch any other non-wishable objects (venom) */
-            if (NOWISH_SYMS.includes(objects[objects[d.typ]?.mod_like ?? d.typ]?.sym)) return null;
+            if(NOWISH_SYMS.includes(objects[objects[d.typ]?.mod_like??d.typ]?.sym))return null;
             break;
         }
     }

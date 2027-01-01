@@ -165,7 +165,7 @@ export async function dowrite(pen) {
     let deferred = 0, real = 0;   /* not any scroll or book */
     let deferralchance = 0;       /* incremented for each oc_uname match */
     let first = -1, last = -1;    /* objects[] is grouped by class (skip generic objects) */
-    for (let i = MAXOCLASSES; i < NATIVE_OBJECT_COUNT; i++) {
+    for(let i=MAXOCLASSES;i<NATIVE_OBJECT_COUNT;i++){
         if (objects[i] && objects[i].oclass === paper.oclass) {
             if (first < 0) first = i;
             last = i;
